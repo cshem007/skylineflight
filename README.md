@@ -17,7 +17,7 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 | Return to home | H | B | B |
 | Flight mode | M | X | X |
 | Camera tilt | R / F | LB / RB | grip L / R |
-| Back to cockpit | Esc | Esc | exit VR |
+| Pause menu (resume · respawn · restart · exit) | Esc / P | Start | left stick click |
 
 ## The city
 
@@ -41,7 +41,7 @@ For FPV: open parking garages, arch towers and sky bridges to fly through, an el
 1. **Cockpit lobby** (360°, VR or PC): pick a drone on the left display, a mission on the right board, plan a route on the holographic city table (click to add, drag pins, drag the arrow for height, planner panel for speed/action), choose view and start mode, lift the red cover and press LAUNCH.
 2. **Pre-flight briefing:** the drone turning on a pad, its capabilities and modes, the mission objective, your controls, and the pre-flight checks.
 3. **Flight** with the mission running: objective box, target pointer, 3D markers in the world.
-4. **Results** card with score and your best (saved per mission and drone in this browser). A / Enter returns to the cockpit. Esc leaves a flight early.
+4. **Results** card with score and your best (saved per mission and drone in this browser). A / Enter retries the mission, B / Esc goes back to the cockpit. After a crash the pause menu opens by itself: respawn at home in the same drone and mode, restart the mission, or exit. You can open it any time in flight.
 
 ## Missions
 

@@ -3,7 +3,7 @@ import { World, ALT_LIMIT } from './world';
 import { DRONES } from './drones';
 import { FlightModel } from './flight';
 import { Input } from './input';
-import { drawHud, drawRemoteHud, drawLosHud, type HudState, type Extras } from './hud';
+import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu } from './hud';
 import { Goggles } from './goggles';
 import { MotorSound } from './audio';
 import { buildDrone, buildRemote, spinProps, type DroneModel } from './models';
@@ -79,6 +79,8 @@ const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), isQuest3S = /Q
 const deviceName = isQuest ? (/Quest 3S/i.test(navigator.userAgent) ? 'Meta Quest 3S' : 'Meta Quest 3') : 'PC';
 let vrSupported = false;
 const startKey = () => isQuest || input.source === 'quest' || input.source === 'gamepad' ? 'A' : 'Enter';
+const padLike = () => isQuest || input.source === 'quest' || input.source === 'gamepad';
+const exitKey = () => padLike() ? 'B' : 'Esc';
 
 /* ---------- graphics preset (Settings › Graphics) ---------- */
 function applyQuality() {
@@ -123,6 +125,7 @@ function goLobby() {
   endFlight();
   state = 'lobby'; $('menu').hidden = true; $('chip').hidden = renderer.xr.isPresenting; $('vr2').hidden = !vrSupported || renderer.xr.isPresenting;
   hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+  menuOpen = false; menuBtn.hidden = true; hudEl.style.pointerEvents = 'none';
   lobby!.enter();
 }
 function onLaunch(c: LaunchConfig) {
@@ -203,7 +206,7 @@ async function enterVR() {
 }
 $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
 $('vr2').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
-addEventListener('keydown', e => { if (e.code === 'Escape' && (state === 'flight' || state === 'briefing')) goLobby(); });
+addEventListener('keydown', e => { if (e.code === 'Escape' && state === 'briefing') goLobby(); });
 canvas.addEventListener('click', () => { if (state === 'briefing') launchQueued = true; });
 let needRecenter = false;
 let launchQueued = false;
@@ -258,11 +261,56 @@ function recenterImmersive() {
   tmpE.setFromQuaternion(imm.headQ, 'YXZ'); imm.yawOff = fm.yaw - tmpE.y;   // looking straight ahead = the way the drone faces
 }
 
+/* ---------- pause / crash menu: resume · respawn (same drone and mode) · restart mission · exit ---------- */
+let menuOpen = false, menuSel = 0, crashT = 0;
+interface MenuItem { label: string; act: () => void }
+function menuItems(): MenuItem[] {
+  const it: MenuItem[] = [];
+  if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
+  it.push({ label: fm.phase === 'crashed' ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
+  it.push({ label: 'Restart mission', act: retryMission });
+  it.push({ label: 'Exit to cockpit', act: goLobby });
+  return it;
+}
+function menuModel(): Menu | null {
+  if (!menuOpen || state !== 'flight') return null;
+  const it = menuItems(); menuSel = Math.min(menuSel, it.length - 1);
+  return { title: fm.phase === 'crashed' ? 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
+}
+function respawn() { resetToHome(); fm.battery = 1; gimbal = 0; menuOpen = false; crashT = 0; }
+function retryMission() {
+  if (mission) mission.dispose();
+  mission = createMission(cfg.missionIdx, cfg.waypoints); world.scene.add(mission.group);
+  resetToHome(); fm.battery = 1; gimbal = 0; los.lostFor = 0; menuOpen = false; crashT = 0;
+  try { mission.setup(env()); }
+  catch (e) { console.error('mission setup failed, falling back to free ride', e); mission.dispose(); mission = createMission(0, []); world.scene.add(mission.group); mission.setup(env()); }
+  autoRthDone = mission.id === 'last10'; if (mission.forceView) view = mission.forceView;
+}
+const menuBtn = document.createElement('button');
+menuBtn.textContent = '☰  Menu · Esc'; menuBtn.hidden = true;
+menuBtn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:5;padding:12px 18px;border-radius:12px;border:1px solid #3fd0ff;background:rgba(8,20,30,.85);color:#9fe6ff;font:600 15px "Space Grotesk",system-ui,sans-serif;cursor:pointer';
+document.body.appendChild(menuBtn);
+menuBtn.onclick = () => { menuBtn.blur(); if (state === 'flight' && !mission?.done) { menuOpen = !menuOpen; menuSel = 0; } };
+const hudEl = document.getElementById('hud') as HTMLCanvasElement;
+const menuAt = (e: MouseEvent) => { const r = hudEl.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height; return menuRects.findIndex(m => fx >= m.x && fx <= m.x + m.w && fy >= m.y && fy <= m.y + m.h); };
+hudEl.addEventListener('mousemove', e => { if (menuOpen) { const i = menuAt(e); if (i >= 0) menuSel = i; } });
+hudEl.addEventListener('click', e => { if (!menuOpen) return; const i = menuAt(e); if (i >= 0) menuItems()[i]?.act(); });
+
 function simulate(dt: number) {
   let s = input.sticks;
   input.manualMode = fm.manual;
   if (mission?.done) {
-    if (input.justPressed('arm')) { goLobby(); return; }
+    menuOpen = false;
+    if (input.justPressed('arm')) { retryMission(); return; }
+    if (input.justPressed('rth') || input.justPressed('menu')) { goLobby(); return; }
+  } else if (menuOpen || input.justPressed('menu')) {
+    if (input.justPressed('menu') && !menuOpen) { menuOpen = true; menuSel = 0; }
+    else if (input.justPressed('menu') || (input.justPressed('rth') && fm.phase !== 'crashed')) menuOpen = false;
+    else {
+      const it = menuItems(); if (input.nav) menuSel = (menuSel + input.nav + it.length) % it.length;
+      if (input.justPressed('arm')) it[Math.min(menuSel, it.length - 1)].act();
+    }
+    sound.update(0, false, 0); return;
   } else if (input.justPressed('arm')) {
     if (fm.phase === 'crashed') resetToHome();
     else if (fm.phase === 'landed') fm.arm();
@@ -287,6 +335,7 @@ function simulate(dt: number) {
   fm.wind.copy(WIND_DIR).multiplyScalar(wk).add(turb.set(Math.sin(windT * 1.7) * 0.6, Math.sin(windT * 1.3 + 2) * 0.35, Math.sin(windT * 2.1 + 4) * 0.6).multiplyScalar(wk * 0.25));
   warnings = [];
   const wasCrashed = fm.phase === 'crashed';
+  if (wasCrashed && !mission?.done) { crashT += dt; if (crashT > 1.2 && !menuOpen) { menuOpen = true; menuSel = 0; } } else crashT = 0;
   // Immersive 360 with a stabilised drone: it faces where you look. The yaw stick turns your frame of reference.
   const immersive = view === 'imm' && renderer.xr.isPresenting && imm.has;
   if (immersive && !fm.manual && fm.phase !== 'rth' && fm.phase !== 'crashed') {
@@ -387,7 +436,7 @@ function extras(cam: THREE.Camera): Extras {
     const k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1;
     target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) };
   }
-  return { objective: mission ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: startKey() };
+  return { objective: mission ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: `${startKey()}  retry mission    ·    ${exitKey()}  back to cockpit` };
 }
 function hudState(): HudState {
   const e = new THREE.Euler().setFromQuaternion(droneCam.quaternion, 'YXZ');
@@ -399,7 +448,7 @@ function hudState(): HudState {
     phase: fm.phase, roll: fm.manual ? e.z : fm.tiltR, pitch: fm.manual ? e.x * pxPerRad / 600 : 0, drone: fm.drone.name,
     input: isQuest ? 'Quest controllers' : input.source === 'gamepad' ? 'Gamepad' : 'Keyboard',
     warnings, banner, wind: fm.wind.length(), signal: THREE.MathUtils.clamp(1 - home / 1500, 0.2, 1), camTilt: fm.manual ? fm.camTilt : gimbal,
-    extras: extras(droneCam), voltage: fm.voltage, cellV: fm.cellV, fps: settings.v.fps ? fpsAvg : null
+    extras: extras(droneCam), menu: menuModel(), voltage: fm.voltage, cellV: fm.cellV, fps: settings.v.fps ? fpsAvg : null
   };
 }
 
@@ -453,6 +502,7 @@ function frame() {
   if (xr && mission?.done) view = 'fpv';   // results read best on the goggles screen
   updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); world.updateFence(fm.pos);
 
+  menuBtn.hidden = !(state === 'flight' && !xr && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
   if (xr) {
     if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
     const hudOn = ++hudTick % 2 === 0;
@@ -503,7 +553,7 @@ function frame() {
         visible: los.visible, reason: los.reason, lostFor: los.lostFor, dist: los.dist, alt: fm.pos.y - fm.home.y, hs: fm.speedH(), battery: fm.battery,
         marker: { x: sx * W * dpr, y: sy * H * dpr, on }, pip: { x: px * dpr, y: (H - py - ph) * dpr, w: pw * dpr, h: ph * dpr },
         mode: `${fm.mode.id} · ${fm.mode.name.toUpperCase()}`, warnings: warnings.filter(w => !w.startsWith('CAN') && !w.startsWith('VLOS')), banner, range: VISUAL_RANGE[fm.drone.id] ?? 250,
-        extras: extras(losCam)
+        extras: extras(losCam), menu: menuModel()
       });
     }
   }
@@ -527,4 +577,4 @@ function resize() {
 addEventListener('resize', resize);
 
 // test hook: lets automated checks read and drive the sim
-(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, get state() { return state; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), lobby: () => lobby };
+(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), lobby: () => lobby };

@@ -12,6 +12,29 @@ export interface HudState {
   warnings: string[]; banner: string | null; wind: number; signal: number; camTilt: number;
   extras?: Extras;
   voltage?: number; cellV?: number; fps?: number | null;
+  menu?: Menu | null;
+}
+
+/** Pause / crash menu drawn over any HUD. */
+export interface Menu { title: string; items: string[]; sel: number; hint: string; }
+/** Item rectangles of the last drawn menu, as fractions of the canvas (for mouse clicks on PC). */
+export const menuRects: { x: number; y: number; w: number; h: number }[] = [];
+export function drawMenu(g: CanvasRenderingContext2D, w: number, h: number, m: Menu, boost = 1) {
+  const k = h / 1080 * boost, cw = 760 * k, rowH = 96 * k, ch = (190 + m.items.length * 108) * k, x = (w - cw) / 2, y = (h - ch) / 2;
+  g.save(); g.shadowBlur = 0; g.textAlign = 'left';
+  g.fillStyle = 'rgba(2,4,6,.6)'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(8,16,24,.97)'; g.beginPath(); g.roundRect(x, y, cw, ch, 22 * k); g.fill();
+  g.strokeStyle = 'rgba(63,208,255,.6)'; g.lineWidth = 3 * k; g.stroke();
+  g.font = `700 ${34 * k}px ${MONO}`; g.fillStyle = '#3FD0FF'; g.textAlign = 'center'; g.fillText(m.title, w / 2, y + 62 * k);
+  menuRects.length = 0;
+  m.items.forEach((t, i) => {
+    const ry = y + 100 * k + i * 108 * k, on = i === m.sel;
+    g.fillStyle = on ? '#3FD0FF' : 'rgba(255,255,255,.08)'; g.beginPath(); g.roundRect(x + 36 * k, ry, cw - 72 * k, rowH, 16 * k); g.fill();
+    g.font = `700 ${40 * k}px ${SANS}`; g.fillStyle = on ? '#04131c' : '#E8F0F6'; g.fillText(t, w / 2, ry + 62 * k);
+    menuRects.push({ x: (x + 36 * k) / w, y: ry / h, w: (cw - 72 * k) / w, h: rowH / h });
+  });
+  g.font = `500 ${24 * k}px ${SANS}`; g.fillStyle = '#8FA3B5'; g.fillText(m.hint, w / 2, y + ch - 28 * k);
+  g.restore();
 }
 
 const MONO = '"JetBrains Mono", ui-monospace, monospace', SANS = '"Space Grotesk", system-ui, sans-serif';
@@ -100,6 +123,7 @@ export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: Hu
     T(s.banner, cx, h - 128, 28, '#fff', 'center', 600, SANS);
   }
   if (s.extras) drawExtras(g, w, h, s.extras, 40, 132);
+  if (s.menu) drawMenu(g, w, h, s.menu);
   g.restore();
 }
 
@@ -135,14 +159,14 @@ function drawResult(g: CanvasRenderingContext2D, w: number, h: number, r: Result
   T(r.title, x + 40, y + 104, 44, '#fff', 'left', 700, SANS);
   if (r.success) { T(r.newBest ? 'NEW BEST' : r.best !== null ? `best ${r.best}` : '', x + cw - 40, y + 52, 20, r.newBest ? '#FFB020' : '#8FA3B5', 'right'); }
   r.rows.forEach(([k, v], i) => { const yy = y + 160 + i * 48; T(k, x + 40, yy, 24, '#8FA3B5', 'left', 500, SANS); T(v, x + cw - 40, yy, 26, '#fff', 'right'); });
-  T(`Press ${key} to return to the cockpit`, w / 2, y + ch - 28, 22, '#FFB020', 'center', 600);
+  T(key, w / 2, y + ch - 28, 22, '#FFB020', 'center', 600);
 }
 
 export interface LosState {
   visible: boolean; reason: string | null; lostFor: number; dist: number; alt: number; hs: number; battery: number;
   marker: { x: number; y: number; on: boolean } | null; pip: { x: number; y: number; w: number; h: number } | null;
   mode: string; warnings: string[]; banner: string | null; range: number;
-  extras?: Extras;
+  extras?: Extras; menu?: Menu | null;
 }
 
 /** Line-of-sight overlay (PC): sight status, drone marker, frame around the remote's screen. */
@@ -191,6 +215,7 @@ export function drawLosHud(g: CanvasRenderingContext2D, W: number, H: number, s:
   s.warnings.forEach((wn, i) => { g.shadowBlur = 0; g.font = `700 22px ${MONO}`; const ww = g.measureText(wn).width + 36; g.fillStyle = 'rgba(255,176,32,.92)'; g.beginPath(); g.roundRect(40, 40 + i * 44, ww, 36, 8); g.fill(); T(wn, 58, 66 + i * 44, 22, '#05080C'); });
   if (s.banner) { g.shadowBlur = 0; g.fillStyle = 'rgba(4,8,12,.75)'; g.font = `600 26px ${SANS}`; const bw = g.measureText(s.banner).width + 60; g.beginPath(); g.roundRect(cx - bw / 2, 140, bw, 58, 12); g.fill(); T(s.banner, cx, 178, 26, '#fff', 'center', 600, SANS); }
   if (s.extras) drawExtras(g, w, h, s.extras, 40, 40 + s.warnings.length * 44 + 8);
+  if (s.menu) drawMenu(g, w, h, s.menu);
   g.restore();
 }
 
@@ -216,7 +241,7 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
     if (r.success && r.newBest) T('NEW BEST', x + cw - 32, y + 46, 26, '#FFB020', 'right');
     T(r.title, x + 32, y + 110, 48, '#fff', 'left', 700, SANS);
     rows.forEach(([a, b], i) => { const yy = y + 168 + i * 48; T(a, x + 32, yy, 30, '#9FB0BF', 'left', 500, SANS); T(b, x + cw - 32, yy, 34, '#fff', 'right'); });
-    T(`Press ${e.resultKey ?? 'A'} to return`, cx, y + ch - 22, 28, '#FFB020', 'center', 600);
+    T(e.resultKey ?? '', cx, y + ch - 22, 28, '#FFB020', 'center', 600);
     g.restore(); return;
   }
   const pill = (text: string, y: number, bg: string, fg = '#05080C') => {
@@ -271,5 +296,6 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
 
   if (e?.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * e.flash})`; g.fillRect(0, 0, w, h); }
 
+  if (s.menu) drawMenu(g, w, h, s.menu, 1.5);
   g.restore();
 }

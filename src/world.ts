@@ -214,17 +214,35 @@ export class World {
     return out;
   }
 
+  /** Spawn on the widest open street or plaza near the middle of the district: lots of room on every side so
+   *  you can take off and fly away. Score = open radius (up to 35 m) minus a small penalty for distance to the centre. */
   private pickHome() {
-    // nearest street cell (low ground) to the spot chosen in the planner
-    const want = new THREE.Vector3(5.8 * MPU, 0, -6.4 * MPU); let best = Infinity;
-    for (let j = 0; j < this.gh; j++) for (let i = 0; i < this.gw; i++) {
+    const DIRS = 16, MAXR = 35, step = CELL; let best = -Infinity, bx = 0, bz = 0, bh = 0, byaw = 0;
+    const free = (x: number, z: number) => this.groundAt(x, z) < 1.5;
+    for (let j = 0; j < this.gh; j += 2) for (let i = 0; i < this.gw; i += 2) {
       const h = this.grid[j * this.gw + i]; if (!(h < 1.5)) continue;
       const x = this.gx0 + (i + 0.5) * CELL, z = this.gz0 + (j + 0.5) * CELL;
-      // require open space around (no walls within 2 cells)
-      let ok = true; for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2; di++) { const n = this.groundAt(x + di * CELL, z + dj * CELL); if (!(n < 1.5)) { ok = false; break; } }
-      if (!ok) continue;
-      const d = Math.hypot(x - want.x, z - want.z); if (d < best) { best = d; this.home.set(x, h + 0.2, z); }
+      const dc = Math.hypot(x, z); if (dc > 260) continue;
+      let rmin = MAXR, longest = 0, lyaw = 0, open = 0;
+      for (let k = 0; k < DIRS; k++) {
+        const a = k / DIRS * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a); let r = 0;
+        while (r < MAXR && free(x + dx * (r + step), z + dz * (r + step))) r += step;
+        if (r < rmin) rmin = r; if (r > longest) { longest = r; lyaw = Math.atan2(-dx, -dz); } open += r;
+        if (rmin < 7.5) break;
+      }
+      if (rmin < 7.5) continue;
+      const score = rmin * 1.5 + open / DIRS * 0.5 - dc * 0.05;
+      if (score > best) { best = score; bx = x; bz = z; bh = h; byaw = lyaw; }
     }
-    this.homeYaw = 0;
+    if (best === -Infinity) { // fallback: old rule, nearest street cell with 2 free cells around
+      const want = new THREE.Vector3(5.8 * MPU, 0, -6.4 * MPU); let bd = Infinity;
+      for (let j = 0; j < this.gh; j++) for (let i = 0; i < this.gw; i++) {
+        const h = this.grid[j * this.gw + i]; if (!(h < 1.5)) continue;
+        const x = this.gx0 + (i + 0.5) * CELL, z = this.gz0 + (j + 0.5) * CELL;
+        let ok = true; for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2; di++) if (!free(x + di * CELL, z + dj * CELL)) { ok = false; break; }
+        const d = Math.hypot(x - want.x, z - want.z); if (ok && d < bd) { bd = d; bx = x; bz = z; bh = h; }
+      }
+    }
+    this.home.set(bx, bh + 0.2, bz); this.homeYaw = byaw;
   }
 }

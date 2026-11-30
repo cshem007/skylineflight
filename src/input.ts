@@ -4,7 +4,7 @@ import { settings } from './settings';
 // Sticks are -1..1. throttle: up = +1. pitch: forward = +1. roll: right = +1. yaw: right = +1.
 
 export interface Sticks { throttle: number; yaw: number; pitch: number; roll: number; }
-export interface Buttons { arm: boolean; rth: boolean; mode: boolean; view: boolean; recenter: boolean; tiltUp: boolean; tiltDown: boolean; }
+export interface Buttons { arm: boolean; rth: boolean; mode: boolean; view: boolean; recenter: boolean; tiltUp: boolean; tiltDown: boolean; menu: boolean; }
 export type InputSource = 'keyboard' | 'gamepad' | 'quest';
 /** Pose of a Quest controller in the room frame (gravity aligned), plus its trigger. Filled in by the frame loop. */
 
@@ -23,6 +23,8 @@ export class Input {
   private pressed: Partial<Buttons> = {};
   private held: Partial<Buttons> = {};
   xrGamepads: { left?: Gamepad; right?: Gamepad } = {};
+  nav = 0;                                // menu navigation this frame: -1 up, +1 down
+  private navHeld = false;
   manualMode = false;                     // set by the game: the drone is in manual (acro) mode
   private pad: Gamepad | null = null;
 
@@ -49,7 +51,7 @@ export class Input {
   update() {
     const k = (c: string) => this.keys.has(c) || this.taps.has(c);
     let s: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
-    let b: Buttons = { arm: false, rth: false, mode: false, view: false, recenter: false, tiltUp: false, tiltDown: false };
+    let b: Buttons = { arm: false, rth: false, mode: false, view: false, recenter: false, tiltUp: false, tiltDown: false, menu: false };
 
     const L = this.xrGamepads.left, R = this.xrGamepads.right;
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected && p.axes.length >= 4) || null;
@@ -65,6 +67,7 @@ export class Input {
       b.mode = !!L?.buttons[4]?.pressed;         // X
       b.view = !!L?.buttons[5]?.pressed;         // Y
       b.recenter = !!L?.buttons[1]?.pressed && !!R?.buttons[1]?.pressed; // both grips
+      b.menu = !!L?.buttons[3]?.pressed || !!R?.buttons[3]?.pressed;   // thumbstick click
       b.tiltUp = !!R?.buttons[1]?.pressed && !L?.buttons[1]?.pressed;
       b.tiltDown = !!L?.buttons[1]?.pressed && !R?.buttons[1]?.pressed;
     } else if (pad) {
@@ -75,12 +78,12 @@ export class Input {
         : { yaw: shape(a[0]), throttle: shape(-a[1], 0.15), roll: shape(a[2]), pitch: shape(-a[3]) };
       this.pad = pad;
       const btn = (i: number) => !!pad.buttons[i]?.pressed;
-      b = { arm: btn(0), rth: btn(1), mode: btn(2), view: btn(3), recenter: btn(8), tiltUp: btn(12) || btn(5), tiltDown: btn(13) || btn(4) };
+      b = { arm: btn(0), rth: btn(1), mode: btn(2), view: btn(3), recenter: btn(8), tiltUp: btn(12) || btn(5), tiltDown: btn(13) || btn(4), menu: btn(9) };
     } else {
       this.source = 'keyboard';
       const ax = (neg: string, pos: string) => (k(pos) ? 1 : 0) - (k(neg) ? 1 : 0);
       s = { throttle: ax('KeyS', 'KeyW'), yaw: ax('KeyA', 'KeyD'), pitch: ax('ArrowDown', 'ArrowUp'), roll: ax('ArrowLeft', 'ArrowRight') };
-      b = { arm: k('Enter') || k('Space'), rth: k('KeyH'), mode: k('KeyM'), view: k('KeyV'), recenter: k('KeyC'), tiltUp: k('KeyR'), tiltDown: k('KeyF') };
+      b = { arm: k('Enter') || k('Space'), rth: k('KeyH'), mode: k('KeyM'), view: k('KeyV'), recenter: k('KeyC'), tiltUp: k('KeyR'), tiltDown: k('KeyF'), menu: k('Escape') || k('KeyP') };
       // smooth keyboard so it feels less binary
       const sm = (o: number, n: number) => o + (n - o) * 0.18;
       s = { throttle: sm(this.sticks.throttle, s.throttle), yaw: sm(this.sticks.yaw, s.yaw), pitch: sm(this.sticks.pitch, s.pitch), roll: sm(this.sticks.roll, s.roll) };
@@ -88,8 +91,10 @@ export class Input {
     this.sticks = s;
     // a fresh key-down always counts as a press, even if no frame saw the previous release
     const t = (c: string) => this.taps.has(c);
-    const tapped: Partial<Buttons> = this.source === 'keyboard' ? { arm: t('Enter') || t('Space'), rth: t('KeyH'), mode: t('KeyM'), view: t('KeyV'), recenter: t('KeyC') } : {};
+    const tapped: Partial<Buttons> = this.source === 'keyboard' ? { arm: t('Enter') || t('Space'), rth: t('KeyH'), mode: t('KeyM'), view: t('KeyV'), recenter: t('KeyC'), menu: t('Escape') || t('KeyP') } : {};
     for (const key of Object.keys(b) as (keyof Buttons)[]) { this.pressed[key] = (b[key] && !this.prev[key]) || !!tapped[key]; this.held[key] = b[key]; }
+    if (this.source === 'keyboard') this.nav = (t('ArrowDown') || t('KeyS') ? 1 : 0) - (t('ArrowUp') || t('KeyW') ? 1 : 0);
+    else { const v = Math.abs(s.pitch) > Math.abs(s.throttle) ? s.pitch : s.throttle, d = v > 0.6 ? -1 : v < -0.6 ? 1 : 0; this.nav = d && !this.navHeld ? d : 0; this.navHeld = !!d; }
     this.prev = b;
     this.taps.clear();
   }
