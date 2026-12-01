@@ -10,6 +10,10 @@ Status: plan only. No code yet. The building model has not arrived, so everythin
 - **Input:** keyboard first. Any gamepad or RC transmitter (Xbox, PlayStation, radio in USB joystick mode) through an on-screen calibration step.
 - **Mission 11:** search and rescue in a dark room, using the drone's light.
 - **Home room:** to be chosen once the model arrives.
+- **Devices:** both PC and Meta Quest VR, from the start of the design (Skyline already runs on both).
+- **Model:** from Carmel's teacher, OK to use. Carmel named it "apex g149"; the file is not in the repo yet.
+- **Floors:** 0 = lobby only; 1 = one open, window-walled room, rest like the lobby; 2 and 3 = rooms and hallways.
+- **Learning room:** teaches how to fly the drone.
 
 ## Reuse from Skyline (already in this repo)
 
@@ -107,6 +111,7 @@ Placeholder building: home room, a hallway, the floor 0 lobby, one mission room 
 - Start flying: fade into drone FPV. Indoor flight with collisions, crash and reset.
 - Rings mission works end to end with a result screen. Exit returns you to walking.
 - Calibration wizard works with keyboard and at least one gamepad.
+- Runs on PC and in the Quest browser (VR: walk by teleport, fly in FPV goggles view).
 - City sim still works unchanged.
 
 ### Stage 2: Real building
@@ -138,8 +143,11 @@ Placeholder building: home room, a hallway, the floor 0 lobby, one mission room 
 - Door "drawn in" cutscene, unpack and setup cutscene, FPV transition effect.
 - Elevator with floor buttons and moving car.
 
-### Stage 8 (optional): Quest VR
-Skyline already runs on Quest. Walking in VR needs teleport movement to avoid motion sickness.
+### Stage 8: Quest VR polish
+VR is required, so every stage is built to run on Quest too (screens as 3D canvas panels, no mouse-only controls). This stage is the comfort and performance pass:
+- Walking in VR: teleport by default, smooth walking as an option (smooth walking makes many people sick).
+- Cutscenes in VR: fade and short shots, no camera moves that fight the player's head.
+- Performance on Quest 3S: the building at 72 fps, same graphics presets as Skyline.
 
 ## The 11 rooms
 
@@ -150,7 +158,7 @@ Skyline already runs on Quest. Walking in VR needs teleport movement to avoid mo
 | 3 | Build with the drone | new | Stack blocks to match a blueprint |
 | 4 | Fast delivery between rooms | Gate run timer | Flies through hallways, so hallways must be flyable |
 | 5 | Impressive shot | Photo hunt | Framing + steadiness score |
-| 6 | Learning room | new | Lessons with short practice tasks |
+| 6 | Learning room: how to fly | new | Step-by-step flight school: hover, up/down, yaw, forward, turns, landing on a pad. Each step unlocks the next; it also teaches the controller you calibrated |
 | 7 | Trivia: fly to the answer | new | Answers on walls or gates |
 | 8 | Fly through rings | Gate run | Prototype mission |
 | 9 | Build a drone (no flying) | new | Workbench |
@@ -168,12 +176,9 @@ Skyline already runs on Quest. Walking in VR needs teleport movement to avoid mo
 
 ## Open questions
 
-1. **Model format and source:** GLB/glTF is best. Is it your own model, or downloaded? If downloaded, what license?
+1. **The "apex g149" model:** I can't find it in the repo or the project files. Please upload it here or push it to the repo (GLB/glTF best; FBX, OBJ or .blend also fine).
 2. **Room names:** can you name the rooms in the model (e.g. `Room_01`, `Door_01`, `Stairs_A`)? Or I'll name them and you check.
-3. **Floors:** you said 4 floors, with floor 0 lobby-only and floor 1 with one open room. What is on floors 2 and 3?
-4. **Learning room (mission 6):** what should it teach? Controls, safety rules, drone parts, physics?
-5. **Keyboard:** do you mean an on-screen 3D keyboard in the world (for trivia and code), a physical keyboard, or both?
-6. **Code mission:** which language for text mode? JavaScript, Python-like, or blocks only?
-7. **"Something to fix with the drone":** should broken parts affect flight (e.g. bent prop = vibration) until you fix them?
-8. **Quest VR:** do you want the Academy in VR too, or PC only?
-9. **Who plays:** just you, or your whole class? If the class, should progress be shared (a leaderboard)?
+3. **Keyboard:** do you mean an on-screen 3D keyboard in the world (for trivia and code), a physical keyboard, or both?
+4. **Code mission:** which language for text mode? JavaScript, Python-like, or blocks only?
+5. **"Something to fix with the drone":** should broken parts affect flight (e.g. bent prop = vibration) until you fix them?
+6. **Who plays:** just you, or your whole class? If the class, should progress be shared (a leaderboard)?
