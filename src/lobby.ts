@@ -11,10 +11,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { settings, OPTIONS } from './settings';
 
 export interface LobbyConfig { droneIdx: number; missionIdx: number; view: 'fpv' | 'los' | 'imm'; waypoints: { x: number; z: number; alt: number; spd: number; act: number; action: string }[]; }
-export interface LobbyOptions { defaultRoute: { x: number; z: number }[]; city: THREE.Object3D; home: THREE.Vector3; deviceLabel: string; onLaunch: (c: LobbyConfig) => void; groundAt: (xMetres: number, zMetres: number) => number; lite: boolean; }
+export interface LobbyOptions { defaultRoute: { x: number; z: number }[]; city: THREE.Object3D; home: THREE.Vector3; deviceLabel: string; onLaunch: (c: LobbyConfig) => void; groundAt: (xMetres: number, zMetres: number) => number; lite: boolean; onPlanChange?: (plan: LobbyConfig['waypoints']) => void; }
 export interface LobbyApi {
   active: boolean; scene: THREE.Scene; camera: THREE.PerspectiveCamera; rig: THREE.Group;
-  update(): void; resize(): void; enter(): void; leave(): void; getConfig(): LobbyConfig; setDeviceLabel(s: string): void;
+  update(): void; resize(): void; enter(): void; leave(): void; getConfig(): LobbyConfig; setPlan(list: { x: number; z: number; alt: number; spd: number; act: number }[]): void; setDeviceLabel(s: string): void;
 }
 
 export async function createLobby(renderer: THREE.WebGLRenderer, opts: LobbyOptions): Promise<LobbyApi> {
@@ -577,6 +577,7 @@ function cylBetween(a, b, r, mat) {
   m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return [m, len];
 }
 function refreshRoute() {
+  if (typeof opts.onPlanChange === 'function') opts.onPlanChange(getConfig().waypoints);
   routeGroup.clear(); pinHits.length = 0; altHandle = null;
   const u = 1 / (BASE_SCALE * zoom); // 1 metre on the table in city units
   const P = w => new THREE.Vector3(w.x, w.alt / MPU, w.z);
@@ -1012,8 +1013,14 @@ table.name = 'table'; consoleG.name = 'console'; pedestal.name = 'pedestal'; lau
 function getConfig() {
   return { droneIdx, missionIdx, view: effView(), waypoints: waypoints.map(w => ({ x: w.x * MPU, z: w.z * MPU, alt: w.alt, spd: w.spd, act: w.act, action: ACTIONS[w.act] })) };
 }
+/** Replace the whole route (metres). Used by the laptop planner, shared links and saved plans. */
+function setPlan(list) {
+  snapshot();
+  waypoints = list.map(w => { const x = w.x / MPU, z = w.z / MPU; return { x, z, alt: Math.min(ALT_MAX, Math.max(5, Math.round(w.alt))), spd: w.spd || DRONES[droneIdx].cruise, act: Math.max(0, Math.min(ACTIONS.length - 1, w.act | 0)), gnd: groundAt(x, z) }; });
+  selected = waypoints.length ? 0 : -1; listScroll = 0; refreshRoute();
+}
 function enter() { api.active = true; launchT = -1; launchFired = false; coverTarget = 0; fadeQuad.material.opacity = 0; cardPanel.mesh.material.opacity = 0; clock.getDelta(); resize(); }
 function leave() { api.active = false; }
-Object.assign(api, { scene, camera, rig, update, resize, enter, leave, getConfig, setDeviceLabel: (s) => { deviceLabel = s; clockPanel.redraw(); }, setDrone, UIPanel });
+Object.assign(api, { scene, camera, rig, update, resize, enter, leave, getConfig, setPlan, setDeviceLabel: (s) => { deviceLabel = s; clockPanel.redraw(); }, setDrone, UIPanel });
 return api;
 }

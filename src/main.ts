@@ -5,6 +5,8 @@ import { FlightModel } from './flight';
 import { Input } from './input';
 import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu } from './hud';
 import { Goggles } from './goggles';
+import { FlatPlanner } from './planner2d';
+import { planFromHash, loadPlanLocal, savePlanLocal, type Plan } from './plan';
 import { MotorSound } from './audio';
 import { buildDrone, buildRemote, spinProps, type DroneModel } from './models';
 import { createLobby } from './lobby';
@@ -59,6 +61,13 @@ const sound = new MotorSound();
 let lobby: Awaited<ReturnType<typeof createLobby>> | null = null;
 let briefing: Briefing | null = null;
 let state: AppState = 'boot';
+const WORLD_ID = 'city';
+let planReady = false, flat: FlatPlanner | null = null;
+const flatBtn = document.createElement('button');
+flatBtn.textContent = '🗺  Flat planner (laptop)'; flatBtn.hidden = true;
+flatBtn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:6;padding:12px 18px;border-radius:12px;border:1px solid #3fd0ff;background:rgba(8,20,30,.88);color:#9fe6ff;font:600 15px "Space Grotesk",system-ui,sans-serif;cursor:pointer';
+document.body.appendChild(flatBtn);
+flatBtn.onclick = () => { flatBtn.blur(); flat?.show(); flatBtn.hidden = true; };
 let cfg: LaunchConfig = { droneIdx: 0, missionIdx: 0, view: 'fpv', waypoints: [] };
 let view: View = 'fpv';
 const fm = new FlightModel(DRONES[0]);
@@ -125,11 +134,11 @@ function goLobby() {
   endFlight();
   state = 'lobby'; $('menu').hidden = true; $('chip').hidden = renderer.xr.isPresenting; $('vr2').hidden = !vrSupported || renderer.xr.isPresenting;
   hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
-  menuOpen = false; menuBtn.hidden = true; hudEl.style.pointerEvents = 'none';
+  menuOpen = false; menuBtn.hidden = true; hudEl.style.pointerEvents = 'none'; flatBtn.hidden = renderer.xr.isPresenting;
   lobby!.enter();
 }
 function onLaunch(c: LaunchConfig) {
-  cfg = c; lobby!.leave(); state = 'briefing'; $('chip').hidden = true; $('vr2').hidden = true;
+  cfg = c; lobby!.leave(); flatBtn.hidden = true; state = 'briefing'; $('chip').hidden = true; $('vr2').hidden = true;
   const m = createMission(c.missionIdx, c.waypoints);
   briefing!.show({ drone: DRONES[c.droneIdx], mission: m.name, objectives: m.objectives, view: m.forceView ?? c.view, controls: controlRows().slice(0, 7), startKey: startKey() });
   mission = m; launchQueued = false;
@@ -234,7 +243,20 @@ rig.add(remote);
   const walk = world.streetWalk(world.home, 0); let far = -1, fd = 0; walk.dist.forEach((d, k) => { if (d > fd && d < 340) { fd = d; far = k; } });
   const path = far >= 0 ? walk.pathTo(far) : [world.home.clone()];
   const defaultRoute = [0.25, 0.5, 0.75, 1].map(f => path[Math.min(path.length - 1, Math.floor(path.length * f))]).map(p => ({ x: p.x, z: p.z }));
-  lobby = await createLobby(renderer, { defaultRoute, city: world.city, home: world.home, deviceLabel: deviceName.toUpperCase(), onLaunch, groundAt: (x, z) => world.groundAt(x, z), lite: isQuest });
+  const savedPlan = planFromHash() ?? loadPlanLocal();      // a plan from a shared link wins over the one saved in this browser
+  lobby = await createLobby(renderer, { defaultRoute, city: world.city, home: world.home, deviceLabel: deviceName.toUpperCase(), onLaunch, groundAt: (x, z) => world.groundAt(x, z), lite: isQuest,
+    onPlanChange: wps => { if (planReady) savePlanLocal({ v: 1, world: WORLD_ID, wps }); } });
+  planReady = true;
+  if (savedPlan?.wps.length && savedPlan.world === WORLD_ID) lobby.setPlan(savedPlan.wps);
+  if (planFromHash()) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
+  const applyPlan = (p: Plan) => { lobby!.setPlan(p.wps); flat?.close(); };
+  addEventListener('hashchange', () => { const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
+  flat = new FlatPlanner({
+    heightGrid: () => world.heightGrid(), groundAt: (x, z) => world.groundAt(x, z), home: world.home,
+    getPlan: () => lobby!.getConfig().waypoints, setPlan: w => lobby!.setPlan(w.map(p => ({ ...p, action: '' }))),
+    defaultSpeed: () => 8, worldId: () => WORLD_ID, extra: () => ({ drone: lobby!.getConfig().droneIdx, mission: lobby!.getConfig().missionIdx })
+  });
+  flat.onClose = () => { flatBtn.hidden = state !== 'lobby' || renderer.xr.isPresenting; };
   briefing = new Briefing(renderer);
   applyQuality();
   setInterval(() => world.updateSky(), 60000);

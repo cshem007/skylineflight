@@ -171,6 +171,9 @@ export class World {
     }
   }
 
+  /** Height map for 2D views (planner): metres, row-major, NaN = void. */
+  heightGrid() { return { x0: this.gx0, z0: this.gz0, w: this.gw, h: this.gh, cell: CELL, data: this.grid }; }
+
   /** Ground height under (x,z), or NaN if that spot is a void / outside the map. */
   groundAt(x: number, z: number) {
     const i = Math.floor((x - this.gx0) / CELL), j = Math.floor((z - this.gz0) / CELL);

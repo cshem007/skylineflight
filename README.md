@@ -43,6 +43,10 @@ For FPV: open parking garages, arch towers and sky bridges to fly through, an el
 3. **Flight** with the mission running: objective box, target pointer, 3D markers in the world.
 4. **Results** card with score and your best (saved per mission and drone in this browser). A / Enter retries the mission, B / Esc goes back to the cockpit. After a crash the pause menu opens by itself: respawn at home in the same drone and mode, restart the mission, or exit. You can open it any time in flight.
 
+## Plan on the laptop, fly on the Quest
+
+In the cockpit on a PC press **Flat planner**: a top-down map of the city. Click to add waypoints, drag pins, set height, speed and action in the list. **Share link** copies a link that carries the whole route: open it on the Quest (send it to yourself by mail or chat) and the route is already on the cockpit table. **Save file / Load file** does the same with a small file. The route you made is also remembered in each browser.
+
 ## Missions
 
 | Mission | Goal | Score |
