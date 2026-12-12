@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+
+/** A world the player imported: a .glb file and the scale from the model's units to metres. */
+export interface CustomWorld { name: string; buffer: ArrayBuffer; scale: number; }
 
 /** Metres per model unit. Estimated from storey heights (~3.5 m); tune after test flights. */
 export const MPU = 20;
@@ -26,7 +30,12 @@ export class World {
   private groundMat!: THREE.MeshStandardMaterial;
   private night: THREE.MeshStandardMaterial[] = [];   // materials with lit windows
 
-  async load(onProgress: (p: number, msg: string) => void) {
+  custom = false;
+  groundLevel = 0;           // street / floor height of this world, metres
+  private lowLimit = 1.5;    // cells below this count as open ground
+
+  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld) {
+    this.custom = !!custom;
     onProgress(0.05, 'Starting physics');
     await RAPIER.init();
     this.physics = new RAPIER.World({ x: 0, y: 0, z: 0 }); // gravity handled by the flight model
@@ -35,10 +44,22 @@ export class World {
     this.buildSky();
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
-    onProgress(0.1, 'Loading city');
+    onProgress(0.1, custom ? `Loading ${custom.name}` : 'Loading city');
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/city.glb`, e => { if (e.total) onProgress(0.1 + 0.6 * e.loaded / e.total, `Loading city · ${Math.round(e.loaded / e.total * 100)} %`); });
-    const city = gltf.scene; city.updateMatrixWorld(true);   // the city file is in real metres
+    let gltf;
+    if (custom) {
+      loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
+      gltf = await loader.parseAsync(custom.buffer.slice(0), '');
+    } else gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/city.glb`, e => { if (e.total) onProgress(0.1 + 0.6 * e.loaded / e.total, `Loading city · ${Math.round(e.loaded / e.total * 100)} %`); });
+    const city = gltf.scene;   // the built-in city file is in real metres
+    if (custom) {
+      // imported model: scale to metres, then drop it so its lowest ground (2nd percentile of vertex heights) sits at y = 0
+      city.scale.setScalar(custom.scale); city.updateMatrixWorld(true);
+      const ys: number[] = [], v = new THREE.Vector3();
+      city.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const p = m.geometry.getAttribute('position'), st = Math.max(1, Math.floor(p.count / 4000)); for (let i = 0; i < p.count; i += st) ys.push(v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).y); });
+      ys.sort((a, b) => a - b); city.position.y = -(ys[Math.floor(ys.length * 0.02)] ?? 0);
+    }
+    city.updateMatrixWorld(true);
     this.scene.add(city); this.city = city;
 
     onProgress(0.72, 'Building collision mesh');
@@ -69,7 +90,8 @@ export class World {
     this.physics.step(); // build the broad phase before ray queries
     this.buildGrid();
     this.pickHome();
-    this.buildFarCity(); this.buildFence();
+    if (!custom) this.buildFarCity();
+    this.buildFence();
     this.updateSky();                                  // apply lit windows now that the city is loaded
 
     // the drone: a dynamic sphere whose velocity we drive each step
@@ -169,6 +191,8 @@ export class World {
       const h = this.ray(this.gx0 + (i + 0.5) * CELL, this.gz0 + (j + 0.5) * CELL);
       this.grid[j * this.gw + i] = h === null ? NaN : h;
     }
+    const hs = Array.from(this.grid).filter(v => !Number.isNaN(v)).sort((a, b) => a - b);
+    this.groundLevel = this.custom ? Math.max(0, hs[Math.floor(hs.length * 0.1)] ?? 0) : 0; this.lowLimit = this.groundLevel + 1.5;
   }
 
   /** Height map for 2D views (planner): metres, row-major, NaN = void. */
@@ -190,7 +214,7 @@ export class World {
 
   /** Open street cells (low ground, nothing tall within 2 cells): where gates and checkpoints can go. */
   isOpenStreet(x: number, z: number, clear = 2) {
-    for (let dj = -clear; dj <= clear; dj++) for (let di = -clear; di <= clear; di++) { const n = this.groundAt(x + di * CELL, z + dj * CELL); if (!(n < 1.5)) return false; }
+    for (let dj = -clear; dj <= clear; dj++) for (let di = -clear; di <= clear; di++) { const n = this.groundAt(x + di * CELL, z + dj * CELL); if (!(n < this.lowLimit)) return false; }
     return true;
   }
   /** Breadth-first walk along open streets from a point. Returns cells with their street distance (m) and parent links. */
@@ -221,30 +245,34 @@ export class World {
    *  you can take off and fly away. Score = open radius (up to 35 m) minus a small penalty for distance to the centre. */
   private pickHome() {
     const DIRS = 16, MAXR = 35, step = CELL; let best = -Infinity, bx = 0, bz = 0, bh = 0, byaw = 0;
-    const free = (x: number, z: number) => this.groundAt(x, z) < 1.5;
+    for (const minR of this.custom ? [7.5, 4, 2] : [7.5]) {
     for (let j = 0; j < this.gh; j += 2) for (let i = 0; i < this.gw; i += 2) {
-      const h = this.grid[j * this.gw + i]; if (!(h < 1.5)) continue;
+      const h = this.grid[j * this.gw + i]; if (!(h < this.lowLimit + 6)) continue;
+      const free = (x: number, z: number) => Math.abs(this.groundAt(x, z) - h) < 1.5;
       const x = this.gx0 + (i + 0.5) * CELL, z = this.gz0 + (j + 0.5) * CELL;
-      const dc = Math.hypot(x, z); if (dc > 260) continue;
+      const dc = this.custom ? Math.hypot(x - (this.bounds.min.x + this.bounds.max.x) / 2, z - (this.bounds.min.z + this.bounds.max.z) / 2) : Math.hypot(x, z); if (dc > (this.custom ? 1e9 : 260)) continue;
       let rmin = MAXR, longest = 0, lyaw = 0, open = 0;
       for (let k = 0; k < DIRS; k++) {
         const a = k / DIRS * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a); let r = 0;
         while (r < MAXR && free(x + dx * (r + step), z + dz * (r + step))) r += step;
         if (r < rmin) rmin = r; if (r > longest) { longest = r; lyaw = Math.atan2(-dx, -dz); } open += r;
-        if (rmin < 7.5) break;
+        if (rmin < minR) break;
       }
-      if (rmin < 7.5) continue;
+      if (rmin < minR) continue;
       const score = rmin * 1.5 + open / DIRS * 0.5 - dc * 0.05;
       if (score > best) { best = score; bx = x; bz = z; bh = h; byaw = lyaw; }
+    }
+    if (best > -Infinity) break;
     }
     if (best === -Infinity) { // fallback: old rule, nearest street cell with 2 free cells around
       const want = new THREE.Vector3(5.8 * MPU, 0, -6.4 * MPU); let bd = Infinity;
       for (let j = 0; j < this.gh; j++) for (let i = 0; i < this.gw; i++) {
-        const h = this.grid[j * this.gw + i]; if (!(h < 1.5)) continue;
+        const h = this.grid[j * this.gw + i]; if (!(h < this.lowLimit + 6)) continue;
         const x = this.gx0 + (i + 0.5) * CELL, z = this.gz0 + (j + 0.5) * CELL;
-        let ok = true; for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2; di++) if (!free(x + di * CELL, z + dj * CELL)) { ok = false; break; }
+        let ok = true; for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2; di++) if (!(Math.abs(this.groundAt(x + di * CELL, z + dj * CELL) - h) < 1.5)) { ok = false; break; }
         const d = Math.hypot(x - want.x, z - want.z); if (ok && d < bd) { bd = d; bx = x; bz = z; bh = h; }
       }
+      if (bd === Infinity) { for (let j = 0; j < this.gh && bd === Infinity; j++) for (let i = 0; i < this.gw; i++) { const h = this.grid[j * this.gw + i]; if (!Number.isNaN(h)) { bx = this.gx0 + (i + 0.5) * CELL; bz = this.gz0 + (j + 0.5) * CELL; bh = h; bd = 0; break; } } }
     }
     this.home.set(bx, bh + 0.2, bz); this.homeYaw = byaw;
   }

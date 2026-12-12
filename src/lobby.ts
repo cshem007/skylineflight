@@ -11,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { settings, OPTIONS } from './settings';
 
 export interface LobbyConfig { droneIdx: number; missionIdx: number; view: 'fpv' | 'los' | 'imm'; waypoints: { x: number; z: number; alt: number; spd: number; act: number; action: string }[]; }
-export interface LobbyOptions { defaultRoute: { x: number; z: number }[]; city: THREE.Object3D; home: THREE.Vector3; deviceLabel: string; onLaunch: (c: LobbyConfig) => void; groundAt: (xMetres: number, zMetres: number) => number; lite: boolean; onPlanChange?: (plan: LobbyConfig['waypoints']) => void; }
+export interface LobbyOptions { defaultRoute: { x: number; z: number }[]; city: THREE.Object3D; home: THREE.Vector3; deviceLabel: string; onLaunch: (c: LobbyConfig) => void; groundAt: (xMetres: number, zMetres: number) => number; lite: boolean; center?: { x: number; z: number }; extent?: number; worldName?: string; onPlanChange?: (plan: LobbyConfig['waypoints']) => void; }
 export interface LobbyApi {
   active: boolean; scene: THREE.Scene; camera: THREE.PerspectiveCamera; rig: THREE.Group;
   update(): void; resize(): void; enter(): void; leave(): void; getConfig(): LobbyConfig; setPlan(list: { x: number; z: number; alt: number; spd: number; act: number }[]): void; setDeviceLabel(s: string): void;
@@ -517,8 +517,8 @@ const inClip = p => clipPlanes.every(pl => pl.distanceToPoint(p) >= -1e-4);
 
 const mapPivot = new THREE.Group(); mapPivot.position.set(0, TABLE_Y + 0.008, 0); table.add(mapPivot);
 const cityLocal = new THREE.Group(); mapPivot.add(cityLocal);
-const CITY_CENTER = new THREE.Vector3(7.3, 0.1, -6.35); cityLocal.position.copy(CITY_CENTER).negate();
-const BASE_SCALE = 0.98 / 46;   // the whole city (about 900 m) fits the clip box at zoom 1
+const CITY_CENTER = opts.center ? new THREE.Vector3(opts.center.x / MPU, 0.1, opts.center.z / MPU) : new THREE.Vector3(7.3, 0.1, -6.35); cityLocal.position.copy(CITY_CENTER).negate();
+const BASE_SCALE = 0.98 / ((opts.extent ?? 920) / MPU);   // the whole city (about 900 m) fits the clip box at zoom 1
 let zoom = 2.2, mapRot = 0;      // start zoomed in on the middle of the city
 const cityMeshes = [];
 function applyMapTransform() { mapPivot.scale.setScalar(BASE_SCALE * zoom); mapPivot.rotation.y = mapRot; }

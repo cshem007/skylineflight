@@ -6,6 +6,8 @@ import { Input } from './input';
 import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu } from './hud';
 import { Goggles } from './goggles';
 import { FlatPlanner } from './planner2d';
+import { customActive, loadCustomWorld, clearCustomWorld, mountWorldImport, worldId } from './worldimport';
+import type { CustomWorld } from './world';
 import { planFromHash, loadPlanLocal, savePlanLocal, type Plan } from './plan';
 import { MotorSound } from './audio';
 import { buildDrone, buildRemote, spinProps, type DroneModel } from './models';
@@ -61,7 +63,7 @@ const sound = new MotorSound();
 let lobby: Awaited<ReturnType<typeof createLobby>> | null = null;
 let briefing: Briefing | null = null;
 let state: AppState = 'boot';
-const WORLD_ID = 'city';
+let WORLD_ID = 'city';
 let planReady = false, flat: FlatPlanner | null = null;
 const flatBtn = document.createElement('button');
 flatBtn.textContent = '🗺  Flat planner (laptop)'; flatBtn.hidden = true;
@@ -237,7 +239,13 @@ rig.add(remote);
   $('vr').hidden = !vrSupported; if (isQuest && vrSupported) { $('vr').classList.add('primary'); $('fly').classList.remove('primary'); }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
   const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
-  await world.load((p, m) => bar(p * 0.85, m));
+  let customW: CustomWorld | null = customActive() ? await loadCustomWorld() : null;
+  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined); }
+  catch (e) {
+    if (!customW) throw e;
+    console.error('custom world failed', e); await clearCustomWorld(); alert('Your world could not be loaded (' + (e as Error).message + '). Back to the built-in city.'); location.reload(); return;
+  }
+  WORLD_ID = worldId(customW);
   bar(0.9, 'Building the cockpit');
   // a default 4-point route along the streets (never inside a building)
   const walk = world.streetWalk(world.home, 0); let far = -1, fd = 0; walk.dist.forEach((d, k) => { if (d > fd && d < 340) { fd = d; far = k; } });
@@ -245,6 +253,7 @@ rig.add(remote);
   const defaultRoute = [0.25, 0.5, 0.75, 1].map(f => path[Math.min(path.length - 1, Math.floor(path.length * f))]).map(p => ({ x: p.x, z: p.z }));
   const savedPlan = planFromHash() ?? loadPlanLocal();      // a plan from a shared link wins over the one saved in this browser
   lobby = await createLobby(renderer, { defaultRoute, city: world.city, home: world.home, deviceLabel: deviceName.toUpperCase(), onLaunch, groundAt: (x, z) => world.groundAt(x, z), lite: isQuest,
+    ...(customW ? { center: { x: (world.bounds.min.x + world.bounds.max.x) / 2, z: (world.bounds.min.z + world.bounds.max.z) / 2 }, extent: Math.max(world.bounds.max.x - world.bounds.min.x, world.bounds.max.z - world.bounds.min.z) * 1.03 } : {}),
     onPlanChange: wps => { if (planReady) savePlanLocal({ v: 1, world: WORLD_ID, wps }); } });
   planReady = true;
   if (savedPlan?.wps.length && savedPlan.world === WORLD_ID) lobby.setPlan(savedPlan.wps);
@@ -262,6 +271,7 @@ rig.add(remote);
   setInterval(() => world.updateSky(), 60000);
   bar(1, 'Ready');
   $('loading').hidden = true; $('start').hidden = false;
+  mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW);
   resize();
   renderer.setAnimationLoop(frame);
 })();

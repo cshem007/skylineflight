@@ -94,3 +94,12 @@ Pushing to `main` builds and deploys to GitHub Pages (`.github/workflows/deploy.
 ## Assets
 
 `public/assets/city.glb` is the Sketchfab "City" model (Standard license) plus generated geometry (see `tools/city/`), optimised with meshopt + WebP. The mesh names suggest it was extracted from another game, so it is used for development only; a properly licensed map replaces it before any public release.
+
+## Use your own world
+
+- Start screen → **Use your own world (.glb)**. Pick a GLB (Draco is supported), check the size, set the scale to metres, then **Use this world**.
+- The file is stored in this browser (IndexedDB). Import the same file with the same scale on the Quest too. Plan links only load into a matching world.
+- **Back to the built-in city** undoes it.
+- Free flight and My route work in any world. Street missions need open, flat ground and fall back to free ride if none is found.
+- Large models can be slow on Quest 3S, so keep them under about 1M triangles.
+- The Draco decoder is loaded from the gstatic CDN.
