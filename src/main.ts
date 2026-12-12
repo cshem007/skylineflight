@@ -107,7 +107,7 @@ function applyQuality() {
     session.updateTargetFrameRate(want).catch(() => null);
   }
 }
-settings.onChange(() => { applyQuality(); resize(); });
+settings.onChange(() => { applyQuality(); resize(); if (world && world.weather !== settings.v.weather) world.setWeather(settings.v.weather as 'clear'); });
 
 /* ---------- boot screen ---------- */
 function controlRows(): [string, string][] {
@@ -268,6 +268,7 @@ rig.add(remote);
   flat.onClose = () => { flatBtn.hidden = state !== 'lobby' || renderer.xr.isPresenting; };
   briefing = new Briefing(renderer);
   applyQuality();
+  world.setWeather(settings.v.weather as 'clear');
   setInterval(() => world.updateSky(), 60000);
   bar(1, 'Ready');
   $('loading').hidden = true; $('start').hidden = false;
@@ -363,7 +364,8 @@ function simulate(dt: number) {
   windT += dt;
   const gust = 4.2 + 1.6 * Math.sin(windT * 0.21) + 0.9 * Math.sin(windT * 0.83 + 1.3) + 0.6 * Math.sin(windT * 2.3 + 0.7);
   const shelter = THREE.MathUtils.clamp((fm.pos.y - ground) / 18, 0.3, 1) * (fm.pos.y - fm.home.y > 26 ? 1.25 : 1);
-  const wk = gust * shelter * settings.v.wind * (mission?.windScale ?? 1);
+  const wk = gust * shelter * settings.v.wind * (mission?.windScale ?? 1) * (world.weather === 'rain' ? 1.3 : 1);
+  world.updateWeather(dt, fm.pos);
   fm.wind.copy(WIND_DIR).multiplyScalar(wk).add(turb.set(Math.sin(windT * 1.7) * 0.6, Math.sin(windT * 1.3 + 2) * 0.35, Math.sin(windT * 2.1 + 4) * 0.6).multiplyScalar(wk * 0.25));
   warnings = [];
   const wasCrashed = fm.phase === 'crashed';

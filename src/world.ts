@@ -161,18 +161,41 @@ export class World {
   }
 
   /** Real local time drives sun and sky. */
+  weather: 'clear' | 'overcast' | 'fog' | 'rain' = 'clear';
+  private rain?: THREE.LineSegments;
+  setWeather(w: 'clear' | 'overcast' | 'fog' | 'rain') {
+    this.weather = w; this.updateSky();
+    if (w === 'rain' && !this.rain) {
+      const n = 1800, a = new Float32Array(n * 6);
+      for (let i = 0; i < n; i++) { const x = (Math.random() - 0.5) * 60, y = Math.random() * 30, z = (Math.random() - 0.5) * 60; a.set([x, y, z, x, y - 0.9, z], i * 6); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+      this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb8c4d0, transparent: true, opacity: 0.45, fog: false, depthWrite: false }));
+      this.rain.frustumCulled = false; this.scene.add(this.rain);
+    }
+    if (this.rain) this.rain.visible = w === 'rain';
+  }
+  /** Rain streaks fall around the given point (camera). */
+  updateWeather(dt: number, at: THREE.Vector3) {
+    if (!this.rain || !this.rain.visible) return;
+    const pos = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute, a = pos.array as Float32Array, fall = 14 * dt;
+    for (let i = 0; i < a.length; i += 6) { a[i + 1] -= fall; a[i + 4] -= fall; if (a[i + 4] < -15) { a[i + 1] += 30; a[i + 4] += 30; } }
+    pos.needsUpdate = true; this.rain.position.set(at.x, at.y - 5, at.z);
+  }
   updateSky(d = new Date()) {
     const h = d.getHours() + d.getMinutes() / 60, elev = Math.sin(((h - 6) / 12) * Math.PI);
     const day = THREE.MathUtils.clamp((elev + 0.12) / 0.45, 0, 1), dusk = Math.max(0, 1 - Math.abs(elev - 0.02) / 0.22);
     const top = new THREE.Color(0x03060e).lerp(new THREE.Color(0x2c6bb6), day);
     const hor = new THREE.Color(0x0b1424).lerp(new THREE.Color(0xc4d9ec), day).lerp(new THREE.Color(0xf0a070), dusk * 0.7);
     const g = (this.skyTex.image as HTMLCanvasElement).getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 256);
+    const w = this.weather, grey = new THREE.Color(0x8a9097).multiplyScalar(0.25 + 0.75 * day);
+    if (w !== 'clear') { const k = w === 'overcast' ? 0.55 : 0.8; top.lerp(grey, k); hor.lerp(grey, k); }
     gr.addColorStop(0, '#' + top.getHexString()); gr.addColorStop(0.5, '#' + hor.getHexString()); gr.addColorStop(0.52, '#202428'); gr.addColorStop(1, '#101214');
     g.fillStyle = gr; g.fillRect(0, 0, 4, 256); this.skyTex.needsUpdate = true;
-    this.scene.fog = new THREE.Fog(hor.getHex(), 250, 2500);
+    const fogR = w === 'fog' ? [8, 220] : w === 'rain' ? [30, 650] : w === 'overcast' ? [150, 1600] : [250, 2500];
+    this.scene.fog = new THREE.Fog(hor.getHex(), fogR[0], fogR[1]);
     const az = ((h - 6) / 12) * Math.PI - Math.PI / 2, el = Math.max(0.08, elev) * 1.1;
     this.sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el) - 0.5).multiplyScalar(500);
-    this.sun.intensity = 0.25 + 2.2 * day; this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
+    this.sun.intensity = (0.25 + 2.2 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
     this.hemi.intensity = 0.25 + 0.75 * day;
     this.groundMat.color.setHex(0x2b2f34).lerp(new THREE.Color(0x70757a), day);
     for (const m of this.night) m.emissiveIntensity = 1.15 * (1 - day) + 0.03;

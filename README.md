@@ -103,3 +103,9 @@ Pushing to `main` builds and deploys to GitHub Pages (`.github/workflows/deploy.
 - Free flight and My route work in any world. Street missions need open, flat ground and fall back to free ride if none is found.
 - Large models can be slow on Quest 3S, so keep them under about 1M triangles.
 - The Draco decoder is loaded from the gstatic CDN.
+
+## QR code and weather
+
+- Flat planner → **Share link** now also shows a QR code. Scan it with the Quest camera (passthrough) or a phone and open the link. The route appears on the cockpit table.
+- Very long routes may not fit in a QR code. Use Save file or the link then.
+- Settings → **Weather**: Clear, Overcast, Fog, Rain. Fog and rain cut visibility, and rain adds 30 % wind.

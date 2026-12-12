@@ -8,6 +8,7 @@ export interface SettingsValues {
   expo: number;
   rates: number;          // manual-mode rate multiplier
   uptilt: number;         // default FPV camera uptilt in manual, degrees
+  weather: string;
   wind: number;           // wind multiplier
   screen: number;         // goggles screen size multiplier
   volume: number;         // 0..1
@@ -18,13 +19,14 @@ export interface SettingsValues {
   remote: number;                // size of the screen on the VR remote
 }
 
-const DEFAULTS: SettingsValues = { stickMode: 2, expo: 0.3, rates: 1, uptilt: -1, wind: 1, screen: 1, volume: 0.8, quality: 'auto', fps: false, view: 'fpv', startMode: 'N', remote: 2.4 };
+const DEFAULTS: SettingsValues = { stickMode: 2, expo: 0.3, rates: 1, uptilt: -1, weather: 'clear', wind: 1, screen: 1, volume: 0.8, quality: 'auto', fps: false, view: 'fpv', startMode: 'N', remote: 2.4 };
 
 export const OPTIONS: Option<unknown>[] = [
   { key: 'stickMode', label: 'Stick mode', choices: [2, 1], names: ['Mode 2', 'Mode 1'], help: 'Mode 2: throttle left. Mode 1: throttle right.' },
   { key: 'expo', label: 'Stick expo', choices: [0, 0.15, 0.3, 0.45, 0.6], names: ['0.00', '0.15', '0.30', '0.45', '0.60'], help: 'Softer response around centre stick.' },
   { key: 'rates', label: 'Acro rates', choices: [0.6, 0.8, 1, 1.25], names: ['Gentle', 'Smooth', 'Stock', 'Freestyle'], help: 'How fast the drone rotates in Manual mode.' },
   { key: 'uptilt', label: 'FPV uptilt', choices: [-1, 0, 10, 20, 30, 40], names: ['Drone default', '0°', '10°', '20°', '30°', '40°'], help: 'Camera angle in Manual mode. More tilt = faster flying.' },
+  { key: 'weather', label: 'Weather', choices: ['clear', 'overcast', 'fog', 'rain'], names: ['Clear', 'Overcast', 'Fog', 'Rain'], help: 'Fog and rain cut visibility. Rain also adds wind.' },
   { key: 'wind', label: 'Wind', choices: [0, 0.5, 1, 1.6], names: ['Off', 'Light', 'Real', 'Strong'], help: 'Scales wind and gusts in every mission.' },
   { key: 'screen', label: 'Goggles screen', choices: [0.8, 1, 1.25], names: ['Small', 'Medium', 'Large'], help: 'Size of the FPV screen in VR.' },
   { key: 'remote', label: 'Remote screen', choices: [1.3, 2.4, 3.4], names: ['Standard', 'Large', 'Huge'], help: 'Size of the screen on the VR remote (line of sight).' },

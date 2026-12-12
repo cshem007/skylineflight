@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { planLink, planToFile, planFromText, type Plan, type PlanWp } from './plan';
 
 export interface PlannerHost {
@@ -38,6 +39,7 @@ const CSS = `
 #fp .link{padding:0 12px 10px;display:none}
 #fp .link.on{display:block}
 #fp .link input{font-size:12px}
+#fp .qr{margin-top:8px;text-align:center;font-size:12px}#fp .qr canvas{width:100%;max-width:260px;image-rendering:pixelated;background:#fff;border-radius:6px}
 #fp .toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#0e2433;border:1px solid #3fd0ff;padding:9px 16px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none}
 #fp .toast.on{opacity:1}
 @media(max-width:800px){#fp{flex-direction:column}#fp aside{width:auto;max-width:none;height:46%;border-left:0;border-top:1px solid #17303f}}
@@ -61,7 +63,7 @@ export class FlatPlanner {
     this.el.id = 'fp';
     this.el.innerHTML = `<div class="map"><canvas></canvas><div class="stat"></div><div class="hint"><b>Click</b> the map to add a waypoint · <b>drag</b> a pin to move it · <b>drag</b> empty ground to pan · <b>scroll</b> to zoom · <b>Del</b> removes · <b>Ctrl Z</b> undo</div><div class="toast"></div></div>
 <aside><h2>FLAT PLANNER</h2><div class="sub">Plan here on the laptop. Open the link or file on the Quest and the same route is on the cockpit table.</div>
-<div class="list"></div><div class="link"><input readonly></div>
+<div class="list"></div><div class="link"><input readonly><div class="qr"></div></div>
 <div class="btns"><button data-a="link">Share link</button><button data-a="save">Save file</button><label>Load file<input type="file" accept=".json,.skyplan,application/json" hidden></label><button data-a="undo">Undo</button><button data-a="clear" class="danger">Clear</button><button data-a="paste">Paste link</button><button data-a="done" class="go">Done · back to cockpit</button></div></aside>`;
     document.body.appendChild(this.el);
     this.cv = this.el.querySelector('canvas')!; this.g = this.cv.getContext('2d')!;
@@ -117,6 +119,16 @@ export class FlatPlanner {
   private push() { this.undo.push(JSON.stringify(this.wps)); if (this.undo.length > 60) this.undo.shift(); }
   private doUndo() { const s = this.undo.pop(); if (!s) return; this.wps = JSON.parse(s); this.sel = Math.min(this.sel, this.wps.length - 1); this.changed(); }
   private changed(commit = true) { if (commit) this.host.setPlan(this.wps); this.renderList(); this.draw(); }
+  private drawQr(text: string) {
+    const box = this.linkBox.querySelector('.qr') as HTMLElement; box.textContent = '';
+    try {
+      const q = qrcode(0, 'L'); q.addData(text); q.make();
+      const n = q.getModuleCount(), px = 6, m = 4, c = document.createElement('canvas'); c.width = c.height = (n + 2 * m) * px;
+      const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + m) * px, (y + m) * px, px, px);
+      box.appendChild(c); box.appendChild(document.createElement('div')).textContent = 'Scan with the Quest camera (passthrough) or your phone, then open the link';
+    } catch { box.textContent = 'Route too long for a QR code. Use Save file or the link.'; }
+  }
   private toast(t: string) { this.toastEl.textContent = t; this.toastEl.classList.add('on'); setTimeout(() => this.toastEl.classList.remove('on'), 2400); }
   private plan(): Plan { const e = this.host.extra(); return { v: 1, world: this.host.worldId(), drone: e.drone, mission: e.mission, wps: this.wps }; }
   private load(p: Plan) {
@@ -128,7 +140,7 @@ export class FlatPlanner {
     else if (a === 'undo') this.doUndo();
     else if (a === 'clear') { if (this.wps.length) { this.push(); this.wps = []; this.sel = -1; this.changed(); } }
     else if (a === 'link') {
-      const l = planLink(this.plan()); this.linkIn.value = l; this.linkBox.classList.add('on'); this.linkIn.select();
+      const l = planLink(this.plan()); this.linkIn.value = l; this.linkBox.classList.add('on'); this.linkIn.select(); this.drawQr(l);
       try { await navigator.clipboard.writeText(l); this.toast('Link copied · send it to the Quest and open it there'); } catch { this.toast('Select the link below and copy it'); }
     } else if (a === 'save') {
       const url = URL.createObjectURL(planToFile(this.plan())), an = document.createElement('a'); an.href = url; an.download = 'route.skyplan.json'; an.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
