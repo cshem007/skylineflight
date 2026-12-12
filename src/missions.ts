@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
 import type { World } from './world';
 import type { FlightModel } from './flight';
 
@@ -301,6 +302,128 @@ export class MyRoute extends Mission {
   target() { return this.wps[this.next]?.pos ?? null; }
 }
 
+/* ---------------- Freestyle Skypark ---------------- */
+interface Ring { pos: THREE.Vector3; n: THREE.Vector3; r: number; ring: THREE.Mesh; cool: number; tag: string }
+export class Freestyle extends Mission {
+  id = 'freestyle'; name = 'Freestyle Skypark';
+  objectives = ['A floating arena: take off from the deck, fly rings, tunnels, dives and slalom poles.', 'Flips and rolls score only in Manual mode, and Manual earns ×1.5 on everything.', 'Chain moves within 5 s to build the combo. 150 s of flight. A crash banks your score.'];
+  private rings: Ring[] = []; private poles: { x: number; z: number; y0: number; y1: number; cool: number }[] = [];
+  private colliders: RAPIER.Collider[] = []; private world?: World; private oldHome = new THREE.Vector3(); private oldYaw = 0;
+  private score = 0; private chain = 0; private chainT = 0; private prev = new THREE.Vector3(); private flew = false;
+  private flipAcc = 0; private rollAcc = 0; private trickT = 0; private diveT = -99; private msg = ''; private msgT = 0;
+  private stats = { rings: 0, flips: 0, rolls: 0, close: 0, dives: 0, best: 0 };
+  private readonly TIME = 150;
+  setup(env: MissionEnv) {
+    const w = env.world, f = env.fm; this.world = w; this.oldHome.copy(w.home); this.oldYaw = w.homeYaw;
+    // find the lowest patch of city (by rooftop height) near home, big enough for the arena
+    let best: { x: number; z: number; roof: number; s: number } | null = null;
+    for (const s of [1, 0.7, 0.5, 0.35]) {
+      for (let d = 0; d <= 220; d += 20) for (let a = 0; a < (d ? 12 : 1); a++) {
+        const x = w.home.x + Math.cos(a / 12 * 6.283) * d, z = w.home.z + Math.sin(a / 12 * 6.283) * d, roof = w.roofAround(x, z, 52 * s);
+        if (Number.isNaN(roof)) continue;
+        const sc = roof + d * 0.12; if (!best || best.s !== s || sc < best.roof) best = { x, z, roof: sc, s };
+      }
+      if (best) break;
+    }
+    const c = best ?? { x: w.home.x, z: w.home.z, roof: 0, s: 0.35 }, S = c.s;
+    const base = w.roofAround(c.x, c.z, 52 * S); const B = (Number.isNaN(base) ? 0 : base) + 10;
+    const O = new THREE.Vector3(c.x, B, c.z);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x1b2430, metalness: 0.7, roughness: 0.45 });
+    // deck
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 1, 48), mat); deck.position.copy(O).add(new THREE.Vector3(0, -0.5, 0)); this.group.add(deck);
+    const edge = new THREE.Mesh(new THREE.TorusGeometry(10, 0.12, 8, 64), glow(AMBER)); edge.rotation.x = Math.PI / 2; edge.position.copy(O); this.group.add(edge);
+    const hh = label('H', '#5BE38C'); hh.position.copy(O).add(new THREE.Vector3(0, 2.2, 0)); hh.scale.setScalar(1.6); this.group.add(hh);
+    this.colliders.push(w.addFixed(RAPIER.ColliderDesc.cylinder(0.5, 10).setTranslation(O.x, O.y - 0.5, O.z)));
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, B + 1, 10, 1, true), glow(CYAN, 0.18)); beam.position.set(O.x, B / 2 - 0.5, O.z); this.group.add(beam);
+    const addRing = (lx: number, ly: number, lz: number, n: THREE.Vector3, r: number, tag: string) => {
+      const pos = new THREE.Vector3(lx * S, ly, lz * S).add(O), m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.18, 12, 48), glow(CYAN));
+      m.position.copy(pos); m.lookAt(pos.clone().add(n)); this.group.add(m); this.rings.push({ pos, n: n.clone().normalize(), r, ring: m, cool: 0, tag });
+    };
+    // tornado: a rising helix of rings
+    for (let i = 0; i < 12; i++) { const th = i * 0.55 + 0.3; addRing(Math.cos(th) * 26, 8 + i * 4.2, Math.sin(th) * 26, new THREE.Vector3(-Math.sin(th), 0.15, Math.cos(th)), 3.6, 'helix'); }
+    // power loop pair
+    addRing(0, 26, -36, new THREE.Vector3(0, 0, 1), 6.5, 'loop'); addRing(0, 26, -52 + 0 * S, new THREE.Vector3(0, 0, 1), 6.5, 'loop');
+    // gap tunnel
+    for (let i = 0; i < 6; i++) addRing(-20 + i * 7, 12, 36, new THREE.Vector3(1, 0, 0), 2.3, 'gap');
+    // dive tower: ring at the top, ring at the bottom, and a pylon between
+    addRing(38, 70, 0, new THREE.Vector3(0, 1, 0), 5, 'dive-top'); addRing(38, 6, 0, new THREE.Vector3(0, 1, 0), 3.6, 'dive-bot');
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 70, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(AMBER).multiplyScalar(0.8), transparent: true, opacity: 0.35, depthWrite: false })); tower.position.set(O.x + 38 * S + 7, O.y + 35, O.z); this.group.add(tower);
+    // slalom: neon pylons you can hit
+    for (let i = 0; i < 7; i++) {
+      const x = O.x - 36 * S + (i % 2 ? 3 : -3), z = O.z - 22 * S + i * 7 * S, y0 = O.y - 2, y1 = O.y + 22;
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, y1 - y0, 12), new THREE.MeshStandardMaterial({ color: 0x1b2430, emissive: new THREE.Color(AMBER), emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.5 })); p.position.set(x, (y0 + y1) / 2, z); this.group.add(p);
+      this.colliders.push(w.addFixed(RAPIER.ColliderDesc.cylinder((y1 - y0) / 2, 0.6).setTranslation(x, (y0 + y1) / 2, z))); this.poles.push({ x, z, y0, y1, cool: 0 });
+    }
+    // move the drone onto the deck
+    w.home.copy(O).add(new THREE.Vector3(0, 0.2, 0)); w.homeYaw = 0;
+    w.body.setTranslation(w.home, true); w.body.setLinvel({ x: 0, y: 0, z: 0 }, true); f.reset(w.home, 0); f.home.copy(w.home);
+    this.prev.copy(f.pos);
+  }
+  dispose() {
+    if (this.world) { this.colliders.forEach(c => this.world!.removeFixed(c)); this.colliders = []; this.world.home.copy(this.oldHome); this.world.homeYaw = this.oldYaw; this.world = undefined; }
+    super.dispose();
+  }
+  private mult(f: FlightModel) { return Math.min(5, 1 + 0.5 * Math.max(0, this.chain - 1)) * (f.manual ? 1.5 : 1); }
+  private award(f: FlightModel, base: number, name: string) {
+    this.chain = this.chainT > 0 ? this.chain + 1 : 1; this.chainT = 5;
+    const pts = Math.round(base * this.mult(f)); this.score += pts; this.msg = `+${pts} ${name}${this.chain > 1 ? ' ×' + this.mult(f).toFixed(1) : ''}`; this.msgT = 2.2; this.events.push('gate');
+  }
+  update(dt: number, env: MissionEnv) {
+    const f = env.fm;
+    if (!f.armed && !this.flew) { this.prev.copy(f.pos); return; }
+    this.flew = true; this.elapsed += dt; this.chainT = Math.max(0, this.chainT - dt); if (this.chainT <= 0) this.chain = 0; this.msgT = Math.max(0, this.msgT - dt);
+    for (const r of this.rings) r.cool = Math.max(0, r.cool - dt);
+    for (const p of this.poles) p.cool = Math.max(0, p.cool - dt);
+    // rings: crossed the ring plane this step, inside the ring
+    for (const r of this.rings) {
+      if (r.cool > 0) continue;
+      const a = this.prev.clone().sub(r.pos).dot(r.n), b = f.pos.clone().sub(r.pos).dot(r.n);
+      if (a * b < 0) {
+        const hit = this.prev.clone().lerp(f.pos, a / (a - b));
+        if (hit.distanceTo(r.pos) < r.r) {
+          r.cool = 20; this.stats.rings++;
+          let base = 100 + Math.floor(f.speedH()) * 3, name = 'RING';
+          if (r.tag === 'gap') { base += 40; name = 'GAP'; } if (r.tag === 'loop') { base += 60; name = 'LOOP'; }
+          if (r.tag === 'dive-top') this.diveT = this.elapsed;
+          if (r.tag === 'dive-bot' && this.elapsed - this.diveT < 6) { base += 250; name = 'DIVE'; this.stats.dives++; }
+          this.award(f, base, name);
+        }
+      }
+    }
+    // slalom: close call on a pole
+    for (const p of this.poles) {
+      if (p.cool > 0 || f.pos.y < p.y0 || f.pos.y > p.y1 || f.speedH() < 6) continue;
+      const d = Math.hypot(f.pos.x - p.x, f.pos.z - p.z);
+      if (d > 0.9 && d < 2.4) { p.cool = 3; this.stats.close++; this.award(f, 60, 'CLOSE CALL'); }
+    }
+    // tricks (manual): accumulate rotation about the body pitch / roll axes
+    if (f.manual && f.armed) {
+      const rx = f.rates.x, rz = f.rates.z, big = Math.max(Math.abs(rx), Math.abs(rz)) > 1.2;
+      this.trickT = big ? 0 : this.trickT + dt;
+      if (this.trickT > 0.6) { this.flipAcc = 0; this.rollAcc = 0; }
+      if (Math.abs(rx) > 1.2) this.flipAcc = Math.sign(rx) === Math.sign(this.flipAcc) || !this.flipAcc ? this.flipAcc + rx * dt : rx * dt;
+      if (Math.abs(rz) > 1.2) this.rollAcc = Math.sign(rz) === Math.sign(this.rollAcc) || !this.rollAcc ? this.rollAcc + rz * dt : rz * dt;
+      if (f.pos.y - env.world.groundBelow(f.pos) > 4) {
+        if (Math.abs(this.flipAcc) > 5.6) { this.flipAcc = 0; this.stats.flips++; this.award(f, 150, 'FLIP'); }
+        if (Math.abs(this.rollAcc) > 5.6) { this.rollAcc = 0; this.stats.rolls++; this.award(f, 120, 'ROLL'); }
+      }
+    }
+    this.stats.best = Math.max(this.stats.best, this.score);
+    this.prev.copy(f.pos);
+    if (this.elapsed >= this.TIME) this.end(f, 'Time up');
+  }
+  private end(f: FlightModel, title: string) {
+    this.finish(true, this.score, [['Score', String(this.score)], ['Rings', String(this.stats.rings)], ['Flips · rolls', `${this.stats.flips} · ${this.stats.rolls}`], ['Close calls · dives', `${this.stats.close} · ${this.stats.dives}`], ['Mode', f.manual ? 'Manual ×1.5' : 'Assisted (no tricks)']], title, false, f.drone.id);
+  }
+  onCrash(env: MissionEnv) { this.end(env.fm, 'Crashed · score banked'); }
+  objective(env: MissionEnv): Objective {
+    const left = Math.max(0, this.TIME - this.elapsed);
+    const detail = this.msgT > 0 ? this.msg : `${this.chain > 1 ? '×' + this.mult(env.fm).toFixed(1) + ' combo · ' : ''}${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left${env.fm.manual ? ' · MANUAL ×1.5' : ' · tricks need Manual'}`;
+    return { title: `SKYPARK ${this.score}`, detail, progress: this.flew ? this.elapsed / this.TIME : undefined };
+  }
+  target() { let b: Ring | null = null, d = 1e9; const at = this.prev; for (const r of this.rings) { if (r.cool > 0) continue; const k = r.pos.distanceTo(at); if (k < d) { d = k; b = r; } } return b?.pos ?? null; }
+}
+
 export function createMission(idx: number, route: Waypoint[]): Mission {
   switch (idx) {
     case 1: return new GateRun();
@@ -308,6 +431,7 @@ export function createMission(idx: number, route: Waypoint[]): Mission {
     case 3: return new LineOfSight();
     case 4: return new LastTen();
     case 5: return new MyRoute(route);
+    case 6: return new Freestyle();
     default: return new FreeRide();
   }
 }

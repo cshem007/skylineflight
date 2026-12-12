@@ -218,6 +218,15 @@ export class World {
     this.groundLevel = this.custom ? Math.max(0, hs[Math.floor(hs.length * 0.1)] ?? 0) : 0; this.lowLimit = this.groundLevel + 1.5;
   }
 
+  /** Extra solid shapes (mission props). Remove them with removeFixed. */
+  addFixed(desc: RAPIER.ColliderDesc) { return this.physics.createCollider(desc.setFriction(0.8).setRestitution(0.1)); }
+  removeFixed(c: RAPIER.Collider) { this.physics.removeCollider(c, false); }
+  /** Highest rooftop within r metres of (x,z), or NaN if any of that area is void / outside the map. */
+  roofAround(x: number, z: number, r: number) {
+    let m = 0; for (let dx = -r; dx <= r; dx += 5) for (let dz = -r; dz <= r; dz += 5) { if (dx * dx + dz * dz > r * r) continue; const h = this.groundAt(x + dx, z + dz); if (Number.isNaN(h)) return NaN; if (h > m) m = h; }
+    return m;
+  }
+
   /** Height map for 2D views (planner): metres, row-major, NaN = void. */
   heightGrid() { return { x0: this.gx0, z0: this.gz0, w: this.gw, h: this.gh, cell: CELL, data: this.grid }; }
 

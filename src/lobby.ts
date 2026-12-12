@@ -444,21 +444,22 @@ const MISSIONS = [
   ['Photo hunt', 'Frame 5 landmarks. Scored on framing and steadiness.', 'Camera'],
   ['Line of sight', 'Controller view. Lose sight of the drone = penalty.', 'Any'],
   ['Last 10 %', 'Low battery, rising wind. Get home in one piece.', 'Any'],
-  ['My route', 'Fly the route you planned. Scored on accuracy.', 'Any']
+  ['My route', 'Fly the route you planned. Scored on accuracy.', 'Any'],
+  ['Freestyle Skypark', 'Floating arena. Rings, dives, slalom. Manual scores ×1.5.', 'Manual']
 ];
 let missionIdx = 1, view = settings.v.view;   // the player's preferred view; the line-of-sight mission forces its own
 const effView = () => missionIdx === 3 ? 'los' : (view === 'imm' && !DRONES[droneIdx].immersive ? 'fpv' : view);
 const missionPanel = new UIPanel(1.2, 1.2, 1000, (g, W, Hh, p) => {
   p.bg('MISSIONS', 'SELECT ONE');
-  const rowH = 158;
+  const rowH = 128;
   MISSIONS.forEach(([n, t, tag], i) => {
     const y = 104 + i * rowH, on = i === missionIdx;
-    p.button('m' + i, 34, y, W - 68, rowH - 18, (g, x, y, w, h) => {
-      txt(g, n, x + 34, y + 60, `700 42px ${FONT_D}`, '#FFFFFF');
-      txt(g, t, x + 34, y + 104, `400 26px ${FONT_D}`, on ? '#B8D6E6' : '#8FA3B5');
+    p.button('m' + i, 34, y, W - 68, rowH - 14, (g, x, y, w, h) => {
+      txt(g, n, x + 34, y + 50, `700 40px ${FONT_D}`, '#FFFFFF');
+      txt(g, t, x + 34, y + 92, `400 25px ${FONT_D}`, on ? '#B8D6E6' : '#8FA3B5');
       g.font = `600 20px ${FONT_M}`; const tw = g.measureText(tag).width + 28;
-      g.fillStyle = on ? 'rgba(63,208,255,.2)' : 'rgba(255,255,255,.06)'; rr(g, x + w - tw - 30, y + 30, tw, 40, 20); g.fill();
-      txt(g, tag, x + w - tw / 2 - 30, y + 57, `600 20px ${FONT_M}`, on ? '#9FE6FF' : '#8FA3B5', 'center', 1);
+      g.fillStyle = on ? 'rgba(63,208,255,.2)' : 'rgba(255,255,255,.06)'; rr(g, x + w - tw - 30, y + 22, tw, 40, 20); g.fill();
+      txt(g, tag, x + w - tw / 2 - 30, y + 49, `600 20px ${FONT_M}`, on ? '#9FE6FF' : '#8FA3B5', 'center', 1);
     }, () => { missionIdx = i; missionPanel.redraw(); consoleScreen.redraw(); }, { active: on });
   });
 }, { minPx: 26 });

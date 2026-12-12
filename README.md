@@ -109,3 +109,11 @@ Pushing to `main` builds and deploys to GitHub Pages (`.github/workflows/deploy.
 - Flat planner → **Share link** now also shows a QR code. Scan it with the Quest camera (passthrough) or a phone and open the link. The route appears on the cockpit table.
 - Very long routes may not fit in a QR code. Use Save file or the link then.
 - Settings → **Weather**: Clear, Overcast, Fog, Rain. Fog and rain cut visibility, and rain adds 30 % wind.
+
+## Freestyle Skypark (Manual mode)
+
+- Mission board → **Freestyle Skypark**. A floating arena appears over the lowest, clearest part of the city. You take off from a flat deck, so there are no streets or walls to fight.
+- Arena: a 12-ring tornado spiral, a power-loop pair, a 6-ring gap tunnel, a 70 m dive tower and a 7-pole slalom. The poles are solid.
+- Scoring: rings, gaps, loops, dives, close calls on poles, and flips and rolls. Flips and rolls only count in **Manual**. Manual also gives ×1.5 on everything. Chain moves within 5 s for a combo up to ×5. Rings relight after 20 s.
+- 150 s of flight. A crash banks your score. Best score is kept per drone.
+- The mission starts in Manual if the drone has it. Mini 4 Pro and Mavic 3 Pro have no Manual, so they can't do tricks.
