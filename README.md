@@ -72,6 +72,21 @@ In the cockpit on a PC press **Flat planner**: a top-down map of the city. Click
 - **Air:** gusts plus turbulence; sheltered low between buildings, stronger above the rooftops. Ground effect near the floor, and prop-wash wobble when you drop fast on the throttle (manual).
 - **Sound and feel:** motors, wind past the airframe, low-battery beeps (faster when critical), gate chime, camera shutter, crash; controller vibration on Quest controllers and gamepads.
 
+## Drone Academy (indoor, in progress)
+
+A second page, `academy.html`, next to the city sim: an indoor FPV school you walk through on foot, then fly missions in the rooms. PC and Quest. The city sim does not change.
+
+What works now (Stage 1 groundwork, on a placeholder building until the real model arrives):
+
+- **Walking:** WASD + mouse (click to capture), Shift to run, stairs, collisions. Quest: point a stick forward to aim a teleport arc, release to jump; right stick left/right turns 30°.
+- **Whiteboard** in the home room, and the same screen as a **tablet** anywhere (M, or Y on Quest): time and date, building map with floor tabs (click a room to go to its door), profile (missions, current task, drone in your bag, start mode, notes).
+- **Flying** with Skyline's flight model, HUD and sounds: a 65 mm whoop by default (Neo and Avata 2 also in the bag), crash and reset, pause menu. On Quest the drone view is on the same goggles screen as the city sim.
+- **Rings room** test course (8 rings, best time saved) and free fly in the lobby.
+- **Controller calibration** (tablet › Controllers): Xbox and PlayStation pads in one click, any other gamepad or an RC radio in USB joystick mode step by step (move each stick, press your buttons or flip your switches), and re-binding the flying keys. Saved per controller in the browser.
+- **Building model slot:** `public/academy/building.json` → `"model"`. How to add the model and what the file needs: [`public/academy/README.md`](public/academy/README.md). Check a file with `node tools/academy/inspect.mjs model.glb`.
+
+Plan: `docs/academy-plan.md` (PR #1).
+
 ## Settings
 
 In the cockpit, turn around to your left. Saved in this browser.

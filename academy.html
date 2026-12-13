@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Drone Academy</title>
+  <meta name="description" content="Indoor FPV drone school: walk the building, fly missions in the rooms. PC and Meta Quest.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+</head>
+<body>
+  <canvas id="gl" aria-label="First-person view"></canvas>
+  <canvas id="hud" aria-hidden="true"></canvas>
+  <div id="fade" aria-hidden="true"></div>
+
+  <main id="menu">
+    <header class="top">
+      <div class="brand"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>DRONE ACADEMY</b><span>indoor FPV school</span></div>
+      <div class="time"><div id="clock">--:--:--</div><div id="date"></div></div>
+    </header>
+
+    <section class="panel">
+      <div class="eyebrow">Detected device · <span id="device">PC</span></div>
+      <h1>The school is opening</h1>
+      <p class="lede">You start in your home room. The whiteboard has the map: click a room to go there. Walk to the Rings room on floor 1 and fly the course, or free fly in the lobby.</p>
+      <div id="loading" class="loading">
+        <div class="bar"><i id="bar"></i></div>
+        <div id="loadmsg">Starting</div>
+      </div>
+      <div id="start" class="start" hidden>
+        <button id="enter" type="button" class="primary">Enter the academy</button>
+        <button id="vr" type="button" hidden>Enter VR</button>
+      </div>
+      <p id="warn" class="note warn" hidden></p>
+      <p class="note">Stage 1 prototype · placeholder building until the real model arrives · <a href="./">Skyline city sim</a></p>
+    </section>
+
+    <aside class="controls">
+      <div class="ctitle">Walking</div>
+      <div class="row"><kbd>W A S D</kbd><span>walk · mouse to look (click to capture)</span></div>
+      <div class="row"><kbd>Shift</kbd><span>run</span></div>
+      <div class="row"><kbd>E</kbd><span>use: whiteboard, start a mission</span></div>
+      <div class="row"><kbd>M</kbd><span>tablet: map, profile, controllers</span></div>
+      <div class="ctitle" style="margin-top:10px">Flying</div>
+      <div class="row"><kbd>W S / A D</kbd><span>throttle · yaw (Mode 2)</span></div>
+      <div class="row"><kbd>↑ ↓ ← →</kbd><span>pitch · roll</span></div>
+      <div class="row"><kbd>Enter</kbd><span>take off · land · reset</span></div>
+      <div class="row"><kbd>M</kbd><span>flight mode (Normal · Sport · Manual)</span></div>
+      <div class="row"><kbd>Esc</kbd><span>pause menu · back to walking</span></div>
+      <div class="row"><kbd>Quest</kbd><span>stick: teleport and turn · A use · Y tablet · trigger click</span></div>
+    </aside>
+  </main>
+  <script type="module" src="/src/academy/main.ts"></script>
+</body>
+</html>

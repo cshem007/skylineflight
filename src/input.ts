@@ -9,12 +9,19 @@ export type InputSource = 'keyboard' | 'gamepad' | 'quest';
 /** Pose of a Quest controller in the room frame (gravity aligned), plus its trigger. Filled in by the frame loop. */
 
 const DEAD = 0.06;
-const shape = (v: number, expo = settings.v.expo) => {
+export const shape = (v: number, expo = settings.v.expo) => {
   const a = Math.abs(v) < DEAD ? 0 : (Math.abs(v) - DEAD) / (1 - DEAD);
   return Math.sign(v) * (a * (1 - expo) + a * a * a * expo);
 };
 
+/** Optional input override (used by the Academy's controller calibration). It gets the raw keys and the gamepad;
+ *  return sticks (already shaped) and buttons to use them, or null to fall back to the built-in mapping.
+ *  Skyline never sets it, so the city sim keeps its own mapping. */
+export type InputOverride = (raw: { key: (code: string) => boolean; pad: Gamepad | null; prev: Sticks }) =>
+  { source: InputSource; sticks: Sticks; buttons?: Buttons } | null;
+
 export class Input {
+  override: InputOverride | null = null;
   sticks: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
   source: InputSource = 'keyboard';
   private keys = new Set<string>();
@@ -55,6 +62,7 @@ export class Input {
 
     const L = this.xrGamepads.left, R = this.xrGamepads.right;
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected && p.axes.length >= 4) || null;
+    let ov: ReturnType<InputOverride> = null;
 
     if (L || R) {
       this.source = 'quest';
@@ -70,6 +78,10 @@ export class Input {
       b.menu = !!L?.buttons[3]?.pressed || !!R?.buttons[3]?.pressed;   // thumbstick click
       b.tiltUp = !!R?.buttons[1]?.pressed && !L?.buttons[1]?.pressed;
       b.tiltDown = !!L?.buttons[1]?.pressed && !R?.buttons[1]?.pressed;
+    } else if (this.override && (ov = this.override({ key: k, pad, prev: this.sticks }))) {
+      this.source = ov.source; s = ov.sticks; if (pad) this.pad = pad;
+      if (ov.buttons) b = ov.buttons;
+      else if (ov.source === 'keyboard') b = { arm: k('Enter') || k('Space'), rth: k('KeyH'), mode: k('KeyM'), view: k('KeyV'), recenter: k('KeyC'), tiltUp: k('KeyR'), tiltDown: k('KeyF'), menu: k('Escape') || k('KeyP') };
     } else if (pad) {
       this.source = 'gamepad';
       const a = pad.axes;
