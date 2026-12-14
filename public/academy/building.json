@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "name": "Placeholder academy",
+  "note": "Stand-in building for Stage 1. When the real model arrives, set model.url to it and rewrite the rooms to match it. Units: metres. Yaw: 0 = facing north (-Z), 1.5708 = facing west (-X).",
+  "model": null,
+  "floors": [
+    {
+      "id": 0,
+      "name": "Lobby",
+      "y": 0
+    },
+    {
+      "id": 1,
+      "name": "Floor 1",
+      "y": 4.5
+    }
+  ],
+  "footprint": [
+    -16,
+    -20,
+    16,
+    12
+  ],
+  "roofY": 9,
+  "home": "home",
+  "spaces": [
+    {
+      "id": "lobby",
+      "name": "Lobby",
+      "kind": "hall",
+      "floor": 0,
+      "bounds": [
+        -16,
+        -20,
+        16,
+        12
+      ],
+      "freeFly": true,
+      "spawn": {
+        "x": 0,
+        "z": 7,
+        "yaw": 0
+      },
+      "pad": {
+        "x": -6,
+        "z": 4
+      }
+    },
+    {
+      "id": "hallway",
+      "name": "Hallway",
+      "kind": "hall",
+      "floor": 1,
+      "bounds": [
+        -16,
+        -8,
+        16,
+        -4
+      ],
+      "spawn": {
+        "x": 12,
+        "z": -6,
+        "yaw": 1.5708
+      }
+    },
+    {
+      "id": "home",
+      "name": "Home room",
+      "kind": "room",
+      "floor": 1,
+      "bounds": [
+        -16,
+        -20,
+        -3,
+        -8
+      ],
+      "door": {
+        "x": -9.5,
+        "z": -8,
+        "width": 1.4
+      },
+      "spawn": {
+        "x": -9.5,
+        "z": -15.6,
+        "yaw": 0
+      },
+      "whiteboard": {
+        "x": -9.5,
+        "z": -19.84,
+        "y": 1.75,
+        "yaw": 3.1416,
+        "width": 3.4
+      }
+    },
+    {
+      "id": "rings",
+      "name": "Rings room",
+      "kind": "room",
+      "floor": 1,
+      "bounds": [
+        -3,
+        -20,
+        16,
+        -8
+      ],
+      "mission": "rings",
+      "door": {
+        "x": 1.5,
+        "z": -8,
+        "width": 1.4
+      },
+      "spawn": {
+        "x": 1.5,
+        "z": -9.4,
+        "yaw": 0
+      },
+      "pad": {
+        "x": 1.5,
+        "z": -10.6
+      },
+      "rings": [
+        {
+          "x": 1.5,
+          "z": -14.0,
+          "h": 1.5
+        },
+        {
+          "x": 6.0,
+          "z": -18.0,
+          "h": 2.3
+        },
+        {
+          "x": 11.0,
+          "z": -18.2,
+          "h": 3.2
+        },
+        {
+          "x": 14.4,
+          "z": -15.0,
+          "h": 2.4
+        },
+        {
+          "x": 13.0,
+          "z": -10.6,
+          "h": 1.5
+        },
+        {
+          "x": 8.5,
+          "z": -11.0,
+          "h": 2.8
+        },
+        {
+          "x": 6.0,
+          "z": -14.6,
+          "h": 3.4
+        },
+        {
+          "x": 0.5,
+          "z": -17.4,
+          "h": 2.0
+        }
+      ]
+    }
+  ],
+  "stairs": [
+    {
+      "id": "stairs-a",
+      "name": "Stairs",
+      "from": 0,
+      "to": 1,
+      "bounds": [
+        13,
+        -4,
+        16,
+        8
+      ],
+      "up": "north"
+    }
+  ],
+  "railings": [
+    {
+      "floor": 1,
+      "from": [
+        -16,
+        -4
+      ],
+      "to": [
+        13,
+        -4
+      ]
+    }
+  ],
+  "signs": [
+    {
+      "text": "↑ FLOOR 1 · Home room · Rings room",
+      "x": 12.84,
+      "y": 2.6,
+      "z": 9.2,
+      "yaw": 1.5708
+    },
+    {
+      "text": "↓ LOBBY (stairs)",
+      "x": 14.5,
+      "y": 7.0,
+      "z": -7.88,
+      "yaw": 3.1416
+    },
+    {
+      "text": "← Home room    Rings room →",
+      "x": -3.0,
+      "y": 7.0,
+      "z": -7.88,
+      "yaw": 3.1416
+    }
+  ]
+}

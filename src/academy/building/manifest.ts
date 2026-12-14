@@ -1,0 +1,94 @@
+// building.json: everything the game needs to know about the building. Code only reads this file,
+// so the placeholder building and the real model are swappable: point `model.url` at the real file
+// and rewrite the rooms to match it.
+import type { Outdoor } from './outdoor';
+
+/** [x0, z0, x1, z1] in metres, x0 < x1, z0 < z1. North is -Z. */
+export type Bounds = [number, number, number, number];
+/** A spot on a floor. yaw: the way you face, radians, 0 = north (-Z), PI/2 = west (-X). */
+export interface Spot { x: number; z: number; yaw?: number; }
+
+export interface ModelRef {
+  /** Path under public/, e.g. "academy/models/apex-g149.glb" (.glb or .gltf). */
+  url: string;
+  /** Metres per model unit (0.01 for a model in centimetres). */
+  scale?: number;
+  /** Move the model after scaling, metres. */
+  position?: [number, number, number];
+  /** Turn the model, radians. */
+  rotationY?: number;
+}
+
+export interface Floor { id: number; name: string; y: number; }
+export interface Door { x: number; z: number; width?: number; height?: number; }
+export interface Whiteboard extends Spot { y: number; width: number; }
+export interface Ring { x: number; z: number; h: number; r?: number; }
+
+export interface Space {
+  id: string; name: string; kind: 'room' | 'hall'; floor: number; bounds: Bounds;
+  door?: Door; spawn: Spot; pad?: Spot; whiteboard?: Whiteboard;
+  mission?: string; rings?: Ring[]; freeFly?: boolean;
+}
+export interface Stairs { id: string; name: string; from: number; to: number; bounds: Bounds; up: 'north' | 'south' | 'east' | 'west'; }
+export interface Railing { floor: number; from: [number, number]; to: [number, number]; }
+export interface Sign { text: string; x: number; y: number; z: number; yaw: number; }
+
+export interface Manifest {
+  version: number; name: string; note?: string;
+  model: ModelRef | null;
+  floors: Floor[]; footprint: Bounds; roofY: number; home: string;
+  spaces: Space[]; stairs: Stairs[]; railings: Railing[]; signs: Sign[];
+  /** An outdoor scan: terrain, trees, fence, sky, wind and outdoor flight rules (see outdoor.ts). */
+  outdoor?: Outdoor;
+}
+
+export async function loadManifest(url: string): Promise<Manifest> {
+  const r = await fetch(url, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(`building.json: HTTP ${r.status}`);
+  const m = await r.json() as Manifest;
+  validate(m);
+  return m;
+}
+
+/** Catch typos in building.json early, with a message that says where. */
+export function validate(m: Manifest) {
+  const err = (s: string) => { throw new Error(`building.json: ${s}`); };
+  if (!Array.isArray(m.floors) || !m.floors.length) err('needs at least one floor');
+  if (!Array.isArray(m.spaces) || !m.spaces.length) err('needs at least one space');
+  const floors = new Set(m.floors.map(f => f.id)), ids = new Set<string>();
+  for (const s of m.spaces) {
+    if (ids.has(s.id)) err(`space id "${s.id}" is used twice`); ids.add(s.id);
+    if (!floors.has(s.floor)) err(`space "${s.id}" is on floor ${s.floor}, which is not in "floors"`);
+    const [x0, z0, x1, z1] = s.bounds ?? []; if (!(x0 < x1 && z0 < z1)) err(`space "${s.id}" bounds must be [x0, z0, x1, z1] with x0 < x1 and z0 < z1`);
+    if (!s.spawn) err(`space "${s.id}" needs a spawn`);
+    if (s.mission === 'rings' && !(s.rings?.length && s.pad)) err(`space "${s.id}" runs the rings mission, so it needs "rings" and a "pad"`);
+  }
+  if (!ids.has(m.home)) err(`home "${m.home}" is not a space id`);
+  if (m.outdoor) { const [a, b, c, d] = m.outdoor.fence ?? []; if (!(a < c && b < d)) err('outdoor.fence must be [x0, z0, x1, z1] with x0 < x1 and z0 < z1'); }
+  m.stairs ??= []; m.railings ??= []; m.signs ??= [];
+}
+
+export const floorY = (m: Manifest, id: number) => m.floors.find(f => f.id === id)?.y ?? 0;
+export const space = (m: Manifest, id: string) => m.spaces.find(s => s.id === id);
+export const inBounds = (b: Bounds, x: number, z: number, pad = 0) => x >= b[0] - pad && x <= b[2] + pad && z >= b[1] - pad && z <= b[3] + pad;
+/** The floor you are on: the highest floor at or below your feet (+ a little for stairs). */
+export function floorAt(m: Manifest, y: number) {
+  let best = m.floors[0];
+  for (const f of m.floors) if (f.y <= y + 0.6 && f.y >= best.y) best = f;
+  return best;
+}
+/** The space you are in. Rooms win over halls when they overlap. */
+export function spaceAt(m: Manifest, x: number, y: number, z: number) {
+  const f = floorAt(m, y), here = m.spaces.filter(s => s.floor === f.id && inBounds(s.bounds, x, z));
+  return here.find(s => s.kind === 'room') ?? here[0] ?? null;
+}
+/** Just outside a room's door, facing the door: where the map teleports you. */
+export function entrance(m: Manifest, s: Space): { x: number; y: number; z: number; yaw: number } {
+  const y = floorY(m, s.floor);
+  if (!s.door) return { x: s.spawn.x, y, z: s.spawn.z, yaw: s.spawn.yaw ?? 0 };
+  const [x0, z0, x1, z1] = s.bounds, d = s.door, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  // which wall is the door on? step 1.6 m out through it, then turn to face it
+  const onZ = Math.abs(d.z - z0) < 0.3 || Math.abs(d.z - z1) < 0.3;
+  if (onZ) { const out = Math.sign(d.z - cz); return { x: d.x, y, z: d.z + out * 1.6, yaw: out > 0 ? 0 : Math.PI }; }
+  const out = Math.sign(d.x - cx); return { x: d.x + out * 1.6, y, z: d.z, yaw: out > 0 ? Math.PI / 2 : -Math.PI / 2 };
+}

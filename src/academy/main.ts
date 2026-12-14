@@ -1,0 +1,729 @@
+import * as THREE from 'three';
+import { FlightModel } from '../flight';
+import { Input } from '../input';
+import { MotorSound } from '../audio';
+import { Goggles } from '../goggles';
+import { buildDrone, spinProps, type DroneModel } from '../models';
+import { drawHud, menuRects, type HudState, type Menu } from '../hud';
+import { settings, qualityPreset } from '../settings';
+import { inspectGlb } from '../worldimport';
+import { loadManifest, floorAt, spaceAt, entrance, floorY, space as spaceById, type Manifest, type Space } from './building/manifest';
+import { loadBuilding, type Building } from './building/loader';
+import { loadDropped, saveDropped, clearDropped } from './building/store';
+import { Physics } from './physics';
+import { Walker } from './walker';
+import { BAG, WHOOP } from './whoop';
+import { loadProfile, saveProfile } from './profile';
+import { controlsOverride, firstPad, profileFor, store as ctlStore, Wizard, useStandard, forgetPad, resetKeys, standardProfile, padSticks } from './controls';
+import { Panel } from './ui/panel';
+import { drawBoard, W as BW, H as BH, type Page, type BoardModel } from './ui/whiteboard';
+import { drawWalkHud, drawWrist, type WalkInfo } from './ui/walkHud';
+import { RingsMission } from './missions/rings';
+import { buildOutdoor, shadeScan, outdoorSky, padMarker, type Outdoor, type OutdoorWorld } from './building/outdoor';
+import '../style.css';
+
+// Drone Academy: one state machine. Each state owns its camera and input.
+//   walk  first person on foot (PC: WASD + mouse; VR: teleport)
+//   ui    the whiteboard or the tablet is in front of you; mouse / controller ray clicks it
+//   fly   the drone, FPV (PC: full screen; VR: the goggles screen from Skyline)
+type State = 'boot' | 'walk' | 'ui' | 'fly';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), isQuest3S = /Quest 3S/i.test(navigator.userAgent);
+
+/* ---------- renderer, scene, cameras ---------- */
+const canvas = $<HTMLCanvasElement>('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9cc8ea);
+const hemi = new THREE.HemisphereLight(0xf4f7ff, 0x6b6257, 1.5); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1dc, 1.3); sun.position.set(30, 60, 20); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 600);         // PC eyes
+const droneCam = new THREE.PerspectiveCamera(90, 16 / 9, 0.02, 600);
+const rig = new THREE.Group(); scene.add(rig);                            // VR: your body; local-floor space sits on it
+const xrCam = new THREE.PerspectiveCamera(70, 1, 0.05, 600); rig.add(xrCam);
+const hudEl = $<HTMLCanvasElement>('hud'), hud = hudEl.getContext('2d')!;
+const goggles = new Goggles(), gogglesCtx = goggles.hudCanvas.getContext('2d')!;
+
+const phys = new Physics();
+const walker = new Walker(phys);
+const input = new Input(); input.override = controlsOverride;
+const sound = new MotorSound();
+let man!: Manifest, bld!: Building;
+let profile = loadProfile();
+let state: State = 'boot';
+const hasXR = () => renderer.xr.isPresenting;
+
+/* ---------- screens: whiteboard (home room) + tablet (anywhere) share one canvas ---------- */
+const board = new Panel(BW, BH);
+let boardWall: THREE.Mesh | null = null;
+const tablet = board.mesh(1.2); tablet.visible = false; scene.add(tablet);
+let page: Page = 'home', floorTab = 0, uiOn: 'wall' | 'tablet' | null = null;
+const wizard = new Wizard();
+const wrist = new Panel(1024, 512); const wristMesh = wrist.mesh(0.16); wristMesh.visible = false;
+const promptSprite = (() => { const p = new Panel(1024, 160); const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: p.tex, toneMapped: false, depthTest: false, transparent: true })); m.scale.set(0.9, 0.14, 1); m.renderOrder = 20; m.visible = false; m.userData.p = p; scene.add(m); return m; })();
+let toast: { text: string; until: number } | null = null;
+const say = (text: string, s = 3) => { toast = { text, until: performance.now() + s * 1000 }; };
+
+/* ---------- fade (PC: a div; VR: a black sphere around your head) ---------- */
+const fadeEl = $('fade');
+fadeEl.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .25s;z-index:5';
+const fadeSphere = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false }));
+fadeSphere.renderOrder = 999; xrCam.add(fadeSphere);
+let fadeT = 0;
+async function fade(work: () => void | Promise<void>) {
+  fadeEl.style.opacity = '1'; fadeT = 1; await new Promise(r => setTimeout(r, 260));
+  await work();
+  await new Promise(r => setTimeout(r, 60)); fadeEl.style.opacity = '0'; fadeT = 0;
+}
+
+/* ---------- boot ---------- */
+const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
+function tickClock() {
+  const n = new Date();
+  $('clock').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+setInterval(tickClock, 1000); tickClock();
+let vrSupported = false;
+
+(async () => {
+  $('device').textContent = isQuest ? (isQuest3S ? 'Meta Quest 3S' : 'Meta Quest') : 'PC';
+  try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
+  try {
+    // ?building=<name> loads academy/building-<name>.json (another model to try); default building.json
+    const pick = (new URLSearchParams(location.search).get('building') ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const file = pick ? `building-${pick}.json` : 'building.json';
+    bar(0.05, `Reading ${file}`);
+    man = await loadManifest(`${import.meta.env.BASE_URL}academy/${file}`);
+    floorTab = spaceById(man, man.home)?.floor ?? 0;
+    bar(0.1, 'Starting physics'); await phys.init();
+    const dropped = await loadDropped();
+    try { bld = await loadBuilding(man, dropped, bar); }
+    catch (e) {
+      console.error(e); warn(`Could not load the building model (${(e as Error).message}). Using the placeholder instead.`);
+      bld = await loadBuilding({ ...man, model: null }, null, bar);
+    }
+    scene.add(bld.root);
+    bar(0.85, 'Collision'); phys.setBuilding(bld.collision);
+    if (man.outdoor && bld.source === 'config') { bar(0.9, 'Terrain, trees and sky'); setupOutdoor(man.outdoor); }
+    if (bld.source !== 'placeholder') for (const s of man.spaces) if (s.pad) scene.add(padMarker(s.pad.x, groundAt(s.pad.x, s.pad.z, floorY(man, s.floor)), s.pad.z));
+    placeBoard();
+    spawnHome();
+    applyQuality();
+    renderer.compile(scene, cam);
+    bar(1, 'Ready');
+    $('loading').hidden = true; $('start').hidden = false; $('vr').hidden = !vrSupported;
+    if (isQuest && vrSupported) { $('vr').classList.add('primary'); $('enter').classList.remove('primary'); }
+    resize(); renderer.setAnimationLoop(frame);
+  } catch (e) { console.error(e); bar(0, 'Could not start'); warn((e as Error).message); }
+})();
+/** The outdoor world around a scan: terrain past its edge, trees, fence, sky, colours. */
+let outdoor: OutdoorWorld | null = null;
+function setupOutdoor(o: Outdoor) {
+  const clear = man.spaces.flatMap(s => [s.spawn, s.pad, ...(s.rings ?? [])].filter(Boolean).map(p => new THREE.Vector2(p!.x, p!.z)));
+  outdoor = buildOutdoor(man, o, phys, bld.bounds, clear);
+  scene.add(outdoor.group);
+  const meshes: THREE.Mesh[] = []; outdoor.group.traverse(c => { if ((c as THREE.Mesh).isMesh && c.userData.collide) meshes.push(c as THREE.Mesh); });
+  phys.addStatic(meshes);
+  if (o.shade !== false) shadeScan(bld.root, outdoor.groundAt);
+  outdoorSky(scene, sun, hemi);
+}
+/** Ground under (x, z): outdoors the surface below from high up; indoors the floor near `near`. */
+function groundAt(x: number, z: number, near: number) {
+  const y = phys.groundBelow(new THREE.Vector3(x, (outdoor ? bld.bounds.max.y + 2 : near + 1), z), 0);
+  return Number.isFinite(y) && (outdoor || Math.abs(y - near) < 0.6) ? y : near;
+}
+function warn(t: string) { const w = $('warn'); w.hidden = false; w.textContent = t; w.style.color = '#ffb020'; }
+
+function placeBoard() {
+  const home = bld.mapped ? spaceById(man, man.home) : null, wb = home?.whiteboard;
+  if (!home || !wb) return;
+  boardWall = board.mesh(wb.width);
+  boardWall.position.set(wb.x, floorY(man, home.floor) + wb.y, wb.z); boardWall.rotation.y = (wb.yaw ?? 0) + Math.PI;
+  const frameM = new THREE.Mesh(new THREE.BoxGeometry(wb.width + 0.12, wb.width * BH / BW + 0.12, 0.04), new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.4, metalness: 0.5 }));
+  frameM.position.z = -0.025; boardWall.add(frameM);
+  scene.add(boardWall);
+}
+function spawnHome() {
+  if (bld.mapped) {
+    const h = spaceById(man, man.home)!, at = new THREE.Vector3(h.spawn.x, floorY(man, h.floor), h.spawn.z);
+    if (outdoor) { at.y = groundAt(at.x, at.z, at.y); walker.place(at, h.spawn.yaw ?? 0); return; }
+    // building.json may not match a newly set model yet: only use the spawn if there is a floor under it
+    if (Math.abs(phys.groundBelow(at.clone().setY(at.y + 1)) - at.y) < 0.6) { walker.place(at, h.spawn.yaw ?? 0); return; }
+    warn('The home spawn in building.json is not on a floor of this model. Starting near the middle instead; update the rooms in building.json.');
+  }
+  // a model without a room map: stand on the lowest floor with headroom, near the middle (not on a table)
+  const b = bld.bounds, c = b.getCenter(new THREE.Vector3());
+  let best: THREE.Vector3 | null = null;
+  for (const r of [0, 1.5, 3, 5, 8, 12]) for (let k = 0; k < (r ? 8 : 1); k++) {
+    const x = c.x + Math.cos(k * Math.PI / 4) * r, z = c.z + Math.sin(k * Math.PI / 4) * r;
+    const spots = phys.standingSpots(x, z, b.max.y - 0.2, b.min.y - 1), y = spots[spots.length - 1];
+    if (y !== undefined && (!best || y < best.y - 0.3)) best = new THREE.Vector3(x, y, z);
+  }
+  if (best) { walker.place(best, 0); return; }
+  walker.place(new THREE.Vector3(c.x, b.max.y + 0.5, c.z), 0);       // nothing found: stand on top
+}
+
+/* ---------- start buttons, VR ---------- */
+$('enter').onclick = e => { (e.currentTarget as HTMLElement).blur(); start(); canvas.requestPointerLock?.(); };
+$('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
+function start() { if (state !== 'boot') return; $('menu').hidden = true; sound.start(); state = 'walk'; say(boardWall ? 'You are in your home room. The whiteboard has the map. M opens the tablet.' : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
+async function enterVR() {
+  try {
+    const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+    const qn = qualityPreset(isQuest, isQuest3S).name; renderer.xr.setFramebufferScaleFactor(qn === 'low' ? 0.8 : qn === 'medium' ? 0.9 : 1);
+    await renderer.xr.setSession(session); sound.start(); applyQuality();
+    start(); vrSyncRig(true);
+    session.addEventListener('end', () => { input.xrGamepads = {}; wristMesh.visible = false; promptSprite.visible = false; if (state === 'ui') closeUi(); resize(); });
+  } catch (e) { $('vr').textContent = 'VR could not start'; console.warn(e); }
+}
+function applyQuality() {
+  const q = qualityPreset(isQuest, isQuest3S);
+  if (!hasXR()) renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio));
+  goggles.setQuality(q.feed[0], q.feed[1], q.samples); goggles.setScale(settings.v.screen);
+  renderer.xr.setFoveation(q.foveation);
+}
+
+/* ---------- VR controllers: rays (click screens), teleport arc, wrist screen ---------- */
+interface Hand { ray: THREE.Group; grip: THREE.Group; hand: string; laser: THREE.Line; }
+const hands: Hand[] = [];
+for (let i = 0; i < 2; i++) {
+  const ray = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
+  const laser = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x3fd0ff }));
+  laser.visible = false; ray.add(laser); rig.add(ray, grip);
+  const h: Hand = { ray, grip, hand: '', laser }; hands.push(h);
+  ray.addEventListener('connected', (e: { data?: XRInputSource }) => { h.hand = e.data?.handedness ?? ''; if (h.hand === 'left') grip.add(wristMesh); });
+  ray.addEventListener('selectstart', () => vrSelect(h));
+}
+wristMesh.position.set(0, 0.03, 0.06); wristMesh.rotation.set(-Math.PI / 2 + 0.5, 0, 0);
+const arc = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x5be38c })); arc.visible = false; arc.frustumCulled = false; scene.add(arc);
+const arcTarget = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 32), new THREE.MeshBasicMaterial({ color: 0x5be38c, toneMapped: false })); arcTarget.rotation.x = -Math.PI / 2; arcTarget.visible = false; scene.add(arcTarget);
+const raycaster = new THREE.Raycaster();
+const screens = () => [boardWall, tablet.visible ? tablet : null].filter(Boolean) as THREE.Mesh[];
+function rayHit(origin: THREE.Vector3, dir: THREE.Vector3, max = 12) {
+  raycaster.set(origin, dir); raycaster.far = max;
+  const hit = raycaster.intersectObjects(screens(), false)[0];
+  if (!hit || !hit.uv) return null;
+  if (hit.object === boardWall && phys.ray(origin, dir, hit.distance) < hit.distance - 0.05) return null;   // a wall in between
+  return hit;
+}
+
+/* ---------- UI: open, close, actions ---------- */
+function openUi(mode: 'wall' | 'tablet') {
+  uiOn = mode; state = 'ui'; board.hover = null;
+  if (mode === 'tablet') placeTablet();
+  if (document.pointerLockElement) document.exitPointerLock();
+  const sp = currentSpace(); floorTab = sp ? sp.floor : floorAt(man, youPos().y).id;
+}
+function closeUi() { uiOn = null; tablet.visible = false; wizard.close(); state = 'walk'; uiCam = null; if (!hasXR()) canvas.requestPointerLock?.(); }
+function placeTablet() {
+  const head = hasXR() ? renderer.xr.getCamera() : cam, p = new THREE.Vector3(), q = new THREE.Quaternion();
+  head.getWorldPosition(p); head.getWorldQuaternion(q);
+  const e = new THREE.Euler().setFromQuaternion(q, 'YXZ'), fwd = new THREE.Vector3(-Math.sin(e.y), 0, -Math.cos(e.y));
+  const d = hasXR() ? 0.62 : 0.6;
+  tablet.scale.setScalar(hasXR() ? 0.72 : 1);
+  if (hasXR()) { tablet.position.copy(p).addScaledVector(fwd, d); tablet.position.y -= 0.12; tablet.rotation.set(-0.2, e.y, 0, 'YXZ'); }
+  else { tablet.position.copy(p).add(new THREE.Vector3(0, 0, -d).applyQuaternion(q)); tablet.quaternion.copy(q); }   // PC: straight in front of your eyes
+  tablet.visible = true;
+}
+function act(id: string | null) {
+  if (!id) return;
+  const [k, v] = id.split(':');
+  const pad = firstPad();
+  if (k === 'close') closeUi();
+  else if (k === 'page') { page = v as Page; wizard.close(); }
+  else if (k === 'floor') floorTab = +v;
+  else if (k === 'go') { const sp = spaceById(man, v); if (sp) { closeUi(); void teleportTo(sp); } }
+  else if (k === 'drone') { const i = BAG.findIndex(d => d.id === profile.drone); profile.drone = BAG[(i + +v + BAG.length) % BAG.length].id; saveProfile(profile); }
+  else if (k === 'mode') { const order: ('N' | 'S' | 'M')[] = ['N', 'S', 'M'], i = order.indexOf(settings.v.startMode); settings.set('startMode', order[(i + +v + 3) % 3]); }
+  else if (k === 'stick') settings.set('stickMode', settings.v.stickMode === 2 ? 1 : 2);
+  else if (k === 'cal') {
+    if (v === 'pad' && pad) wizard.startPad(pad);
+    else if (v === 'std' && pad) { useStandard(pad); say('Standard layout saved for this controller.'); }
+    else if (v === 'forget' && pad) forgetPad(pad);
+    else if (v === 'keys') wizard.startKeys();
+    else if (v === 'keysreset') resetKeys();
+  } else if (k === 'wiz') {
+    if (v === 'next') wizard.next(pad); else if (v === 'back') wizard.back(); else if (v === 'cancel') wizard.close();
+    else if (v === 'redo') { if (wizard.device === 'pad' && pad) wizard.startPad(pad); else wizard.startKeys(); }
+    else if (v === 'springs') wizard.springs = !wizard.springs;
+    else if (v === 'save' && wizard.save()) say('Controls saved in this browser.');
+  } else if (k === 'model') { if (v === 'load') pickModel(); else if (v === 'clear') void clearDropped().then(() => location.reload()); }
+}
+function boardModel(): BoardModel {
+  const pad = firstPad(), you = youPos(), sp = currentSpace();
+  const d = BAG.find(x => x.id === profile.drone) ?? WHOOP;
+  const mode = d.modes.find(m => m.id === settings.v.startMode) ?? d.modes[0];
+  let best: number | null = null; try { const v = localStorage.getItem(`skyline.best.academy-rings.${d.id}`); best = v === null ? null : +v; } catch { /* none */ }
+  return {
+    page, floorTab, m: man, building: bld, you: { x: you.x, z: you.z, yaw: youYaw(), floor: floorAt(man, you.y).id, space: sp?.id ?? null },
+    profile, droneName: d.name, startMode: `${mode.name}${mode.id !== settings.v.startMode ? ` (no ${settings.v.startMode} on this drone)` : ''}`, bestRings: best,
+    pad, padProfile: profileFor(pad), keys: ctlStore.keys, stickMode: settings.v.stickMode, wizard, sticks: input.sticks,
+    source: input.source === 'gamepad' ? (pad ? 'gamepad' : 'gamepad') : input.source === 'quest' ? 'Quest controllers' : 'keyboard', vr: hasXR(), canPickFile: true
+  };
+}
+
+/* the "Load a .glb" dialog: measure the file, pick a scale, store it in this browser, reload */
+function pickModel() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glb,model/gltf-binary';
+  inp.onchange = async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    const safeName = f.name.replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`);
+    const dlg = document.createElement('div'); dlg.style.cssText = 'position:fixed;inset:0;z-index:40;background:rgba(2,6,10,.8);display:grid;place-items:center;font:500 16px "Space Grotesk",system-ui,sans-serif;color:#e8f0f6';
+    dlg.innerHTML = `<div style="width:min(560px,92vw);background:#0a1219;border:1px solid #3fd0ff;border-radius:16px;padding:22px"><h3 style="margin:0 0 10px;color:#3fd0ff;font:700 18px 'JetBrains Mono',monospace">Reading ${safeName}…</h3></div>`;
+    document.body.appendChild(dlg);
+    const card = dlg.firstElementChild as HTMLElement;
+    try {
+      const buffer = await f.arrayBuffer(), info = await inspectGlb(buffer);
+      const big = Math.max(info.w, info.d), guess = big > 400 ? (big > 4000 ? 0.01 : 0.0254) : 1;   // centimetres / inches → metres
+      card.innerHTML = `<h3 style="margin:0 0 10px;color:#3fd0ff;font:700 18px 'JetBrains Mono',monospace">${safeName}</h3>
+<p>${(f.size / 1048576).toFixed(1)} MB · ${info.tris.toLocaleString()} triangles · ${info.meshes} meshes<br>Size in the file’s units: <b>${info.w.toFixed(1)} × ${info.d.toFixed(1)}</b>, height <b>${info.h.toFixed(1)}</b></p>
+<p>Metres per unit: <input id="sc" type="number" min="0.0001" step="any" value="${guess}" style="width:110px;background:#0d1b26;border:1px solid #1d3a4c;color:#fff;border-radius:8px;padding:8px"> <span id="out"></span></p>
+<p style="color:#8fa3b5">A school floor is about 3 to 4 m high. If the size below looks wrong, change the number (0.01 for centimetres).</p>
+<p><button id="ok" style="padding:10px 16px;border-radius:10px;border:0;background:#3fd0ff;color:#04131c;font:700 15px inherit;cursor:pointer">Use this model</button> <button id="no" style="padding:10px 16px;border-radius:10px;border:1px solid #1d3a4c;background:#0d1b26;color:#cfe3f1;font:600 15px inherit;cursor:pointer">Cancel</button></p>`;
+      const sc = card.querySelector<HTMLInputElement>('#sc')!, out = card.querySelector('#out')!;
+      const upd = () => { const k = +sc.value || 1; out.textContent = `→ ${(info.w * k).toFixed(1)} × ${(info.d * k).toFixed(1)} m, ${(info.h * k).toFixed(1)} m tall`; }; sc.oninput = upd; upd();
+      card.querySelector('#no')!.addEventListener('click', () => dlg.remove());
+      card.querySelector('#ok')!.addEventListener('click', async () => { await saveDropped({ name: f.name.replace(/\.glb$/i, ''), buffer, scale: +sc.value || 1 }); location.reload(); });
+    } catch (err) {
+      card.innerHTML = `<h3 style="margin:0 0 10px;color:#ffb020">Could not read that file</h3><p>${String((err as Error).message).replace(/[<>&]/g, '')}</p><p>Use a binary .glb (glTF 2.0).</p><button id="no" style="padding:10px 16px;border-radius:10px;border:0;background:#3fd0ff;color:#04131c;font:700 15px inherit">OK</button>`;
+      card.querySelector('#no')!.addEventListener('click', () => dlg.remove());
+    }
+  };
+  inp.click();
+}
+
+/* ---------- where you are ---------- */
+const head = new THREE.Vector3();
+function youPos() {
+  if (hasXR()) { renderer.xr.getCamera().getWorldPosition(head); return new THREE.Vector3(head.x, rig.position.y, head.z); }
+  return walker.feet.clone();
+}
+function youYaw() { if (hasXR()) { const q = new THREE.Quaternion(); renderer.xr.getCamera().getWorldQuaternion(q); return new THREE.Euler().setFromQuaternion(q, 'YXZ').y; } return walker.yaw; }
+function currentSpace(): Space | null { if (!bld?.mapped) return null; const p = youPos(); return spaceAt(man, p.x, p.y, p.z); }
+
+/** Map teleport: fade, move, face the door. */
+async function teleportTo(sp: Space) {
+  const isHall = sp.kind === 'hall', e = isHall ? { x: sp.spawn.x, y: floorY(man, sp.floor), z: sp.spawn.z, yaw: sp.spawn.yaw ?? 0 } : entrance(man, sp);
+  if (outdoor) e.y = groundAt(e.x, e.z, e.y);
+  await fade(() => { placeYou(new THREE.Vector3(e.x, e.y, e.z), e.yaw); });
+  say(isHall ? sp.name : `${sp.name} · walk in through the door`);
+}
+function placeYou(feet: THREE.Vector3, yaw: number) {
+  walker.place(feet, yaw);
+  if (hasXR()) vrSyncRig(true, yaw);
+}
+/** VR: put the rig so your head stands over the walker's feet (after a teleport or on entering VR). */
+function vrSyncRig(face = false, yaw = walker.yaw) {
+  const xc = renderer.xr.getCamera(), local = new THREE.Vector3(), q = new THREE.Quaternion();
+  if (face) { // turn the rig so that where you look now becomes `yaw`
+    xc.getWorldQuaternion(q); const headYaw = new THREE.Euler().setFromQuaternion(q, 'YXZ').y - rig.rotation.y;
+    rig.rotation.set(0, yaw - headYaw, 0);
+  }
+  rig.updateMatrixWorld(true);
+  xc.getWorldPosition(local); const off = local.sub(rig.position); off.y = 0;
+  rig.position.set(walker.feet.x - off.x, walker.feet.y, walker.feet.z - off.z); rig.updateMatrixWorld(true);
+}
+
+/* ---------- interactions in the building ---------- */
+interface Act { label: string; run: () => void; at: THREE.Vector3; }
+function nearby(): Act | null {
+  const p = youPos(); if (!bld.mapped) return { label: 'Fly from here', run: () => void enterFly(null), at: p.clone().add(new THREE.Vector3(0, 1.4, 0)) };
+  const here = currentSpace();
+  for (const s of man.spaces) {
+    if (s.pad && s.floor === floorAt(man, p.y).id && Math.hypot(p.x - s.pad.x, p.z - s.pad.z) < 1.4)
+      return { label: s.mission === 'rings' ? 'Start: Fly through rings' : `Free fly in the ${s.name.toLowerCase()}`, run: () => void enterFly(s), at: new THREE.Vector3(s.pad.x, (outdoor ? p.y : floorY(man, s.floor)) + 1.5, s.pad.z) };
+  }
+  if (here?.freeFly && !here.pad) return { label: 'Fly from here', run: () => void enterFly(null), at: p.clone().add(new THREE.Vector3(0, 1.4, 0)) };
+  const home = spaceById(man, man.home);
+  if (boardWall && here?.id === home?.id && boardWall.position.distanceTo(p.clone().setY(boardWall.position.y)) < 5) return { label: 'Use the whiteboard', run: () => openUi('wall'), at: boardWall.position.clone().add(new THREE.Vector3(0, 1.15, 0)) };
+  return null;
+}
+
+/* ---------- keyboard and mouse (PC walking) ---------- */
+const keys = new Set<string>(); let lookX = 0, lookY = 0, dragging = false;
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (state === 'ui' && wizard.step >= 0 && wizard.device === 'keyboard' && !wizard.reviewing) { wizard.key(e.code); e.preventDefault(); return; }
+  if (e.repeat) return;
+  if (state === 'walk') { if (e.code === 'KeyE') nearby()?.run(); else if (e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); openUi('tablet'); } }
+  else if (state === 'ui') { if (e.code === 'Escape' || e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); if (wizard.step >= 0) wizard.close(); else closeUi(); } }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+canvas.addEventListener('click', e => {
+  if (state === 'walk' && !hasXR() && !document.pointerLockElement) canvas.requestPointerLock?.();
+  if (state === 'ui' && !hasXR()) act(screenPick(e.clientX, e.clientY));
+});
+hudEl.style.pointerEvents = 'none';
+canvas.addEventListener('mousedown', () => { dragging = true; }); addEventListener('mouseup', () => { dragging = false; });
+addEventListener('mousemove', e => {
+  if (state === 'walk' && (document.pointerLockElement === canvas || dragging)) { lookX += e.movementX; lookY += e.movementY; }
+  if (state === 'ui' && !hasXR()) board.hover = screenPick(e.clientX, e.clientY);
+  if (state === 'fly' && menuOpen) { const i = menuAt(e); if (i >= 0) menuSel = i; }
+});
+addEventListener('click', e => { if (state === 'fly' && menuOpen && !hasXR()) { const i = menuAt(e); if (i >= 0) menuItems()[i]?.act(); } });
+const ndc = new THREE.Vector2();
+function screenPick(cx: number, cy: number) {
+  ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); raycaster.setFromCamera(ndc, uiCam ?? cam); raycaster.far = 20;
+  const hit = raycaster.intersectObjects(screens(), false)[0]; return hit?.uv ? board.pick(hit.uv) : null;
+}
+let uiCam: THREE.PerspectiveCamera | null = null;
+
+/* ---------- walking (PC + gamepad) ---------- */
+function walkStep(dt: number) {
+  const k = (c: string) => keys.has(c);
+  let mx = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0), mz = (k('KeyW') ? 1 : 0) - (k('KeyS') ? 1 : 0);
+  let ly = -lookX * 0.0022 + ((k('ArrowLeft') ? 1 : 0) - (k('ArrowRight') ? 1 : 0)) * 2.2 * dt;
+  let lp = -lookY * 0.0022 + ((k('ArrowUp') ? 1 : 0) - (k('ArrowDown') ? 1 : 0)) * 1.6 * dt;
+  lookX = lookY = 0;
+  const pad = firstPad();
+  if (pad && input.source === 'gamepad') {
+    const prof = profileFor(pad), d = (v: number) => Math.abs(v) < 0.15 ? 0 : v;
+    if (!prof || prof.layout === 'standard') {             // a normal gamepad: left stick walks, right stick looks
+      mx += d(pad.axes[0] ?? 0); mz -= d(pad.axes[1] ?? 0); ly -= d(pad.axes[2] ?? 0) * 2.6 * dt; lp -= d(pad.axes[3] ?? 0) * 1.8 * dt;
+    } else {                                               // a calibrated radio: sticks by function
+      const s = padSticks(pad, prof);
+      if (prof.throttleSprings) { mx += s.yaw; mz += s.throttle; ly -= s.roll * 2.6 * dt; lp += s.pitch * 1.8 * dt; }
+      else { mx += s.roll; mz += s.pitch; ly -= s.yaw * 2.6 * dt; }   // throttle stays put on a radio: walk with the right stick
+    }
+    if (input.justPressed('arm')) nearby()?.run();
+    else if (input.justPressed('menu')) openUi('tablet');
+  }
+  walker.update(dt, { x: mx, z: mz }, k('ShiftLeft') || k('ShiftRight') || !!pad?.buttons[10]?.pressed, { yaw: ly, pitch: lp });
+  if (walker.feet.y < -20) spawnHome();
+}
+
+/* ---------- walking (VR): teleport with either stick, snap turn with the right stick ---------- */
+let snapReady = true; const aim: { hand: Hand | null; ok: boolean; to: THREE.Vector3 } = { hand: null, ok: false, to: new THREE.Vector3() };
+function vrWalkStep() {
+  const L = input.xrGamepads.left, R = input.xrGamepads.right;
+  const sx = R?.axes[2] ?? 0;
+  if (Math.abs(sx) > 0.7 && snapReady) { snapTurn(-Math.sign(sx) * Math.PI / 6); snapReady = false; } else if (Math.abs(sx) < 0.3) snapReady = true;
+  const pushL = -(L?.axes[3] ?? 0), pushR = -(R?.axes[3] ?? 0);
+  const want = pushR > 0.6 ? hands.find(h => h.hand === 'right') : pushL > 0.6 ? hands.find(h => h.hand === 'left') : null;
+  if (want) { aim.hand = want; traceArc(want); }
+  else if (aim.hand) { if (aim.ok) teleportVR(aim.to); aim.hand = null; arc.visible = false; arcTarget.visible = false; }
+  if (vrPressed('A') || vrPressed('X')) nearby()?.run();
+  if (vrPressed('Y')) openUi('tablet');
+}
+function snapTurn(a: number) {
+  const xc = renderer.xr.getCamera(), hp = new THREE.Vector3(); xc.getWorldPosition(hp);
+  rig.position.sub(hp).applyAxisAngle(new THREE.Vector3(0, 1, 0), a).add(hp); rig.rotation.y += a; rig.updateMatrixWorld(true);
+}
+function traceArc(h: Hand) {
+  const o = new THREE.Vector3(), q = new THREE.Quaternion(); h.ray.getWorldPosition(o); h.ray.getWorldQuaternion(q);
+  const v = new THREE.Vector3(0, 0, -1).applyQuaternion(q).multiplyScalar(7), pts = [o.clone()], p = o.clone(), dt = 0.03;
+  aim.ok = false;
+  for (let i = 0; i < 80; i++) {
+    const nv = v.clone(); nv.y -= 9.8 * dt; const step = nv.clone().multiplyScalar(dt), len = step.length();
+    const hit = phys.rayNormal(p, step.clone().normalize(), len);
+    if (hit) {
+      p.addScaledVector(step.normalize(), hit.t); pts.push(p.clone());
+      const floorOk = hit.n.y > 0.75 && phys.ray(p.clone().add(new THREE.Vector3(0, 0.05, 0)), new THREE.Vector3(0, 1, 0), 1.9) > 1.85;
+      aim.ok = floorOk && p.distanceTo(youPos()) < 10; aim.to.copy(p); break;
+    }
+    p.add(step); v.copy(nv); pts.push(p.clone());
+  }
+  arc.geometry.setFromPoints(pts); arc.visible = true; (arc.material as THREE.LineBasicMaterial).color.set(aim.ok ? 0x5be38c : 0xff5d5d);
+  arcTarget.visible = aim.ok; arcTarget.position.copy(aim.to).add(new THREE.Vector3(0, 0.02, 0));
+}
+function teleportVR(to: THREE.Vector3) { walker.place(to, walker.yaw); vrSyncRig(false); }
+
+/* ---------- VR buttons (edge detected) ---------- */
+const vrPrev: Record<string, boolean> = {}, vrNow: Record<string, boolean> = {};
+function vrButtons() {
+  const L = input.xrGamepads.left, R = input.xrGamepads.right;
+  const map: Record<string, boolean> = { A: !!R?.buttons[4]?.pressed, B: !!R?.buttons[5]?.pressed, X: !!L?.buttons[4]?.pressed, Y: !!L?.buttons[5]?.pressed };
+  for (const k of Object.keys(map)) { vrNow[k] = map[k] && !vrPrev[k]; vrPrev[k] = map[k]; }
+}
+const vrPressed = (k: string) => !!vrNow[k];
+function vrSelect(h: Hand) {
+  if (!hasXR() || state === 'fly') return;
+  const o = new THREE.Vector3(), q = new THREE.Quaternion(); h.ray.getWorldPosition(o); h.ray.getWorldQuaternion(q);
+  const hit = rayHit(o, new THREE.Vector3(0, 0, -1).applyQuaternion(q));
+  if (!hit) return;
+  if (state === 'walk' && hit.object === boardWall) openUi('wall');
+  act(board.pick(hit.uv!));
+}
+function vrLasers() {
+  let hover: string | null = null;
+  for (const h of hands) {
+    if (!h.hand) { h.laser.visible = false; continue; }
+    const o = new THREE.Vector3(), q = new THREE.Quaternion(); h.ray.getWorldPosition(o); h.ray.getWorldQuaternion(q);
+    const hit = rayHit(o, new THREE.Vector3(0, 0, -1).applyQuaternion(q));
+    h.laser.visible = !!hit && state !== 'fly'; if (hit) { h.laser.scale.z = hit.distance; hover = board.pick(hit.uv!) ?? hover; }
+  }
+  board.hover = hover;
+}
+
+/* ---------- flying ---------- */
+const fm = new FlightModel(WHOOP);
+let droneMesh: DroneModel | null = null;
+let mission: RingsMission | null = null;
+let flySpace: Space | null = null, flyPad = new THREE.Vector3(), flyYaw = 0;
+let returnTo: { feet: THREE.Vector3; yaw: number } | null = null;
+let menuOpen = false, menuSel = 0, crashT = 0, gimbal = 0, warnings: string[] = [], banner: string | null = null, acc = 0, flewThisRun = 0;
+const STEP = 1 / 120, before = new THREE.Vector3(), after = new THREE.Vector3(), tmp = new THREE.Vector3();
+
+async function enterFly(sp: Space | null) {
+  let d = BAG.find(x => x.id === profile.drone) ?? WHOOP;
+  // a 65 mm whoop cannot hold position in outdoor wind: outside, the Neo flies instead (the bag choice is kept for indoors)
+  if (outdoor && d.id === 'whoop') { d = BAG.find(x => x.id === 'neo') ?? d; say('Outside the whoop is too light for the wind, so you fly the Neo.', 5); }
+  returnTo = { feet: walker.feet.clone(), yaw: walker.yaw };
+  await fade(() => {
+    flySpace = sp;
+    if (sp?.pad) { flyPad.set(sp.pad.x, bld.source === 'placeholder' ? floorY(man, sp.floor) : groundAt(sp.pad.x, sp.pad.z, floorY(man, sp.floor)) + 0.01, sp.pad.z); flyYaw = sp.pad.yaw ?? sp.spawn.yaw ?? 0; }
+    else { flyPad.copy(walker.feet).addScaledVector(walker.forward(), 0.8); flyYaw = walker.yaw; flyPad.y = phys.groundBelow(flyPad.clone().setY(walker.feet.y + 0.5)); }
+    fm.setDrone(d); phys.setDroneRadius(d.radius);
+    const si = d.modes.findIndex(m => m.id === settings.v.startMode); if (si >= 0) fm.modeIdx = si;
+    droneCam.fov = Math.min(d.vfov, 100); droneCam.updateProjectionMatrix();
+    if (droneMesh) scene.remove(droneMesh);
+    droneMesh = buildDrone(d.id === 'whoop' ? 'neo' : d.id); if (d.id === 'whoop') droneMesh.scale.setScalar(0.7); droneMesh.visible = false; scene.add(droneMesh);
+    startMission();
+    state = 'fly'; menuOpen = false; tablet.visible = false; promptSprite.visible = false; arc.visible = false; arcTarget.visible = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (hasXR()) { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); goggles.recenter(renderer.xr.getCamera()); }
+    profile.flights++; saveProfile(profile);
+  });
+}
+function startMission() {
+  if (mission) { mission.dispose(); mission = null; }
+  resetOnPad();
+  if (flySpace?.mission === 'rings' && flySpace.rings) {
+    // indoors a ring's h is above its floor; outdoors it is above the ground under the ring
+    const fy = floorY(man, flySpace.floor), gy = (x: number, z: number) => outdoor ? groundAt(x, z, fy) : fy;
+    mission = new RingsMission(flySpace.rings.map(r => ({ pos: new THREE.Vector3(r.x, gy(r.x, r.z) + r.h, r.z), r: r.r ?? 0.6 })), flyPad.clone().setY(flyPad.y + 0.6), outdoor ? gy : fy);
+    mission.onDone = (ok, t) => { profile.rings.runs++; if (ok) { profile.rings.completed++; profile.rings.last = t; if (profile.rings.best === null || t < profile.rings.best) profile.rings.best = t; } saveProfile(profile); };
+    scene.add(mission.group); mission.setup({ fm });
+  }
+}
+function resetOnPad() {
+  const p = flyPad.clone().setY(flyPad.y + fm.drone.radius + 0.03);
+  phys.placeDrone(p); fm.reset(p, flyYaw); fm.home.copy(p); fm.battery = 1; gimbal = 0; crashT = 0; menuOpen = false; acc = 0; fm.wind.set(0, 0, 0); autoRth = false;
+}
+async function exitFly() {
+  await fade(() => {
+    if (mission) { mission.dispose(); mission = null; }
+    if (droneMesh) droneMesh.visible = false;
+    profile.secondsFlown += flewThisRun; flewThisRun = 0; saveProfile(profile);
+    sound.update(0, false, 0);
+    phys.placeDrone(new THREE.Vector3(0, -50, 0));
+    state = 'walk'; hud.clearRect(0, 0, hudEl.width, hudEl.height);
+    if (returnTo) placeYou(returnTo.feet, returnTo.yaw);
+    if (!hasXR()) canvas.requestPointerLock?.();
+  });
+}
+interface MenuItem { label: string; act: () => void; }
+function menuItems(): MenuItem[] {
+  const it: MenuItem[] = [];
+  if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
+  it.push({ label: 'Reset on the pad', act: () => { resetOnPad(); } });
+  if (mission) it.push({ label: 'Restart the mission', act: () => { startMission(); } });
+  it.push({ label: 'Back to walking', act: () => { menuOpen = false; void exitFly(); } });
+  return it;
+}
+function menuModel(): Menu | null {
+  if (!menuOpen) return null; const pad = input.source !== 'keyboard';
+  return { title: fm.phase === 'crashed' ? 'CRASHED' : 'PAUSED', items: menuItems().map(i => i.label), sel: menuSel, hint: pad ? 'stick: choose  ·  A: select  ·  B: close' : '↑ ↓ choose  ·  Enter select  ·  Esc close' };
+}
+const menuAt = (e: MouseEvent) => { const fx = e.clientX / innerWidth, fy = e.clientY / innerHeight; return menuRects.findIndex(m => fx >= m.x && fx <= m.x + m.w && fy >= m.y && fy <= m.y + m.h); };
+
+/* ---------- outdoor flight: wind, fence, height limit (the city's rules, sized for a school yard) ---------- */
+let windT = 0, autoRth = false; const windDir = new THREE.Vector3(), turb = new THREE.Vector3();
+function outdoorWind(dt: number, ground: number) {
+  const o = man.outdoor!, from = THREE.MathUtils.degToRad(o.windFrom ?? 270);
+  windDir.set(-Math.sin(from), 0, Math.cos(from));                  // blows FROM that bearing: from the west (270) pushes east (+X)
+  windT += dt;
+  const mean = o.wind ?? 3, gust = mean * (1 + 0.38 * Math.sin(windT * 0.21) + 0.2 * Math.sin(windT * 0.83 + 1.3) + 0.14 * Math.sin(windT * 2.3 + 0.7));
+  // calm near the ground and in the lee of the school, full strength above the roof line
+  const agl = fm.pos.y - ground, belowRoof = outdoor!.onScan(fm.pos.x, fm.pos.z) && fm.pos.y < bld.bounds.max.y - 2;
+  const shelter = THREE.MathUtils.clamp(agl / 12, 0.25, 1) * (belowRoof ? 0.6 : 1);
+  const k = gust * shelter * settings.v.wind;
+  fm.wind.copy(windDir).multiplyScalar(k).add(turb.set(Math.sin(windT * 1.7) * 0.6, Math.sin(windT * 1.3 + 2) * 0.35, Math.sin(windT * 2.1 + 4) * 0.6).multiplyScalar(k * 0.25));
+}
+function geofence() {
+  const [x0, z0, x1, z1] = man.outdoor!.fence, m = 3, look = 0.6, px = fm.pos.x + fm.vel.x * look, pz = fm.pos.z + fm.vel.z * look;
+  if ((px < x0 + m && fm.vel.x < 0) || (px > x1 - m && fm.vel.x > 0)) { fm.vel.x *= -0.2; warnOnce('BOUNDARY'); }
+  if ((pz < z0 + m && fm.vel.z < 0) || (pz > z1 - m && fm.vel.z > 0)) { fm.vel.z *= -0.2; warnOnce('BOUNDARY'); }
+  if (fm.pos.y - fm.home.y >= (man.outdoor!.maxAlt ?? 40) && fm.vel.y > 0) { fm.vel.y = 0; warnOnce('ALTITUDE LIMIT'); }
+}
+const warnOnce = (w: string) => { if (!warnings.includes(w)) warnings.push(w); };
+
+function flyStep(dt: number) {
+  const s = input.sticks; input.manualMode = fm.manual;
+  if (mission?.done) {
+    menuOpen = false;
+    if (input.justPressed('arm')) { startMission(); return; }
+    if (input.justPressed('rth') || input.justPressed('menu')) { void exitFly(); return; }
+  } else if (menuOpen || input.justPressed('menu')) {
+    if (input.justPressed('menu') && !menuOpen) { menuOpen = true; menuSel = 0; }
+    else if (input.justPressed('menu') || (input.justPressed('rth') && fm.phase !== 'crashed')) menuOpen = false;
+    else { const it = menuItems(); if (input.nav) menuSel = (menuSel + input.nav + it.length) % it.length; if (input.justPressed('arm')) it[Math.min(menuSel, it.length - 1)].act(); }
+    sound.update(0, false, 0); return;
+  } else if (input.justPressed('arm')) {
+    if (fm.phase === 'crashed') resetOnPad(); else if (fm.phase === 'landed') fm.arm(); else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
+  }
+  // B: outdoors in an assisted mode it is return-to-home (like the city); indoors, or in manual, it opens the menu
+  if (input.justPressed('rth') && !mission?.done) {
+    if (outdoor && !fm.manual && fm.armed) fm.phase = fm.phase === 'rth' ? 'flying' : 'rth'; else { menuOpen = true; menuSel = 0; }
+  }
+  if (input.justPressed('mode')) fm.cycleMode();
+  if (input.justPressed('recenter') && hasXR()) goggles.recenter(renderer.xr.getCamera());
+  const tilt = (input.isHeld('tiltUp') ? 1 : 0) - (input.isHeld('tiltDown') ? 1 : 0);
+  if (fm.manual) fm.camTilt = THREE.MathUtils.clamp(fm.camTilt + tilt * 30 * dt, 0, 50); else gimbal = THREE.MathUtils.clamp(gimbal + tilt * 30 * dt, -90, 20);
+
+  const p0 = phys.drone.translation(); fm.pos.set(p0.x, p0.y, p0.z);
+  const ground = phys.groundBelow(fm.pos, 0.05), onGround = fm.pos.y - ground < fm.drone.radius + 0.06;
+  warnings = [];
+  if (outdoor) outdoorWind(dt, ground);
+  const wasCrashed = fm.phase === 'crashed';
+  if (wasCrashed && !mission?.done) { crashT += dt; if (crashT > 1.2 && !menuOpen) { menuOpen = true; menuSel = 0; } } else crashT = 0;
+  acc += dt; let n = 0;
+  while (acc >= STEP && n++ < 10) {
+    acc -= STEP;
+    const p = phys.drone.translation(); fm.pos.set(p.x, p.y, p.z);
+    fm.step(STEP, s, ground, onGround);
+    if (outdoor && fm.armed) geofence();
+    before.copy(fm.vel); phys.drone.setLinvel(fm.vel, true); phys.world.step();
+    const lv = phys.drone.linvel(); after.set(lv.x, lv.y, lv.z);
+    // whoops bounce off walls; only a hard hit is a crash (indoor thresholds are a bit higher than in the city)
+    // (outdoors the city's thresholds: bigger, faster drones)
+    if (fm.armed && fm.phase !== 'takeoff' && tmp.subVectors(before, after).length() > (outdoor ? (fm.manual ? 5 : 3.5) : (fm.manual ? 6 : 4))) fm.crash();
+    fm.vel.copy(after);
+  }
+  const p1 = phys.drone.translation(); fm.pos.set(p1.x, p1.y, p1.z);
+  if (fm.armed) flewThisRun += dt;
+  if (fm.pos.y < -10) { fm.crash(); resetOnPad(); }
+
+  const wasDone = !!mission?.done;
+  if (mission && !mission.done) { if (!wasCrashed && fm.phase === 'crashed') mission.onCrash({ fm }); else mission.update(dt, { fm }); }
+  if (!wasCrashed && fm.phase === 'crashed') { sound.crash(); input.buzz(1, 300); profile.crashes++; profile.lastCrash = new Date().toISOString(); saveProfile(profile); }
+  if (mission) { for (const _ of mission.events.splice(0)) { sound.chime(); input.buzz(0.5, 70); } if (mission.done && !wasDone) { if (mission.result?.success) sound.success(); else sound.fail(); } }
+  if (fm.battery < 0.2 && fm.armed) warnings.push('LOW BATTERY');
+  if (outdoor && fm.battery < 0.15 && fm.armed && !fm.manual && !autoRth && fm.phase === 'flying') { fm.phase = 'rth'; autoRth = true; }
+  if (fm.phase === 'rth') warnings.push('RETURNING HOME');
+  if (fm.phase === 'crashed') warnings.push('CRASHED');
+  sound.lowBattery(fm.armed ? (fm.battery < 0.1 ? 'critical' : fm.battery < 0.2 ? 'low' : null) : null);
+  const key = input.source === 'keyboard' ? 'Enter' : 'A';
+  banner = mission?.done ? null : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset on the pad` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
+  sound.update(fm.throttleOut, fm.armed, 0.1, fm.vel.length(), fm.washing);
+}
+const X = new THREE.Vector3(1, 0, 0), tq = new THREE.Quaternion(), te = new THREE.Euler();
+function updateDroneCam() {
+  droneCam.position.copy(fm.pos);
+  if (fm.manual) droneCam.quaternion.copy(fm.quat).multiply(tq.setFromAxisAngle(X, THREE.MathUtils.degToRad(fm.camTilt)));
+  else droneCam.quaternion.setFromEuler(te.set(THREE.MathUtils.degToRad(gimbal), fm.yaw, 0, 'YXZ'));
+  if (droneMesh) { droneMesh.position.copy(fm.pos); droneMesh.quaternion.copy(fm.quat); }
+}
+function hudState(): HudState {
+  const e = new THREE.Euler().setFromQuaternion(droneCam.quaternion, 'YXZ'), pxPerRad = 540 / Math.tan(THREE.MathUtils.degToRad(droneCam.fov / 2));
+  let target: NonNullable<HudState['extras']>['target'] = null; const t = mission?.target() ?? null;
+  if (t) { const v = t.clone().project(droneCam), behind = v.z > 1, x = behind ? -v.x : v.x, y = behind ? -v.y : v.y, k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1; target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) }; }
+  const key = input.source === 'keyboard' ? 'Enter' : 'A', back = input.source === 'keyboard' ? 'Esc' : 'B';
+  return {
+    hs: fm.speedH(), vs: fm.vel.y, alt: fm.pos.y - fm.home.y, agl: Math.max(0, fm.pos.y - phys.groundBelow(fm.pos, 0.05) - fm.drone.radius), home: Math.hypot(fm.pos.x - fm.home.x, fm.pos.z - fm.home.z),
+    heading: fm.heading(), battery: fm.battery, flightTime: fm.flightTime, mode: fm.mode.id, modeName: fm.mode.name, manual: fm.manual, phase: fm.phase,
+    roll: fm.manual ? e.z : fm.tiltR, pitch: fm.manual ? e.x * pxPerRad / 600 : 0, drone: fm.drone.name,
+    input: input.source === 'quest' ? 'Quest controllers' : input.source === 'gamepad' ? 'Gamepad' : 'Keyboard',
+    warnings, banner, wind: fm.wind.length(), signal: outdoor ? THREE.MathUtils.clamp(1 - Math.hypot(fm.pos.x - fm.home.x, fm.pos.z - fm.home.z) / 400, 0.3, 1) : 1, camTilt: fm.manual ? fm.camTilt : gimbal,
+    extras: { objective: mission ? mission.objective({ fm }) : { title: flySpace?.freeFly ? 'FREE FLY' : 'FLY', detail: outdoor ? `${flySpace?.name ?? 'School grounds'} · ${input.source === 'keyboard' ? 'H' : 'B'}: return home · ${input.source === 'keyboard' ? 'Esc' : 'Start'}: menu` : `${flySpace?.name ?? 'Free flight'} · Esc / B: menu` }, target, flash: 0, result: mission?.result ?? null, resultKey: `${key}  fly again    ·    ${back}  back to walking` },
+    menu: menuModel(), voltage: fm.voltage, cellV: fm.cellV, fps: settings.v.fps ? fpsAvg : null
+  };
+}
+
+/* ---------- frame ---------- */
+let last = performance.now(), fpsAvg = 60, frames = 0, boardTick = 0, hudTick = 0;
+function frame() {
+  frames++;
+  const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; if (raw > 0) fpsAvg = fpsAvg * 0.95 + 0.05 / raw;
+  const xr = hasXR();
+  if (xr) {
+    const pads: typeof input.xrGamepads = {};
+    for (const src of renderer.xr.getSession()!.inputSources) { const h = src.handedness; if (src.gamepad && (h === 'left' || h === 'right')) pads[h] = src.gamepad; }
+    input.xrGamepads = pads; vrButtons();
+  }
+  input.update();
+  if (state === 'boot') { cam.position.set(walker.feet.x, walker.feet.y + 1.62, walker.feet.z); cam.rotation.set(0, walker.yaw + Math.sin(now / 4000) * 0.4, 0, 'YXZ'); renderer.render(scene, cam); return; }
+
+  if (state === 'fly') {
+    flyStep(dt);
+    if (state !== 'fly') return;
+    updateDroneCam(); if (droneMesh) spinProps(droneMesh, fm.throttleOut, fm.armed, dt);
+    if (xr) {
+      if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
+      const prev = renderer.getRenderTarget(); renderer.xr.enabled = false; renderer.setRenderTarget(goggles.rt); renderer.render(scene, droneCam); renderer.setRenderTarget(prev); renderer.xr.enabled = true;
+      if (++hudTick % 2 === 0) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; }
+      fadeSphere.material.opacity = fadeT; renderer.render(goggles.scene, xrCam);
+    } else {
+      if (droneCam.aspect !== innerWidth / innerHeight) { droneCam.aspect = innerWidth / innerHeight; droneCam.updateProjectionMatrix(); }
+      renderer.render(scene, droneCam); drawHud(hud, hudEl.width, hudEl.height, hudState());
+    }
+    return;
+  }
+
+  // walking and screens
+  if (state === 'walk') { if (xr) vrWalkStep(); else walkStep(dt); }
+  else if (state === 'ui') {
+    wizard.update(dt, firstPad());
+    const back = xr ? vrPressed('B') || vrPressed('Y') : input.source === 'gamepad' && (input.justPressed('rth') || input.justPressed('menu'));
+    if (back) { if (wizard.step >= 0) wizard.close(); else closeUi(); }
+  }
+  if (xr) vrLasers();
+  // redraw the board: every frame while you use it, once a second otherwise (the clock)
+  if (state === 'ui' || (xr && board.hover) || ++boardTick % 60 === 0) drawBoard(board, boardModel());
+
+  const act = state === 'walk' ? nearby() : null;
+  const sp = currentSpace(), you = youPos(), f = bld.mapped ? floorAt(man, you.y) : null;
+  if (toast && performance.now() > toast.until) toast = null;
+  const info: WalkInfo = {
+    place: sp?.name ?? (bld.mapped ? '' : bld.name), floor: f ? `FLOOR ${f.id}` : '', drone: (BAG.find(d => d.id === profile.drone) ?? WHOOP).name,
+    prompt: act ? `${xr ? 'A' : input.source === 'gamepad' ? 'A' : 'E'} · ${act.label}` : null,
+    hints: state === 'ui' ? (uiOn === 'wall' ? 'Click the whiteboard · Esc back to walking' : 'Click the tablet · M or Esc close') : input.source === 'gamepad' ? 'Left stick walk · right stick look · A use · Start tablet' : 'WASD walk · mouse look · Shift run · E use · M tablet',
+    crosshair: state === 'walk', toast: toast?.text ?? null, minimal: state === 'ui'
+  };
+  if (xr) {
+    wristMesh.visible = true; if (frames % 15 === 0) { drawWrist(wrist.g, info); wrist.tex.needsUpdate = true; }
+    promptSprite.visible = !!act; if (act) { const pp = promptSprite.userData.p as Panel; if (promptSprite.userData.label !== act.label) { promptSprite.userData.label = act.label; pp.begin(); pp.g.fillStyle = 'rgba(6,14,20,.9)'; pp.g.beginPath(); pp.g.roundRect(0, 0, 1024, 160, 40); pp.g.fill(); pp.text(`A · ${act.label}`, 512, 102, 64, '#ffb020', 'center', 700); pp.end(); } promptSprite.position.copy(act.at); }
+    fadeSphere.material.opacity = fadeT;
+    renderer.render(scene, xrCam);
+  } else {
+    if (state === 'walk' || !uiCam) walker.applyTo(cam);
+    if (state === 'ui' && uiOn === 'wall' && boardWall) glideToBoard(dt);
+    const c = state === 'ui' && uiCam ? uiCam : cam;
+    if (c.aspect !== innerWidth / innerHeight) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
+    renderer.render(scene, c);
+    drawWalkHud(hud, hudEl.width, hudEl.height, info);
+  }
+}
+/** PC: glide the view to stand in front of the whiteboard so it fills the screen. */
+function glideToBoard(dt: number) {
+  if (!boardWall) return;
+  if (!uiCam) { uiCam = cam.clone(); }
+  const w = (boardWall.geometry as THREE.PlaneGeometry).parameters.width, h = w * BH / BW, aspect = innerWidth / innerHeight;
+  const fitH = h / 2 / Math.tan(THREE.MathUtils.degToRad(uiCam.fov / 2)), fitW = w / 2 / Math.tan(Math.atan(Math.tan(THREE.MathUtils.degToRad(uiCam.fov / 2)) * aspect));
+  const dist = Math.max(fitH, fitW) * 1.08, n = new THREE.Vector3(0, 0, 1).applyQuaternion(boardWall.quaternion);
+  const goal = boardWall.position.clone().addScaledVector(n, dist), k = 1 - Math.exp(-dt * 7);
+  uiCam.position.lerp(goal, k); uiCam.quaternion.slerp(boardWall.quaternion, k);
+}
+
+function resize() {
+  if (hasXR()) return;
+  renderer.setSize(innerWidth, innerHeight, false);
+  const dpr = Math.min(devicePixelRatio, 2); hudEl.width = Math.round(innerWidth * dpr); hudEl.height = Math.round(innerHeight * dpr);
+}
+addEventListener('resize', resize);
+settings.onChange(applyQuality);
+
+// test hook: lets automated checks read and drive the academy
+(window as unknown as { __academy: unknown }).__academy = {
+  THREE, walker, fm, phys, input, board, settings, profile: () => profile,
+  get state() { return state; }, get mission() { return mission; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get building() { return bld; }, get outdoor() { return outdoor; }, get manifest() { return man; }, get frames() { return frames; },
+  start, act, enterFly: (id: string | null) => enterFly(id ? spaceById(man, id) ?? null : null), exitFly, openUi, closeUi, nearby: () => nearby()?.label ?? null,
+  space: () => currentSpace()?.id ?? null, teleport: (id: string) => teleportTo(spaceById(man, id)!), controls: ctlStore, standardProfile
+};
