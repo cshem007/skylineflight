@@ -19,6 +19,7 @@ import { Panel } from './ui/panel';
 import { drawBoard, W as BW, H as BH, type Page, type BoardModel } from './ui/whiteboard';
 import { drawWalkHud, drawWrist, type WalkInfo } from './ui/walkHud';
 import { RingsMission } from './missions/rings';
+import { buildOutdoor, shadeScan, outdoorSky, padMarker, type Outdoor, type OutdoorWorld } from './building/outdoor';
 import '../style.css';
 
 // Drone Academy: one state machine. Each state owns its camera and input.
@@ -39,7 +40,7 @@ renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9cc8ea);
-scene.add(new THREE.HemisphereLight(0xf4f7ff, 0x6b6257, 1.5));
+const hemi = new THREE.HemisphereLight(0xf4f7ff, 0x6b6257, 1.5); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1dc, 1.3); sun.position.set(30, 60, 20); scene.add(sun);
 const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 600);         // PC eyes
 const droneCam = new THREE.PerspectiveCamera(90, 16 / 9, 0.02, 600);
@@ -108,7 +109,9 @@ let vrSupported = false;
       bld = await loadBuilding({ ...man, model: null }, null, bar);
     }
     scene.add(bld.root);
-    bar(0.9, 'Collision'); phys.setBuilding(bld.collision);
+    bar(0.85, 'Collision'); phys.setBuilding(bld.collision);
+    if (man.outdoor && bld.source === 'config') { bar(0.9, 'Terrain, trees and sky'); setupOutdoor(man.outdoor); }
+    if (bld.source !== 'placeholder') for (const s of man.spaces) if (s.pad) scene.add(padMarker(s.pad.x, groundAt(s.pad.x, s.pad.z, floorY(man, s.floor)), s.pad.z));
     placeBoard();
     spawnHome();
     applyQuality();
@@ -119,6 +122,22 @@ let vrSupported = false;
     resize(); renderer.setAnimationLoop(frame);
   } catch (e) { console.error(e); bar(0, 'Could not start'); warn((e as Error).message); }
 })();
+/** The outdoor world around a scan: terrain past its edge, trees, fence, sky, colours. */
+let outdoor: OutdoorWorld | null = null;
+function setupOutdoor(o: Outdoor) {
+  const clear = man.spaces.flatMap(s => [s.spawn, s.pad, ...(s.rings ?? [])].filter(Boolean).map(p => new THREE.Vector2(p!.x, p!.z)));
+  outdoor = buildOutdoor(man, o, phys, bld.bounds, clear);
+  scene.add(outdoor.group);
+  const meshes: THREE.Mesh[] = []; outdoor.group.traverse(c => { if ((c as THREE.Mesh).isMesh && c.userData.collide) meshes.push(c as THREE.Mesh); });
+  phys.addStatic(meshes);
+  if (o.shade !== false) shadeScan(bld.root, outdoor.groundAt);
+  outdoorSky(scene, sun, hemi);
+}
+/** Ground under (x, z): outdoors the surface below from high up; indoors the floor near `near`. */
+function groundAt(x: number, z: number, near: number) {
+  const y = phys.groundBelow(new THREE.Vector3(x, (outdoor ? bld.bounds.max.y + 2 : near + 1), z), 0);
+  return Number.isFinite(y) && (outdoor || Math.abs(y - near) < 0.6) ? y : near;
+}
 function warn(t: string) { const w = $('warn'); w.hidden = false; w.textContent = t; w.style.color = '#ffb020'; }
 
 function placeBoard() {
@@ -133,6 +152,7 @@ function placeBoard() {
 function spawnHome() {
   if (bld.mapped) {
     const h = spaceById(man, man.home)!, at = new THREE.Vector3(h.spawn.x, floorY(man, h.floor), h.spawn.z);
+    if (outdoor) { at.y = groundAt(at.x, at.z, at.y); walker.place(at, h.spawn.yaw ?? 0); return; }
     // building.json may not match a newly set model yet: only use the spawn if there is a floor under it
     if (Math.abs(phys.groundBelow(at.clone().setY(at.y + 1)) - at.y) < 0.6) { walker.place(at, h.spawn.yaw ?? 0); return; }
     warn('The home spawn in building.json is not on a floor of this model. Starting near the middle instead; update the rooms in building.json.');
@@ -290,6 +310,7 @@ function currentSpace(): Space | null { if (!bld?.mapped) return null; const p =
 /** Map teleport: fade, move, face the door. */
 async function teleportTo(sp: Space) {
   const isHall = sp.kind === 'hall', e = isHall ? { x: sp.spawn.x, y: floorY(man, sp.floor), z: sp.spawn.z, yaw: sp.spawn.yaw ?? 0 } : entrance(man, sp);
+  if (outdoor) e.y = groundAt(e.x, e.z, e.y);
   await fade(() => { placeYou(new THREE.Vector3(e.x, e.y, e.z), e.yaw); });
   say(isHall ? sp.name : `${sp.name} · walk in through the door`);
 }
@@ -316,7 +337,7 @@ function nearby(): Act | null {
   const here = currentSpace();
   for (const s of man.spaces) {
     if (s.pad && s.floor === floorAt(man, p.y).id && Math.hypot(p.x - s.pad.x, p.z - s.pad.z) < 1.4)
-      return { label: s.mission === 'rings' ? 'Start: Fly through rings' : `Free fly in the ${s.name.toLowerCase()}`, run: () => void enterFly(s), at: new THREE.Vector3(s.pad.x, floorY(man, s.floor) + 1.5, s.pad.z) };
+      return { label: s.mission === 'rings' ? 'Start: Fly through rings' : `Free fly in the ${s.name.toLowerCase()}`, run: () => void enterFly(s), at: new THREE.Vector3(s.pad.x, (outdoor ? p.y : floorY(man, s.floor)) + 1.5, s.pad.z) };
   }
   if (here?.freeFly && !here.pad) return { label: 'Fly from here', run: () => void enterFly(null), at: p.clone().add(new THREE.Vector3(0, 1.4, 0)) };
   const home = spaceById(man, man.home);
@@ -451,11 +472,13 @@ let menuOpen = false, menuSel = 0, crashT = 0, gimbal = 0, warnings: string[] = 
 const STEP = 1 / 120, before = new THREE.Vector3(), after = new THREE.Vector3(), tmp = new THREE.Vector3();
 
 async function enterFly(sp: Space | null) {
-  const d = BAG.find(x => x.id === profile.drone) ?? WHOOP;
+  let d = BAG.find(x => x.id === profile.drone) ?? WHOOP;
+  // a 65 mm whoop cannot hold position in outdoor wind: outside, the Neo flies instead (the bag choice is kept for indoors)
+  if (outdoor && d.id === 'whoop') { d = BAG.find(x => x.id === 'neo') ?? d; say('Outside the whoop is too light for the wind, so you fly the Neo.', 5); }
   returnTo = { feet: walker.feet.clone(), yaw: walker.yaw };
   await fade(() => {
     flySpace = sp;
-    if (sp?.pad) { flyPad.set(sp.pad.x, floorY(man, sp.floor), sp.pad.z); flyYaw = sp.pad.yaw ?? sp.spawn.yaw ?? 0; }
+    if (sp?.pad) { flyPad.set(sp.pad.x, bld.source === 'placeholder' ? floorY(man, sp.floor) : groundAt(sp.pad.x, sp.pad.z, floorY(man, sp.floor)) + 0.01, sp.pad.z); flyYaw = sp.pad.yaw ?? sp.spawn.yaw ?? 0; }
     else { flyPad.copy(walker.feet).addScaledVector(walker.forward(), 0.8); flyYaw = walker.yaw; flyPad.y = phys.groundBelow(flyPad.clone().setY(walker.feet.y + 0.5)); }
     fm.setDrone(d); phys.setDroneRadius(d.radius);
     const si = d.modes.findIndex(m => m.id === settings.v.startMode); if (si >= 0) fm.modeIdx = si;
@@ -473,15 +496,16 @@ function startMission() {
   if (mission) { mission.dispose(); mission = null; }
   resetOnPad();
   if (flySpace?.mission === 'rings' && flySpace.rings) {
-    const fy = floorY(man, flySpace.floor);
-    mission = new RingsMission(flySpace.rings.map(r => ({ pos: new THREE.Vector3(r.x, fy + r.h, r.z), r: r.r ?? 0.6 })), flyPad.clone().setY(fy + 0.6), fy);
+    // indoors a ring's h is above its floor; outdoors it is above the ground under the ring
+    const fy = floorY(man, flySpace.floor), gy = (x: number, z: number) => outdoor ? groundAt(x, z, fy) : fy;
+    mission = new RingsMission(flySpace.rings.map(r => ({ pos: new THREE.Vector3(r.x, gy(r.x, r.z) + r.h, r.z), r: r.r ?? 0.6 })), flyPad.clone().setY(flyPad.y + 0.6), outdoor ? gy : fy);
     mission.onDone = (ok, t) => { profile.rings.runs++; if (ok) { profile.rings.completed++; profile.rings.last = t; if (profile.rings.best === null || t < profile.rings.best) profile.rings.best = t; } saveProfile(profile); };
     scene.add(mission.group); mission.setup({ fm });
   }
 }
 function resetOnPad() {
   const p = flyPad.clone().setY(flyPad.y + fm.drone.radius + 0.03);
-  phys.placeDrone(p); fm.reset(p, flyYaw); fm.home.copy(p); fm.battery = 1; gimbal = 0; crashT = 0; menuOpen = false; acc = 0; fm.wind.set(0, 0, 0);
+  phys.placeDrone(p); fm.reset(p, flyYaw); fm.home.copy(p); fm.battery = 1; gimbal = 0; crashT = 0; menuOpen = false; acc = 0; fm.wind.set(0, 0, 0); autoRth = false;
 }
 async function exitFly() {
   await fade(() => {
@@ -510,6 +534,27 @@ function menuModel(): Menu | null {
 }
 const menuAt = (e: MouseEvent) => { const fx = e.clientX / innerWidth, fy = e.clientY / innerHeight; return menuRects.findIndex(m => fx >= m.x && fx <= m.x + m.w && fy >= m.y && fy <= m.y + m.h); };
 
+/* ---------- outdoor flight: wind, fence, height limit (the city's rules, sized for a school yard) ---------- */
+let windT = 0, autoRth = false; const windDir = new THREE.Vector3(), turb = new THREE.Vector3();
+function outdoorWind(dt: number, ground: number) {
+  const o = man.outdoor!, from = THREE.MathUtils.degToRad(o.windFrom ?? 270);
+  windDir.set(-Math.sin(from), 0, Math.cos(from));                  // blows FROM that bearing: from the west (270) pushes east (+X)
+  windT += dt;
+  const mean = o.wind ?? 3, gust = mean * (1 + 0.38 * Math.sin(windT * 0.21) + 0.2 * Math.sin(windT * 0.83 + 1.3) + 0.14 * Math.sin(windT * 2.3 + 0.7));
+  // calm near the ground and in the lee of the school, full strength above the roof line
+  const agl = fm.pos.y - ground, belowRoof = outdoor!.onScan(fm.pos.x, fm.pos.z) && fm.pos.y < bld.bounds.max.y - 2;
+  const shelter = THREE.MathUtils.clamp(agl / 12, 0.25, 1) * (belowRoof ? 0.6 : 1);
+  const k = gust * shelter * settings.v.wind;
+  fm.wind.copy(windDir).multiplyScalar(k).add(turb.set(Math.sin(windT * 1.7) * 0.6, Math.sin(windT * 1.3 + 2) * 0.35, Math.sin(windT * 2.1 + 4) * 0.6).multiplyScalar(k * 0.25));
+}
+function geofence() {
+  const [x0, z0, x1, z1] = man.outdoor!.fence, m = 3, look = 0.6, px = fm.pos.x + fm.vel.x * look, pz = fm.pos.z + fm.vel.z * look;
+  if ((px < x0 + m && fm.vel.x < 0) || (px > x1 - m && fm.vel.x > 0)) { fm.vel.x *= -0.2; warnOnce('BOUNDARY'); }
+  if ((pz < z0 + m && fm.vel.z < 0) || (pz > z1 - m && fm.vel.z > 0)) { fm.vel.z *= -0.2; warnOnce('BOUNDARY'); }
+  if (fm.pos.y - fm.home.y >= (man.outdoor!.maxAlt ?? 40) && fm.vel.y > 0) { fm.vel.y = 0; warnOnce('ALTITUDE LIMIT'); }
+}
+const warnOnce = (w: string) => { if (!warnings.includes(w)) warnings.push(w); };
+
 function flyStep(dt: number) {
   const s = input.sticks; input.manualMode = fm.manual;
   if (mission?.done) {
@@ -524,7 +569,10 @@ function flyStep(dt: number) {
   } else if (input.justPressed('arm')) {
     if (fm.phase === 'crashed') resetOnPad(); else if (fm.phase === 'landed') fm.arm(); else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
   }
-  if (input.justPressed('rth') && !mission?.done) { menuOpen = true; menuSel = 0; }     // no return-to-home indoors: B opens the menu
+  // B: outdoors in an assisted mode it is return-to-home (like the city); indoors, or in manual, it opens the menu
+  if (input.justPressed('rth') && !mission?.done) {
+    if (outdoor && !fm.manual && fm.armed) fm.phase = fm.phase === 'rth' ? 'flying' : 'rth'; else { menuOpen = true; menuSel = 0; }
+  }
   if (input.justPressed('mode')) fm.cycleMode();
   if (input.justPressed('recenter') && hasXR()) goggles.recenter(renderer.xr.getCamera());
   const tilt = (input.isHeld('tiltUp') ? 1 : 0) - (input.isHeld('tiltDown') ? 1 : 0);
@@ -533,6 +581,7 @@ function flyStep(dt: number) {
   const p0 = phys.drone.translation(); fm.pos.set(p0.x, p0.y, p0.z);
   const ground = phys.groundBelow(fm.pos, 0.05), onGround = fm.pos.y - ground < fm.drone.radius + 0.06;
   warnings = [];
+  if (outdoor) outdoorWind(dt, ground);
   const wasCrashed = fm.phase === 'crashed';
   if (wasCrashed && !mission?.done) { crashT += dt; if (crashT > 1.2 && !menuOpen) { menuOpen = true; menuSel = 0; } } else crashT = 0;
   acc += dt; let n = 0;
@@ -540,10 +589,12 @@ function flyStep(dt: number) {
     acc -= STEP;
     const p = phys.drone.translation(); fm.pos.set(p.x, p.y, p.z);
     fm.step(STEP, s, ground, onGround);
+    if (outdoor && fm.armed) geofence();
     before.copy(fm.vel); phys.drone.setLinvel(fm.vel, true); phys.world.step();
     const lv = phys.drone.linvel(); after.set(lv.x, lv.y, lv.z);
     // whoops bounce off walls; only a hard hit is a crash (indoor thresholds are a bit higher than in the city)
-    if (fm.armed && fm.phase !== 'takeoff' && tmp.subVectors(before, after).length() > (fm.manual ? 6 : 4)) fm.crash();
+    // (outdoors the city's thresholds: bigger, faster drones)
+    if (fm.armed && fm.phase !== 'takeoff' && tmp.subVectors(before, after).length() > (outdoor ? (fm.manual ? 5 : 3.5) : (fm.manual ? 6 : 4))) fm.crash();
     fm.vel.copy(after);
   }
   const p1 = phys.drone.translation(); fm.pos.set(p1.x, p1.y, p1.z);
@@ -555,6 +606,8 @@ function flyStep(dt: number) {
   if (!wasCrashed && fm.phase === 'crashed') { sound.crash(); input.buzz(1, 300); profile.crashes++; profile.lastCrash = new Date().toISOString(); saveProfile(profile); }
   if (mission) { for (const _ of mission.events.splice(0)) { sound.chime(); input.buzz(0.5, 70); } if (mission.done && !wasDone) { if (mission.result?.success) sound.success(); else sound.fail(); } }
   if (fm.battery < 0.2 && fm.armed) warnings.push('LOW BATTERY');
+  if (outdoor && fm.battery < 0.15 && fm.armed && !fm.manual && !autoRth && fm.phase === 'flying') { fm.phase = 'rth'; autoRth = true; }
+  if (fm.phase === 'rth') warnings.push('RETURNING HOME');
   if (fm.phase === 'crashed') warnings.push('CRASHED');
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 ? 'critical' : fm.battery < 0.2 ? 'low' : null) : null);
   const key = input.source === 'keyboard' ? 'Enter' : 'A';
@@ -578,8 +631,8 @@ function hudState(): HudState {
     heading: fm.heading(), battery: fm.battery, flightTime: fm.flightTime, mode: fm.mode.id, modeName: fm.mode.name, manual: fm.manual, phase: fm.phase,
     roll: fm.manual ? e.z : fm.tiltR, pitch: fm.manual ? e.x * pxPerRad / 600 : 0, drone: fm.drone.name,
     input: input.source === 'quest' ? 'Quest controllers' : input.source === 'gamepad' ? 'Gamepad' : 'Keyboard',
-    warnings, banner, wind: 0, signal: 1, camTilt: fm.manual ? fm.camTilt : gimbal,
-    extras: { objective: mission ? mission.objective({ fm }) : { title: flySpace?.freeFly ? 'FREE FLY' : 'FLY', detail: `${flySpace?.name ?? 'Free flight'} · Esc / B: menu` }, target, flash: 0, result: mission?.result ?? null, resultKey: `${key}  fly again    ·    ${back}  back to walking` },
+    warnings, banner, wind: fm.wind.length(), signal: outdoor ? THREE.MathUtils.clamp(1 - Math.hypot(fm.pos.x - fm.home.x, fm.pos.z - fm.home.z) / 400, 0.3, 1) : 1, camTilt: fm.manual ? fm.camTilt : gimbal,
+    extras: { objective: mission ? mission.objective({ fm }) : { title: flySpace?.freeFly ? 'FREE FLY' : 'FLY', detail: outdoor ? `${flySpace?.name ?? 'School grounds'} · ${input.source === 'keyboard' ? 'H' : 'B'}: return home · ${input.source === 'keyboard' ? 'Esc' : 'Start'}: menu` : `${flySpace?.name ?? 'Free flight'} · Esc / B: menu` }, target, flash: 0, result: mission?.result ?? null, resultKey: `${key}  fly again    ·    ${back}  back to walking` },
     menu: menuModel(), voltage: fm.voltage, cellV: fm.cellV, fps: settings.v.fps ? fpsAvg : null
   };
 }
@@ -670,7 +723,7 @@ settings.onChange(applyQuality);
 // test hook: lets automated checks read and drive the academy
 (window as unknown as { __academy: unknown }).__academy = {
   THREE, walker, fm, phys, input, board, settings, profile: () => profile,
-  get state() { return state; }, get mission() { return mission; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get building() { return bld; }, get manifest() { return man; }, get frames() { return frames; },
+  get state() { return state; }, get mission() { return mission; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get building() { return bld; }, get outdoor() { return outdoor; }, get manifest() { return man; }, get frames() { return frames; },
   start, act, enterFly: (id: string | null) => enterFly(id ? spaceById(man, id) ?? null : null), exitFly, openUi, closeUi, nearby: () => nearby()?.label ?? null,
   space: () => currentSpace()?.id ?? null, teleport: (id: string) => teleportTo(spaceById(man, id)!), controls: ctlStore, standardProfile
 };

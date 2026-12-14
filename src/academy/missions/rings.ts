@@ -29,7 +29,8 @@ export class RingsMission extends Mission {
   /** Called when the run ends, for the profile. */
   onDone: ((success: boolean, time: number) => void) | null = null;
 
-  constructor(defs: RingDef[], private start: THREE.Vector3, private floorY: number) { super(); this.build(defs); }
+  /** ground: the floor height under a ring (for its pole). */
+  constructor(defs: RingDef[], private start: THREE.Vector3, private ground: number | ((x: number, z: number) => number)) { super(); this.build(defs); }
 
   private build(defs: RingDef[]) {
     defs.forEach((d, i) => {
@@ -40,7 +41,7 @@ export class RingsMission extends Mission {
       const torus = new THREE.Mesh(new THREE.TorusGeometry(d.r, 0.035, 10, 56), glow(CYAN)); mesh.add(torus);
       const disc = new THREE.Mesh(new THREE.CircleGeometry(d.r - 0.03, 40), glow(AMBER, 0.12)); mesh.add(disc);
       const lab = number(i + 1); lab.position.set(0, d.r + 0.26, 0); mesh.add(lab);
-      const h = d.pos.y - d.r - this.floorY;
+      const h = d.pos.y - d.r - (typeof this.ground === 'number' ? this.ground : this.ground(d.pos.x, d.pos.z));
       if (h > 0.05) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, h), new THREE.MeshStandardMaterial({ color: 0x2a333d, metalness: 0.7, roughness: 0.4 })); pole.position.set(0, -d.r - h / 2, 0); pole.quaternion.copy(mesh.quaternion).invert(); pole.position.applyQuaternion(pole.quaternion); mesh.add(pole); }
       this.group.add(mesh); this.rings.push({ ...d, n, mesh, torus, disc });
     });

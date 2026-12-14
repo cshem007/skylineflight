@@ -42,6 +42,13 @@ export class Physics {
     this.world.step();   // build the broad phase so rays work at once
   }
 
+  /** Extra static geometry (outdoor terrain, trees, fence): collides like the building. */
+  addStatic(meshes: THREE.Mesh[]) {
+    const { verts, ind } = collisionBuffers(meshes); if (!ind.length) return;
+    this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, ind).setFriction(0.7).setRestitution(0.1).setCollisionGroups(groups(G_STATIC, 0xffff)));
+    this.world.step();
+  }
+
   setDroneRadius(r: number) { this.world.removeCollider(this.droneCol, false); this.droneCol = this.world.createCollider(RAPIER.ColliderDesc.ball(r).setRestitution(0.25).setFriction(0.3).setCollisionGroups(groups(G_DRONE, G_STATIC)), this.drone); }
 
   /** Distance to the building along a ray, or Infinity. */

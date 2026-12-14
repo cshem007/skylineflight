@@ -33,6 +33,7 @@ export class FlightModel {
   power = 1;                       // 0.4..1: available power, drops as the battery sags
   washing = 0;                     // 0..1: how hard we are falling through our own downwash
   private landedFor = 0;
+  private rthLanding = false;       // landing at the end of return-to-home: GPS holds it over the home point
 
   constructor(drone: Drone) { this.drone = drone; this.camTilt = drone.camTilt; }
 
@@ -60,7 +61,7 @@ export class FlightModel {
   reset(at: THREE.Vector3, yaw: number) {
     this.pos.copy(at); this.vel.set(0, 0, 0); this.yaw = yaw; this.tiltP = this.tiltR = 0;
     this.quat.setFromAxisAngle(UP, yaw); this.rates.set(0, 0, 0); this.wobble.set(0, 0, 0);
-    this.phase = 'landed'; this.flightTime = 0; this.landedFor = 0; this.throttleOut = 0;
+    this.phase = 'landed'; this.flightTime = 0; this.landedFor = 0; this.throttleOut = 0; this.rthLanding = false;
   }
 
   arm() { if (this.phase === 'landed' && this.battery > 0.02) this.phase = this.manual ? 'flying' : 'takeoff'; }
@@ -89,7 +90,15 @@ export class FlightModel {
     const agl = this.pos.y - ground;
 
     if (this.phase === 'takeoff') { sp = sr = sy = 0; st = 0.6; if (agl > 1.2) this.phase = 'flying'; }
-    if (this.phase === 'landing') { sp = sr = 0; st = -0.5; }
+    if (this.phase !== 'landing') this.rthLanding = false;
+    if (this.phase === 'landing') {
+      sp = sr = 0; st = -0.5;
+      if (this.rthLanding) {   // steer back over home while descending (wind would otherwise drift it metres away)
+        const to = tmpV.copy(this.home).sub(this.pos); to.y = 0;
+        const f = to.x * -Math.sin(this.yaw) + to.z * -Math.cos(this.yaw), r = to.x * Math.cos(this.yaw) + to.z * -Math.sin(this.yaw);
+        sp = THREE.MathUtils.clamp(f / 4, -0.4, 0.4); sr = THREE.MathUtils.clamp(r / 4, -0.4, 0.4);
+      }
+    }
     if (this.phase === 'rth') {
       sy = 0; st = 0;
       const to = tmpV.copy(this.home).sub(this.pos); to.y = 0; const d = to.length();
@@ -98,7 +107,7 @@ export class FlightModel {
       else if (d > 1.5) {
         const want = Math.atan2(-to.x, -to.z); let dy = want - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         this.yaw += THREE.MathUtils.clamp(dy, -1.5 * dt, 1.5 * dt); sp = Math.abs(dy) < 0.3 ? Math.min(1, d / 25) : 0;
-      } else this.phase = 'landing';
+      } else { this.phase = 'landing'; this.rthLanding = true; }
     }
 
     // stick -> target velocity (heading frame)

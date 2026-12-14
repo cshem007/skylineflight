@@ -1,15 +1,149 @@
 {
   "version": 1,
   "name": "RON Vardi scan (outside only)",
-  "note": "Drone photo scan of the school from outside (RON Vardi.3ds, converted). No interior, so there are no rooms yet: walk anywhere and press E to fly from where you stand. Open with academy.html?building=ron-vardi. Ground is about y 0 near the courtyard; the east side sits about 3 m higher.",
-  "model": { "url": "academy/models/ron-vardi.glb", "scale": 1, "position": [-4.93, -75.8, 5.04] },
-  "floors": [ { "id": 0, "name": "Grounds", "y": 0 } ],
-  "footprint": [-26.1, -21.7, 26.1, 21.7],
+  "note": "Drone photo scan of the school from outside (RON Vardi.3ds, converted). No interior yet (asked the teacher). Open with academy.html?building=ron-vardi. Outdoors: terrain past the scan's edge, trees, a fence, wind, return-to-home. Ring h = metres above whatever is under the ring (ground or roof).",
+  "model": {
+    "url": "academy/models/ron-vardi.glb",
+    "scale": 1,
+    "position": [
+      -4.93,
+      -75.8,
+      5.04
+    ]
+  },
+  "floors": [
+    {
+      "id": 0,
+      "name": "Grounds",
+      "y": 0
+    }
+  ],
+  "footprint": [
+    -60,
+    -55,
+    60,
+    55
+  ],
   "roofY": 15,
   "home": "grounds",
   "spaces": [
-    { "id": "grounds", "name": "School grounds", "kind": "hall", "floor": 0, "bounds": [-26.1, -21.7, 26.1, 21.7],
-      "freeFly": true, "spawn": { "x": -14.9, "z": 13.0, "yaw": 0 } }
+    {
+      "id": "grounds",
+      "name": "School grounds",
+      "kind": "hall",
+      "floor": 0,
+      "bounds": [
+        -60,
+        -55,
+        60,
+        55
+      ],
+      "freeFly": true,
+      "spawn": {
+        "x": -14.9,
+        "z": 13.0,
+        "yaw": 0
+      }
+    },
+    {
+      "id": "course",
+      "name": "Rings course",
+      "kind": "hall",
+      "floor": 0,
+      "bounds": [
+        -24,
+        22,
+        -12,
+        30
+      ],
+      "mission": "rings",
+      "spawn": {
+        "x": -18,
+        "z": 28.5,
+        "yaw": 0
+      },
+      "pad": {
+        "x": -18,
+        "z": 26,
+        "yaw": -1.5708
+      },
+      "rings": [
+        {
+          "x": -8,
+          "z": 28,
+          "h": 3,
+          "r": 1.2
+        },
+        {
+          "x": 12,
+          "z": 28,
+          "h": 4,
+          "r": 1.2
+        },
+        {
+          "x": 32,
+          "z": 12,
+          "h": 5,
+          "r": 1.2
+        },
+        {
+          "x": 34,
+          "z": -8,
+          "h": 6,
+          "r": 1.2
+        },
+        {
+          "x": 18,
+          "z": -30,
+          "h": 8,
+          "r": 1.2
+        },
+        {
+          "x": 0,
+          "z": -34,
+          "h": 10,
+          "r": 1.2
+        },
+        {
+          "x": -4,
+          "z": 0,
+          "h": 7,
+          "r": 1.2
+        },
+        {
+          "x": -40,
+          "z": -12,
+          "h": 15,
+          "r": 1.2
+        },
+        {
+          "x": -38,
+          "z": 16,
+          "h": 8,
+          "r": 1.2
+        },
+        {
+          "x": -24,
+          "z": 26,
+          "h": 2.5,
+          "r": 1.2
+        }
+      ]
+    }
   ],
-  "stairs": [], "railings": [], "signs": []
+  "stairs": [],
+  "railings": [],
+  "signs": [],
+  "outdoor": {
+    "fence": [
+      -60,
+      -55,
+      60,
+      55
+    ],
+    "wind": 3,
+    "windFrom": 270,
+    "maxAlt": 40,
+    "trees": 70
+  }
 }

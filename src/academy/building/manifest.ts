@@ -1,6 +1,7 @@
 // building.json: everything the game needs to know about the building. Code only reads this file,
 // so the placeholder building and the real model are swappable: point `model.url` at the real file
 // and rewrite the rooms to match it.
+import type { Outdoor } from './outdoor';
 
 /** [x0, z0, x1, z1] in metres, x0 < x1, z0 < z1. North is -Z. */
 export type Bounds = [number, number, number, number];
@@ -37,6 +38,8 @@ export interface Manifest {
   model: ModelRef | null;
   floors: Floor[]; footprint: Bounds; roofY: number; home: string;
   spaces: Space[]; stairs: Stairs[]; railings: Railing[]; signs: Sign[];
+  /** An outdoor scan: terrain, trees, fence, sky, wind and outdoor flight rules (see outdoor.ts). */
+  outdoor?: Outdoor;
 }
 
 export async function loadManifest(url: string): Promise<Manifest> {
@@ -61,6 +64,7 @@ export function validate(m: Manifest) {
     if (s.mission === 'rings' && !(s.rings?.length && s.pad)) err(`space "${s.id}" runs the rings mission, so it needs "rings" and a "pad"`);
   }
   if (!ids.has(m.home)) err(`home "${m.home}" is not a space id`);
+  if (m.outdoor) { const [a, b, c, d] = m.outdoor.fence ?? []; if (!(a < c && b < d)) err('outdoor.fence must be [x0, z0, x1, z1] with x0 < x1 and z0 < z1'); }
   m.stairs ??= []; m.railings ??= []; m.signs ??= [];
 }
 
