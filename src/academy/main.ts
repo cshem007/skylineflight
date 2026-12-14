@@ -94,8 +94,11 @@ let vrSupported = false;
   $('device').textContent = isQuest ? (isQuest3S ? 'Meta Quest 3S' : 'Meta Quest') : 'PC';
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
   try {
-    bar(0.05, 'Reading building.json');
-    man = await loadManifest(`${import.meta.env.BASE_URL}academy/building.json`);
+    // ?building=<name> loads academy/building-<name>.json (another model to try); default building.json
+    const pick = (new URLSearchParams(location.search).get('building') ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const file = pick ? `building-${pick}.json` : 'building.json';
+    bar(0.05, `Reading ${file}`);
+    man = await loadManifest(`${import.meta.env.BASE_URL}academy/${file}`);
     floorTab = spaceById(man, man.home)?.floor ?? 0;
     bar(0.1, 'Starting physics'); await phys.init();
     const dropped = await loadDropped();
@@ -149,7 +152,7 @@ function spawnHome() {
 /* ---------- start buttons, VR ---------- */
 $('enter').onclick = e => { (e.currentTarget as HTMLElement).blur(); start(); canvas.requestPointerLock?.(); };
 $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
-function start() { if (state !== 'boot') return; $('menu').hidden = true; sound.start(); state = 'walk'; say('You are in your home room. The whiteboard has the map. M opens the tablet.', 6); }
+function start() { if (state !== 'boot') return; $('menu').hidden = true; sound.start(); state = 'walk'; say(boardWall ? 'You are in your home room. The whiteboard has the map. M opens the tablet.' : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
 async function enterVR() {
   try {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
@@ -315,6 +318,7 @@ function nearby(): Act | null {
     if (s.pad && s.floor === floorAt(man, p.y).id && Math.hypot(p.x - s.pad.x, p.z - s.pad.z) < 1.4)
       return { label: s.mission === 'rings' ? 'Start: Fly through rings' : `Free fly in the ${s.name.toLowerCase()}`, run: () => void enterFly(s), at: new THREE.Vector3(s.pad.x, floorY(man, s.floor) + 1.5, s.pad.z) };
   }
+  if (here?.freeFly && !here.pad) return { label: 'Fly from here', run: () => void enterFly(null), at: p.clone().add(new THREE.Vector3(0, 1.4, 0)) };
   const home = spaceById(man, man.home);
   if (boardWall && here?.id === home?.id && boardWall.position.distanceTo(p.clone().setY(boardWall.position.y)) < 5) return { label: 'Use the whiteboard', run: () => openUi('wall'), at: boardWall.position.clone().add(new THREE.Vector3(0, 1.15, 0)) };
   return null;

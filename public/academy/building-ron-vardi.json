@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "RON Vardi scan (outside only)",
+  "note": "Drone photo scan of the school from outside (RON Vardi.3ds, converted). No interior, so there are no rooms yet: walk anywhere and press E to fly from where you stand. Open with academy.html?building=ron-vardi. Ground is about y 0 near the courtyard; the east side sits about 3 m higher.",
+  "model": { "url": "academy/models/ron-vardi.glb", "scale": 1, "position": [-4.93, -75.8, 5.04] },
+  "floors": [ { "id": 0, "name": "Grounds", "y": 0 } ],
+  "footprint": [-26.1, -21.7, 26.1, 21.7],
+  "roofY": 15,
+  "home": "grounds",
+  "spaces": [
+    { "id": "grounds", "name": "School grounds", "kind": "hall", "floor": 0, "bounds": [-26.1, -21.7, 26.1, 21.7],
+      "freeFly": true, "spawn": { "x": -14.9, "z": 13.0, "yaw": 0 } }
+  ],
+  "stairs": [], "railings": [], "signs": []
+}

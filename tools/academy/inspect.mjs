@@ -29,7 +29,7 @@ const trs = n => {
 };
 const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-let tris = 0, prims = 0, meshNodes = 0;
+let tris = 0, colTris = 0, prims = 0, meshNodes = 0;
 const names = [], collision = [];
 const COL = /^(col|collision|collider)([_\-\s.]|$)/i, ROOMISH = /(room|class|lab|hall|corridor|lobby|door|stair|elevator|lift|floor|level|wc|toilet|office)/i;
 const walk = (i, parent, path) => {
@@ -39,9 +39,11 @@ const walk = (i, parent, path) => {
     meshNodes++; const isCol = p.some(x => COL.test(x)); if (isCol) collision.push(name);
     for (const pr of meshes[n.mesh].primitives) {
       prims++; const a = acc[pr.attributes.POSITION]; if (!a) continue;
-      const cnt = pr.indices !== undefined ? acc[pr.indices].count : a.count; if ((pr.mode ?? 4) === 4) tris += cnt / 3;
+      const cnt = pr.indices !== undefined ? acc[pr.indices].count : a.count; if ((pr.mode ?? 4) === 4) { if (isCol) colTris += cnt / 3; else tris += cnt / 3; }
+      // quantized (KHR_mesh_quantization) positions: normalized integers, scaled back by the node transform
+      const nq = a.normalized ? ({ 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 })[a.componentType] ?? 1 : 1;
       if (a.min && a.max && !isCol) for (let c = 0; c < 8; c++) {
-        const v = [c & 1 ? a.max[0] : a.min[0], c & 2 ? a.max[1] : a.min[1], c & 4 ? a.max[2] : a.min[2]];
+        const v = [c & 1 ? a.max[0] : a.min[0], c & 2 ? a.max[1] : a.min[1], c & 4 ? a.max[2] : a.min[2]].map(x => x / nq);
         for (let k = 0; k < 3; k++) { const w = m[k] * v[0] + m[4 + k] * v[1] + m[8 + k] * v[2] + m[12 + k]; min[k] = Math.min(min[k], w); max[k] = Math.max(max[k], w); }
       }
     }
@@ -60,10 +62,10 @@ console.log(`\n${basename(file)}  (${(buf.length / 1048576).toFixed(1)} MB, glTF
 console.log(`Size in file units   ${f(size[0])} x ${f(size[2])} wide, ${f(size[1])} tall   (Y is up in glTF)`);
 console.log(`Units guess          ${unit[0]} → "scale": ${unit[1]} in building.json  →  ${f(size[0] * unit[1])} x ${f(size[2] * unit[1])} m, ${f(size[1] * unit[1])} m tall`);
 console.log(`Ground level         y = ${f(min[1] * unit[1])} m after scaling (the loader does not move a configured model; set "position" to lift or lower it)`);
-console.log(`Geometry             ${f(Math.round(tris))} triangles in ${meshNodes} mesh nodes (${prims} primitives)`);
+console.log(`Geometry             ${f(Math.round(tris))} visible triangles in ${meshNodes} mesh nodes (${prims} primitives)`);
 console.log(`Materials/textures   ${(gltf.materials ?? []).length} materials, ${(gltf.images ?? []).length} images`);
 console.log(`Compression          ${ext2.length ? ext2.join(', ') : 'none'}`);
-console.log(`Collision meshes     ${collision.length ? `${collision.length} (COL_...) → physics uses only these` : 'none → every mesh collides'}`);
+console.log(`Collision meshes     ${collision.length ? `${collision.length} (COL_...), ${f(Math.round(colTris))} triangles → physics uses only these` : 'none → every mesh collides'}`);
 console.log(`\nQuest 3S budget      ${tris < 300000 ? 'OK' : tris < 1000000 ? 'heavy: fine on PC, may need simplifying for Quest' : 'too heavy for Quest: simplify (Blender Decimate) or split'}`);
 
 const flagged = names.filter(n => ROOMISH.test(n.name) || COL.test(n.name));

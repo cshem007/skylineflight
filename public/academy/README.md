@@ -32,6 +32,17 @@ Until the real model ("apex g149") arrives, the building is a placeholder genera
 | Size for Quest | Under ~300 000 triangles, textures up to 2048 px, embedded in the `.glb` | Quest 3S must hold 72 fps |
 | Collision (optional) | Simple boxes named `COL_...` for walls, floors and stairs | If they exist, only they are used for physics: much faster than the full model |
 
+## Other buildings to try: `?building=<name>`
+
+`academy.html?building=<name>` loads `public/academy/building-<name>.json` instead of `building.json`, so a second
+model can be tried without touching the main one.
+
+- `?building=ron-vardi`: `RON Vardi.3ds` (uploaded 2026-12-14). A drone photo scan of the school from **outside
+  only**: no floors, rooms or stairs inside, and its texture file (`RON Vardi.10`) was not uploaded, so it is grey.
+  Converted Z-up → Y-up, 1.89 M → 245k triangles, plus a 56k-triangle `COL_site` collision mesh (2.3 MB, meshopt).
+  Walk the grounds and press E anywhere to fly. Past the edge of the scan there is nothing, so you fall and start again.
+  The full-detail conversion (57 MB) is kept outside git; the original .3ds is untouched.
+
 ## After the model is in (Stage 2, needs Carmel's OK)
 
 `building.json` gets rewritten for the real building: floor heights, every room (bounds, door, spawn, whiteboard,
