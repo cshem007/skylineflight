@@ -1,0 +1,43 @@
+#hub { position: fixed; inset: 0; z-index: 3; display: grid; pointer-events: none; padding: 24px 32px 20px; gap: 16px 32px;
+  grid-template: "top top top" auto "miss stage setup" minmax(0, 1fr) "miss drone setup" auto "foot foot foot" auto / minmax(230px, 290px) minmax(0, 1fr) minmax(270px, 330px);
+  background: linear-gradient(90deg, rgba(4,7,10,.88), rgba(4,7,10,.5) 24%, transparent 36%, transparent 64%, rgba(4,7,10,.5) 76%, rgba(4,7,10,.88)), linear-gradient(0deg, rgba(4,7,10,.92), transparent 42%); }
+#hub button, #hub .stage { pointer-events: auto; } #hub button, #hubdlg button { font: 600 15px var(--display); color: var(--ink); cursor: pointer; }
+#hub button:disabled { opacity: .35; cursor: not-allowed; }
+#hub header { grid-area: top; display: flex; align-items: center; gap: 24px; }
+#hub .logo { display: flex; gap: 10px; align-items: center; color: var(--cyan); font-size: 18px; } #hub .logo b { color: var(--ink); }
+#hub nav { margin-left: auto; display: flex; gap: 4px; }
+#hub nav button { height: 38px; padding: 0 14px; background: none; border: 0; border-radius: 8px; color: #c8d6e2; } #hub nav button:hover { background: rgba(255,255,255,.1); color: #fff; }
+#hub .rankbtn span { font: 600 13px var(--mono); color: var(--cyan); margin-left: 6px; } #hub nav [data-a=vr] { background: #0b2533; color: #9fe6ff; }
+#hub time { text-align: right; font: 600 13px var(--mono); color: #c8d6e2; } #hub time b { display: block; font-size: 20px; color: #fff; font-variant-numeric: tabular-nums; }
+#hub .missions { grid-area: miss; align-self: center; display: flex; flex-direction: column; min-height: 0; overflow: auto; pointer-events: auto; }
+#hub .missions button { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: baseline; text-align: left; padding: 11px 14px; background: none; border: 0; border-left: 3px solid rgba(255,255,255,.14); color: #b8c8d6; font-size: 17px; }
+#hub .missions button:hover { color: #fff; border-color: rgba(255,255,255,.5); }
+#hub .missions [aria-pressed=true] { color: #fff; font-size: 22px; border-color: var(--cyan); background: linear-gradient(90deg, rgba(63,208,255,.16), transparent); }
+#hub .mt { grid-column: 1 / -1; font: 400 14px/1.45 var(--display); color: #c8d6e2; } #hub .best { font: 600 13px var(--mono); color: #c8d6e2; }
+#hub .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 8px; }
+#hub .stage { grid-area: stage; cursor: grab; touch-action: none; } #hub .stage:active { cursor: grabbing; }
+#hub .drone { grid-area: drone; display: flex; align-items: center; justify-content: center; gap: clamp(12px, 3vw, 40px); }
+#hub .drone > button { width: 48px; height: 48px; flex: none; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); background: rgba(4,7,10,.5); font-size: 26px; line-height: 1; padding: 0 0 4px; } #hub .drone > button:hover { border-color: var(--cyan); color: var(--cyan); }
+#hub .who { text-align: center; width: min(420px, 100%); min-width: 0; } #hub h1 { font-size: clamp(32px, 4vw, 54px); line-height: 1.05; white-space: nowrap; }
+#hub .who p { margin: 6px 0 10px; color: #c8d6e2; } #hub ul { list-style: none; display: flex; justify-content: center; gap: 22px; margin: 0; padding: 0; color: #c8d6e2; font-size: 14px; } #hub li b { font: 700 18px var(--mono); color: #fff; }
+#hub .setup { grid-area: setup; align-self: end; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+#hub .map { padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #05090d; text-align: left; } #hub .map:hover { border-color: var(--cyan); }
+#hub .map canvas { display: block; width: 100%; height: clamp(90px, 21vh, 190px); object-fit: cover; } #hub .map span { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; font-size: 14px; } #hub .map b { font: 600 13px var(--mono); } #hub .map i { font-style: normal; color: var(--cyan); }
+#hub .opts { display: grid; grid-template-columns: 1fr; gap: 6px; } #hub .opts label { font-size: 13px; color: #b8c8d6; } #hub .opts .seg { margin-bottom: 6px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: rgba(8,15,22,.8); }
+#hub .seg button, #hubdlg .seg button { flex: 1 1 auto; min-height: 34px; padding: 0 8px; border: 0; background: none; font-size: 13px; color: #c8d6e2; white-space: nowrap; } .seg button:hover:not(:disabled) { background: rgba(255,255,255,.08) !important; }
+#hub .seg [aria-pressed=true], #hubdlg .seg [aria-pressed=true] { background: #14506a !important; color: #fff; }
+#hub .launch { height: 60px; border: 0; border-radius: 12px; background: var(--amber); color: #1a1000; font-size: 21px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 14px; } #hub .launch:hover { background: #ffc452; } #hub .launch kbd { background: rgba(0,0,0,.14); border-color: rgba(0,0,0,.25); color: inherit; }
+#hub footer { grid-area: foot; display: flex; justify-content: center; gap: 22px; font-size: 13px; color: #b8c8d6; min-height: 26px; } #hub .warn { color: var(--amber); }
+#hub button:focus-visible, #hubdlg button:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+#hubdlg { width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: #0a1219; color: var(--ink); } #hubdlg::backdrop { background: rgba(2,5,8,.7); }
+#hubdlg .dh { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background: #0a1219; border-bottom: 1px solid var(--line); } #hubdlg h2 { margin: 0; font-size: 22px; } #hubdlg h3 { margin: 24px 0 8px; font-size: 16px; }
+#hubdlg .dh button { width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; } #hubdlg .db { padding: 8px 24px 24px; }
+#hubdlg .or { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(28,51,68,.6); } #hubdlg .or p { margin: 2px 0 0; font-size: 13px; color: #9fb2c2; }
+#hubdlg .rank { margin-top: 16px; } #hubdlg dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px; margin: 20px 0; } #hubdlg dt { font-size: 13px; color: #9fb2c2; } #hubdlg dd { margin: 2px 0 0; font: 600 20px var(--mono); }
+#hubdlg ul { list-style: none; margin: 0; padding: 0; } #hubdlg li { display: grid; grid-template-columns: 2fr 1.5fr 1fr 1fr; padding: 8px 0; border-bottom: 1px solid rgba(28,51,68,.6); font-size: 14px; }
+/* before the flight starts, and the key list while the drone still sits on the ground */
+#brief { position: fixed; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 24px; background: rgba(4,7,10,.72); } #brief h1 { font-size: clamp(36px, 6vw, 72px); } #brief p { margin: 0; font-size: 18px; color: #d4e0ea; } #brief .bar { width: min(320px, 70vw); margin-top: 16px; } #brief .bar i { transition: width 1.3s ease-out; }
+#keys { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); z-index: 2; padding: 16px 18px; border-radius: 12px; background: #070d13; display: grid; gap: 8px; pointer-events: none; } #keys .row { grid-template-columns: 96px auto; font-size: 14px; }
+@media (max-height: 740px) { #hub { padding: 16px 24px 12px; gap: 10px 24px; } #hub .missions button { padding: 8px 12px; } #hub .setup { gap: 10px; } #hub .opts .seg { margin-bottom: 0; } #hub .launch { height: 52px; } }
+@media (max-width: 900px) { #hub { overflow: auto; pointer-events: auto; grid-template: "top" auto "stage" 34vh "drone" auto "setup" auto "miss" auto "foot" auto / minmax(0, 1fr); padding: 16px; background: linear-gradient(0deg, rgba(4,7,10,.92) 40%, transparent); } #hub header { flex-wrap: wrap; gap: 8px; } #hub nav { margin: 0; order: 3; flex-wrap: wrap; } #hub time { margin-left: auto; } #hub [data-a=full], #hub footer { display: none; } #hubdlg .or { grid-template-columns: 1fr; gap: 8px; } #hubdlg .seg { flex-wrap: wrap; } }

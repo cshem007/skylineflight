@@ -58,11 +58,6 @@ kbd { font: 600 12px var(--mono); padding: 4px 8px; border-radius: 6px; border: 
 @media (max-width: 860px) { #menu { grid-template-columns: minmax(0, 1fr); background: rgba(4, 7, 10, .72); padding-left: 16px; padding-right: 16px; } }
 
 .lede { margin: 0; color: #b8c8d6; font-size: 16px; line-height: 1.5; max-width: 60ch; }
-.chip { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); max-width: min(520px, calc(100% - 32px));
-  padding: 12px 14px; border-radius: 12px; background: rgba(4, 8, 12, .82); border: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--muted); backdrop-filter: blur(6px); }
-.chip b { color: var(--ink); }
-.vr2 { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); height: 44px; padding: 0 18px; border-radius: 10px;
-  border: 1px solid var(--cyan); background: #0b2533; color: #9fe6ff; font: 600 14px var(--display); cursor: pointer; }
 
 summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; } details .controls { margin-top: 14px; max-height: 38vh; overflow: auto; } details .row { grid-template-columns: 88px minmax(0, 1fr); font-size: 13px; }
 .time, .top { text-shadow: 0 1px 8px rgba(0, 0, 0, .8); }

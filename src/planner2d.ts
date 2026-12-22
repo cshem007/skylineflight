@@ -11,7 +11,7 @@ export interface PlannerHost {
   worldId(): string;
   extra(): { drone: number; mission: number };
 }
-const ACTIONS = ['Fly through', 'Hover 3 s', 'Photo', 'Start video', 'Gate'];
+export const ACTIONS = ['Fly through', 'Hover 3 s', 'Photo', 'Start video', 'Gate'];
 const ALT_MAX = 120;
 
 const CSS = `
@@ -62,9 +62,9 @@ export class FlatPlanner {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     this.el.id = 'fp';
     this.el.innerHTML = `<div class="map"><canvas></canvas><div class="stat"></div><div class="hint"><b>Click</b> the map to add a waypoint · <b>drag</b> a pin to move it · <b>drag</b> empty ground to pan · <b>scroll</b> to zoom · <b>Del</b> removes · <b>Ctrl Z</b> undo</div><div class="toast"></div></div>
-<aside><h2>FLAT PLANNER</h2><div class="sub">Plan here on the laptop. Open the link or file on the Quest and the same route is on the cockpit table.</div>
+<aside><h2>Route map</h2><div class="sub">Pick the mission My route to fly it. To fly it on the Quest, open the link or QR code there.</div>
 <div class="list"></div><div class="link"><input readonly><div class="qr"></div></div>
-<div class="btns"><button data-a="link">Share link</button><button data-a="save">Save file</button><label>Load file<input type="file" accept=".json,.skyplan,application/json" hidden></label><button data-a="undo">Undo</button><button data-a="clear" class="danger">Clear</button><button data-a="paste">Paste link</button><button data-a="done" class="go">Done · back to cockpit</button></div></aside>`;
+<div class="btns"><button data-a="link">Share link</button><button data-a="save">Save file</button><label>Load file<input type="file" accept=".json,.skyplan,application/json" hidden></label><button data-a="undo">Undo</button><button data-a="clear" class="danger">Clear</button><button data-a="paste">Paste link</button><button data-a="done" class="go">Done</button></div></aside>`;
     document.body.appendChild(this.el);
     this.cv = this.el.querySelector('canvas')!; this.g = this.cv.getContext('2d')!;
     this.list = this.el.querySelector('.list')!; this.linkBox = this.el.querySelector('.link')!; this.linkIn = this.linkBox.querySelector('input')!;
@@ -113,6 +113,17 @@ export class FlatPlanner {
     const { x0, z0, w, h, cell } = this.host.heightGrid(); this.ox = x0 + w * cell / 2; this.oz = z0 + h * cell / 2;
     this.el.classList.add('on'); this.open = true; this.linkBox.classList.remove('on');
     this.fit(); const r = this.cv.getBoundingClientRect(); this.k = Math.min(r.width / (w * cell), r.height / (h * cell)) * 0.95; this.renderList(); this.draw();
+  }
+  /** Small picture of the city and route for the home screen; returns a one-line summary. */
+  thumb(cv: HTMLCanvasElement, wps: PlanWp[]) {
+    const g = cv.getContext('2d')!, W = cv.width, H = cv.height, hg = this.host.heightGrid(), pts = [this.host.home, ...wps, this.host.home];
+    const xs = pts.map(p => p.x), zs = pts.map(p => p.z), k = Math.min(2.2, W / (Math.max(...xs) - Math.min(...xs) + 160), H / (Math.max(...zs) - Math.min(...zs) + 160));
+    const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cz = (Math.max(...zs) + Math.min(...zs)) / 2, X = (x: number) => (x - cx) * k + W / 2, Z = (z: number) => (z - cz) * k + H / 2;
+    g.fillStyle = '#05090d'; g.fillRect(0, 0, W, H); g.drawImage(this.bg, X(hg.x0), Z(hg.z0), hg.w * hg.cell * k, hg.h * hg.cell * k);
+    if (wps.length) { g.strokeStyle = '#ffb020'; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z))); g.stroke(); }
+    pts.slice(0, -1).forEach((p, i) => { g.fillStyle = i ? '#ffb020' : '#5be38c'; g.beginPath(); g.arc(X(p.x), Z(p.z), 11, 0, 7); g.fill(); });
+    let d = 0; for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    return wps.length ? `${wps.length} waypoint${wps.length > 1 ? 's' : ''}, ${Math.round(d)} m` : 'No route yet';
   }
   close() { if (!this.open) return; this.open = false; this.el.classList.remove('on'); this.onClose(); }
 

@@ -15,7 +15,7 @@ export interface LobbyConfig { droneIdx: number; missionIdx: number; view: 'fpv'
 export interface LobbyOptions { defaultRoute: { x: number; z: number }[]; city: THREE.Object3D; home: THREE.Vector3; deviceLabel: string; onLaunch: (c: LobbyConfig) => void; groundAt: (xMetres: number, zMetres: number) => number; lite: boolean; center?: { x: number; z: number }; extent?: number; worldName?: string; onPlanChange?: (plan: LobbyConfig['waypoints']) => void; }
 export interface LobbyApi {
   active: boolean; scene: THREE.Scene; camera: THREE.PerspectiveCamera; rig: THREE.Group;
-  update(): void; resize(): void; enter(): void; leave(): void; getConfig(): LobbyConfig; setPlan(list: { x: number; z: number; alt: number; spd: number; act: number }[]): void; setDeviceLabel(s: string): void;
+  update(): void; resize(): void; enter(): void; leave(): void; getConfig(): LobbyConfig; setPlan(list: { x: number; z: number; alt: number; spd: number; act: number }[]): void; setDeviceLabel(s: string): void; setDrone(i: number): void; setMission(i: number): void;
 }
 
 export async function createLobby(renderer: THREE.WebGLRenderer, opts: LobbyOptions): Promise<LobbyApi> {
@@ -938,6 +938,6 @@ function setPlan(list) {
 }
 function enter() { api.active = true; launchT = -1; launchFired = false; coverTarget = 0; fadeQuad.material.opacity = 0; cardPanel.mesh.material.opacity = 0; clock.getDelta(); resize(); }
 function leave() { api.active = false; }
-Object.assign(api, { scene, camera, rig, update, resize, enter, leave, getConfig, setPlan, setDeviceLabel: (s) => { deviceLabel = s; clockPanel.redraw(); }, setDrone, UIPanel });
+Object.assign(api, { scene, camera, rig, update, resize, enter, leave, getConfig, setPlan, setDeviceLabel: (s) => { deviceLabel = s; clockPanel.redraw(); }, setDrone, setMission: (i) => { missionIdx = i; missionPanel.redraw(); consoleScreen.redraw(); }, UIPanel });
 return api;
 }

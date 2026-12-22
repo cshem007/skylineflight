@@ -30,6 +30,8 @@ export const setMissionWorld = (id: string) => { worldTag = id; };
 function bestKey(id: string, drone: string) { return `skyline.best.${worldTag}.${id}.${drone}`; }
 /** Seeded random numbers: every pilot, every run, gets the same course, so times can be compared. */
 function seeded(n: number) { let s = n | 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+/** Best score as text for the mission list ('' = none yet). */
+export function bestOf(id: string, drone: string) { const v = localStorage.getItem(bestKey(id === 'gates' ? 'gates2' : id, drone)), n = v === null ? NaN : +v; return !Number.isFinite(n) || n <= 0 ? '' : id === 'gates' ? fmt(n) : id === 'free' ? `${Math.round(n)} m` : String(Math.round(n)); }
 function shuffle<T>(a: T[], rnd: () => number) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function readBest(k: string): number | null { try { const v = localStorage.getItem(k); return v === null ? null : +v; } catch { return null; } }
 function writeBest(k: string, v: number) { try { localStorage.setItem(k, String(v)); } catch { /* storage blocked: scores just aren't kept */ } }
@@ -299,7 +301,7 @@ export class MyRoute extends Mission {
   next = 0; private R = 5;
   constructor(route: Waypoint[]) {
     super();
-    this.objectives = route.length ? [`Fly your ${route.length} planned waypoints in order.`, 'Hover / Photo points: stay inside the ring until it fills.', 'Scored on accuracy and time.'] : ['No route planned in the lobby: plan one on the map table.'];
+    this.objectives = route.length ? [`Fly your ${route.length} planned waypoints in order.`, 'Hover / Photo points: stay inside the ring until it fills.', 'Scored on accuracy and time.'] : ['No route yet: place waypoints on the map first.'];
     route.forEach((w, i) => {
       const pos = new THREE.Vector3(w.x, w.alt, w.z), mesh = new THREE.Group(); mesh.position.copy(pos);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(this.R, 0.15, 8, 64), glow(AMBER)); ring.rotation.x = Math.PI / 2; mesh.add(ring);
