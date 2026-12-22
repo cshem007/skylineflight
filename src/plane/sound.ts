@@ -1,0 +1,19 @@
+import { KT, type Airplane } from './physics';
+
+/** Four-cylinder engine, propeller, wind, stall horn, tyres. All synthesised. */
+export class PlaneSound {
+  volume = 0.8; private c: AudioContext | null = null; private out!: GainNode; private eng: OscillatorNode[] = []; private eg!: GainNode; private lp!: BiquadFilterNode; private wind!: GainNode; private wf!: BiquadFilterNode; private horn!: GainNode; private tyre!: GainNode; private star!: GainNode; private noise!: AudioBuffer;
+  start() {
+    if (this.c) { void this.c.resume(); return; } let c: AudioContext; try { c = new AudioContext(); } catch { return; } this.c = c; this.out = c.createGain(); this.out.gain.value = 0; this.out.connect(c.destination); this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const G = (v: number, to: AudioNode) => { const g = c.createGain(); g.gain.value = v; g.connect(to); return g; }, N = (type: BiquadFilterType, f: number, q: number, to: AudioNode) => { const s = c.createBufferSource(), b = c.createBiquadFilter(); s.buffer = this.noise; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; s.connect(b).connect(to); s.start(); return b; };
+    this.eg = G(0, this.out); this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.connect(this.eg); for (const [k, t, v] of [[1, 'sawtooth', 0.5], [0.5, 'triangle', 0.5], [2, 'sawtooth', 0.16], [0.25, 'sine', 0.4]] as const) { const o = c.createOscillator(); o.type = t; o.connect(G(v, this.lp)); o.start(); (o as unknown as { k: number }).k = k; this.eng.push(o); } N('bandpass', 260, 0.7, G(0.5, this.lp));
+    this.wind = G(0, this.out); this.wf = N('lowpass', 500, 0.4, this.wind); this.tyre = G(0, this.out); N('bandpass', 1100, 3, this.tyre); this.star = G(0, this.out); N('bandpass', 420, 4, this.star); this.horn = G(0, this.out); for (const f of [742, 1120]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(G(0.3, this.horn)); o.start(); }
+  }
+  update(a: Airplane, on: boolean, inside: boolean) {
+    const c = this.c; if (!c) return; const t = c.currentTime, set = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k), f = a.rpm / 60 * 2, v = a.ias / KT; set(this.out.gain, on ? this.volume : 0, 0.1); for (const o of this.eng) set(o.frequency, Math.max(4, f * (o as unknown as { k: number }).k)); const run = a.running ? 1 : a.rpm > 40 ? 0.25 : 0;
+    set(this.eg.gain, run * (0.12 + 0.3 * a.ctl.throttle) * (inside ? 1 : 1.3)); set(this.lp.frequency, (inside ? 320 : 900) + a.ctl.throttle * (inside ? 700 : 1800)); set(this.wind.gain, Math.min(0.5, (v / 130) ** 2 * 0.32 + a.flap / 30 * v / 900), 0.2); set(this.wf.frequency, 260 + v * 7, 0.2); set(this.tyre.gain, a.squeal * 0.35, 0.02); set(this.star.gain, a.ctl.starter && a.ctl.master && !a.running ? 0.5 : 0, 0.02);
+    set(this.horn.gain, !a.onGround && v > 25 && a.alpha > (0.235 - a.flap / 30 * 0.045) ? 0.16 : 0, 0.02);
+  }
+  private blip(f: number, d: number, v: number, type: OscillatorType = 'triangle') { const c = this.c; if (!c) return; const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + d); o.connect(g).connect(this.out); o.start(); o.stop(c.currentTime + d); }
+  click() { this.blip(1800, 0.03, 0.2, 'square'); } ding() { this.blip(880, 0.25, 0.14); } crash() { const c = this.c; if (!c) return; const s = c.createBufferSource(), g = c.createGain(), b = c.createBiquadFilter(); s.buffer = this.noise; b.frequency.value = 600; g.gain.setValueAtTime(this.volume, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.9); s.connect(b).connect(g).connect(c.destination); s.start(); s.stop(c.currentTime + 1); }
+}

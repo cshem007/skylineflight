@@ -19,6 +19,15 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 | Camera tilt | R / F | LB / RB | grip L / R |
 | Pause menu (resume · respawn · restart · exit) | Esc / P | Start | left stick click |
 
+## Skyline Pilot (airplane, `plane.html`)
+
+Sit in a working light-aircraft cockpit: open **Fly a plane** from the hangar. The drone simulator is untouched by it.
+
+- **Starts:** first take-off (guided), landing (scored), over the city, cold and dark (start the engine yourself). Day, evening or night; calm, 8 or 16 knots of wind.
+- **Laptop:** arrows = yoke (down pulls), W/S throttle, A/D pedals, Space brakes, F/V flaps, T/G trim, B parking brake, C outside view, Y mouse yoke, Esc menu. Every knob and switch also works with the mouse. Gamepad supported.
+- **Quest:** hold **grip** near the yoke, throttle, mixture, flaps or trim and move it by hand; **trigger** for switches. Sticks work as a fallback: right = yoke, left = throttle and pedals. A/B flaps, X parking brake, Y menu, left trigger brakes, right or left stick click recentres.
+- **Physics** (`src/plane/physics.ts`): forces are worked out separately for each half of the wing, the tail, propeller and wheels, 240 times a second. That is where stalls, spins, adverse yaw, ground effect and the pull to the left on take-off come from. The numbers aim at a typical 180 hp four-seat trainer; `tools/plane-check.ts` flies test manoeuvres and compares them with published handbook figures. The aircraft and its name are fictional. For entertainment only, not flight training.
+
 ## Worlds
 
 - **Meridian** (default): an original city generated in code by `src/citygen.ts` (no downloaded models or textures). About 730 x 730 m: downtown towers, brick mid-rise, houses, parks, an open parking garage, a building site with a crane, a stadium, a container yard, a viaduct and skybridges. Same city every time.
