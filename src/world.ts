@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { Sky } from './sky';
 import { buildCity } from './citygen';
+import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from './capital';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /** A world the player imported: a .glb file and the scale from the model's units to metres. */
@@ -37,12 +38,15 @@ export class World {
   private night: THREE.MeshStandardMaterial[] = [];   // materials with lit windows
 
   custom = false;
+  capital: BuiltCity | null = null;   // a real city from map data (src/capital.ts)
+  /** Bare ground height: 0 in Meridian, hills in the real cities. */
+  base(x: number, z: number) { return this.capital ? this.capital.base(x, z) : 0; }
   original = false;          // Meridian, the city generated in code (src/citygen.ts)
   groundLevel = 0;           // street / floor height of this world, metres
   private lowLimit = 1.5;    // cells below this count as open ground
 
-  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld) {
-    this.custom = !!custom; this.original = !custom;
+  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld, cap?: CapitalInfo | null, lite = false) {
+    if (custom) cap = null; this.custom = !!custom; this.original = !custom && !cap;
     onProgress(0.05, 'Starting physics');
     await RAPIER.init();
     this.physics = new RAPIER.World({ x: 0, y: 0, z: 0 }); // gravity handled by the flight model
@@ -52,6 +56,10 @@ export class World {
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
     let gltf: { scene: THREE.Object3D };
+    if (cap) {
+      onProgress(0.1, `Downloading ${cap.name}`); const d = await loadCapital(cap); onProgress(0.2, `Building ${cap.name}`);
+      this.capital = await buildCapital(d, lite, async p => { onProgress(0.2 + p * 0.5, `Building ${cap!.name}`); await new Promise(r => setTimeout(r, 0)); }); gltf = { scene: this.capital.group };
+    } else
     if (custom) {
       onProgress(0.1, `Loading ${custom.name}`);
       const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -72,16 +80,18 @@ export class World {
     onProgress(0.72, 'Building collision mesh');
     const v = new THREE.Vector3();
     const chunks: { verts: Float32Array; ind: Uint32Array }[] = [];
+    const solidSet = this.capital ? new Set<THREE.Object3D>(this.capital.near) : null;
+    if (this.capital) for (const m of this.capital.lit) this.night.push(m as THREE.MeshStandardMaterial);
     city.traverse(o => {
-      const m = o as THREE.Mesh; if (!m.isMesh) return;
+      const m = o as THREE.Mesh; if (!m.isMesh || solidSet && !solidSet.has(o)) return;     // real cities: only the inner 1.4 km is solid
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       mats.forEach(mt => {
-        if (!this.original) mt.side = THREE.DoubleSide; const ms = mt as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8;
+        if (this.custom) mt.side = THREE.DoubleSide; const ms = mt as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8;
         if (ms.emissiveMap && !this.night.includes(ms)) this.night.push(ms);                  // lit windows: strength follows the real time of day
         if (ms.name === 'road_strip' || ms.name === 'asphalt') { ms.polygonOffset = true; ms.polygonOffsetFactor = -2; ms.polygonOffsetUnits = -2; }   // road paint sits on the ground without flicker
       });
       if ((mats[0] as THREE.Material).name === 'pool') return;                                // lamp light on the ground: not solid, no shadow
-      m.receiveShadow = true; m.castShadow = true;
+      if (!solidSet) { m.receiveShadow = true; m.castShadow = true; }
       const pos = m.geometry.getAttribute('position'), idx = m.geometry.getIndex();
       const verts = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); verts.set([v.x, v.y, v.z], i * 3); this.bounds.expandByPoint(v); }
@@ -94,11 +104,13 @@ export class World {
     for (const c of chunks) { allV.set(c.verts, ov); for (let i = 0; i < c.ind.length; i++) allI[oi + i] = c.ind[i] + ov / 3; ov += c.verts.length; oi += c.ind.length; }
     this.physics.createCollider(RAPIER.ColliderDesc.trimesh(allV, allI).setFriction(0.6).setRestitution(0.15));
 
+    if (this.capital) { const h = this.capital.half; this.bounds.min.set(-h, this.bounds.min.y, -h); this.bounds.max.set(h, this.bounds.max.y, h); this.scene.traverse(o => { if (o.name === 'plain') o.position.y = -400; }); }
     onProgress(0.85, 'Mapping no-fly zones');
     this.physics.step(); // build the broad phase before ray queries
     this.buildGrid();
     if (this.original) { this.home.set(0, 0.35, 12); this.homeYaw = 0; } else this.pickHome();   // Meridian: the central plaza, facing the gate monument
-    if (!custom) this.buildFarCity();
+    if (this.original) this.buildFarCity();
+    if (this.capital) this.treeBlobs(this.capital);
     this.buildFence();
     this.updateSky();                                  // apply lit windows now that the city is loaded
 
@@ -108,6 +120,11 @@ export class World {
     onProgress(1, 'Ready');
   }
 
+  /** Real cities: tree crowns are solid too. Added after the ground map, so streets under trees still count as open. */
+  private treeBlobs(c: BuiltCity) {
+    const v: number[] = [], ix: number[] = [], t = c.trees; for (let i = 0; i < t.length; i += 2) { const x = t[i] / 10, z = t[i + 1] / 10; if (Math.max(Math.abs(x), Math.abs(z)) > c.half || Math.hypot(x - this.home.x, z - this.home.z) < 14) continue; const y = c.base(x, z), o = v.length / 3; v.push(x, y + 2.6, z, x + 2, y + 5.5, z, x, y + 5.5, z + 2, x - 2, y + 5.5, z, x, y + 5.5, z - 2, x, y + 8.4, z); for (const [a, b] of [[1, 2], [2, 3], [3, 4], [4, 1]]) ix.push(o, o + a, o + b, o + 5, o + b, o + a); }
+    if (ix.length) this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(ix)).setFriction(0.8).setRestitution(0.05));
+  }
   /** The skyline beyond the playable city: a ring of distant towers so the world does not end in a black void. Visual only. */
   private buildFarCity() {
     const T = this.original ? 32 : 16, cc = this.bounds.getCenter(new THREE.Vector3()), wall: THREE.MeshStandardMaterial[] = [], seen = new Set<string>();
@@ -176,7 +193,7 @@ export class World {
   private buildSky() {
     this.groundMat = new THREE.MeshStandardMaterial({ color: 0x2b2f34, roughness: 1 });
     const ground = new THREE.Mesh(new THREE.CircleGeometry(3500, 48), this.groundMat);
-    ground.rotation.x = -Math.PI / 2; ground.position.y = -3; this.scene.add(ground);
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -3; ground.name = 'plain'; this.scene.add(ground);
     this.updateSky();
   }
 
@@ -209,6 +226,7 @@ export class World {
     const w = this.weather, grey = new THREE.Color(0x8a9097).multiplyScalar(0.25 + 0.75 * day);
     if (w !== 'clear') { const k = w === 'overcast' ? 0.55 : 0.8; top.lerp(grey, k); hor.lerp(grey, k); }
     const fogR = w === 'fog' ? [8, 220] : w === 'rain' ? [30, 650] : w === 'overcast' ? [150, 1600] : [250, 2500];
+    if (this.capital && w !== 'fog') { fogR[0] *= 2; fogR[1] *= 1.9; }
     this.scene.fog = new THREE.Fog(hor.getHex(), fogR[0], fogR[1]);
     const az = ((h - 6) / 12) * Math.PI - Math.PI / 2, el = Math.max(0.08, elev) * 1.1;
     this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el) - 0.5).normalize();
@@ -271,13 +289,13 @@ export class World {
 
   /** Open street cells (low ground, nothing tall within 2 cells): where gates and checkpoints can go. */
   isOpenStreet(x: number, z: number, clear = 2) {
-    for (let dj = -clear; dj <= clear; dj++) for (let di = -clear; di <= clear; di++) { const n = this.groundAt(x + di * CELL, z + dj * CELL); if (!(n < this.lowLimit)) return false; }
-    return true;
+    for (let dj = -clear; dj <= clear; dj++) for (let di = -clear; di <= clear; di++) { const n = this.groundAt(x + di * CELL, z + dj * CELL); if (!(n - this.base(x + di * CELL, z + dj * CELL) < this.lowLimit)) return false; }
+    return !this.capital?.wet(x, z);
   }
   /** Breadth-first walk along open streets from a point. Returns cells with their street distance (m) and parent links. */
   streetWalk(from: THREE.Vector3, clear = 2) {
     const idx = (x: number, z: number) => Math.floor((z - this.gz0) / CELL) * this.gw + Math.floor((x - this.gx0) / CELL);
-    const pos = (k: number) => new THREE.Vector3(this.gx0 + ((k % this.gw) + 0.5) * CELL, 0, this.gz0 + (Math.floor(k / this.gw) + 0.5) * CELL);
+    const pos = (k: number) => { const x = this.gx0 + ((k % this.gw) + 0.5) * CELL, z = this.gz0 + (Math.floor(k / this.gw) + 0.5) * CELL; return new THREE.Vector3(x, this.base(x, z), z); };
     const dist = new Map<number, number>(), parent = new Map<number, number>(), start = idx(from.x, from.z), q = [start];
     dist.set(start, 0);
     while (q.length) {
@@ -294,7 +312,7 @@ export class World {
   /** Highest real rooftops (solid roofs, not facades): landmarks for the photo mission. */
   rooftops(min = 10) {
     const out: THREE.Vector3[] = [];
-    for (let j = 0; j < this.gh; j++) for (let i = 0; i < this.gw; i++) { const h = this.grid[j * this.gw + i]; if (h > min && h < 70) out.push(new THREE.Vector3(this.gx0 + (i + 0.5) * CELL, h, this.gz0 + (j + 0.5) * CELL)); }
+    for (let j = 0; j < this.gh; j++) for (let i = 0; i < this.gw; i++) { const h = this.grid[j * this.gw + i]; const x = this.gx0 + (i + 0.5) * CELL, z = this.gz0 + (j + 0.5) * CELL, a = h - this.base(x, z); if (a > min && a < 70) out.push(new THREE.Vector3(x, h, z)); }
     return out;
   }
 
@@ -304,8 +322,8 @@ export class World {
     const DIRS = 16, MAXR = 35, step = CELL; let best = -Infinity, bx = 0, bz = 0, bh = 0, byaw = 0;
     for (const minR of this.custom ? [7.5, 4, 2] : [7.5]) {
     for (let j = 0; j < this.gh; j += 2) for (let i = 0; i < this.gw; i += 2) {
-      const h = this.grid[j * this.gw + i]; if (!(h < this.lowLimit + 6)) continue;
-      const free = (x: number, z: number) => Math.abs(this.groundAt(x, z) - h) < 1.5;
+      const h = this.grid[j * this.gw + i], X = this.gx0 + (i + 0.5) * CELL, Z = this.gz0 + (j + 0.5) * CELL; if (!(h - this.base(X, Z) < this.lowLimit + (this.capital ? -0.9 : 6)) || this.capital?.wet(X, Z)) continue;
+      const free = (x: number, z: number) => Math.abs(this.groundAt(x, z) - this.base(x, z) - (h - this.base(X, Z))) < 1.5 && !this.capital?.wet(x, z);
       const x = this.gx0 + (i + 0.5) * CELL, z = this.gz0 + (j + 0.5) * CELL;
       const dc = this.custom ? Math.hypot(x - (this.bounds.min.x + this.bounds.max.x) / 2, z - (this.bounds.min.z + this.bounds.max.z) / 2) : Math.hypot(x, z); if (dc > (this.custom ? 1e9 : 260)) continue;
       let rmin = MAXR, longest = 0, lyaw = 0, open = 0;

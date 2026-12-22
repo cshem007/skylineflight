@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import './plane.css';
 import { Airplane, FLAPS, FT, KT, LIMITS } from './physics';
 import { buildSkylark, EYE, type Control, type ControlId } from './model';
+import { chosenCapital, setCapital } from '../capital';
+import { CityPicker } from '../citypicker';
 import { CITY, FIELD, RWY, Scenery, SIZE, landAt, type Time } from './scenery';
 import { PlaneSound } from './sound';
 import { qualityPreset, settings } from '../settings';
@@ -16,11 +18,12 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pixelRatio)); renderer.toneM
 const cam = new THREE.PerspectiveCamera(68, 1, 0.06, 60000), rig = new THREE.Group(), S = new Scenery(renderer, lite), a = new Airplane(), snd = new PlaneSound();
 rig.add(cam); let ship: ReturnType<typeof buildSkylark>;
 
+const capital = chosenCapital(), CNAME = capital?.name ?? 'Meridian', picker = new CityPicker(capital?.id ?? '', id => { setCapital(id); location.reload(); });
 /* ---------- options and starts ---------- */
 type StartId = 'runway' | 'final' | 'air' | 'cold';
 const STARTS: { id: StartId; name: string; text: string }[] = [
   { id: 'runway', name: 'First take-off', text: 'Engine running, lined up on runway 36. The coach talks you through it.' }, { id: 'final', name: 'Land it', text: 'Two miles out, runway ahead. Every landing gets a score.' },
-  { id: 'air', name: 'Over the city', text: 'Already flying at 2,000 ft beside Meridian. Just enjoy it.' }, { id: 'cold', name: 'Cold and dark', text: 'Everything is off. Start the aircraft yourself, step by step.' }];
+  { id: 'air', name: 'Over the city', text: `Already flying at 2,000 ft beside ${CNAME}. Just enjoy it.` }, { id: 'cold', name: 'Cold and dark', text: 'Everything is off. Start the aircraft yourself, step by step.' }];
 interface Opt { start: StartId; time: Time; wind: number; help: 'easy' | 'real' | 'pedals'; up: 'down' | 'up' }
 const opt: Opt = { start: 'runway', time: 'day', wind: 0, help: 'easy', up: 'down' }; try { Object.assign(opt, JSON.parse(localStorage.getItem('skyline.plane') ?? '{}')); } catch { /* defaults */ }
 const save = () => { try { localStorage.setItem('skyline.plane', JSON.stringify(opt)); } catch { /* private window */ } };
@@ -34,7 +37,7 @@ function begin(id: StartId) {
   if (id === 'runway') { a.reset(0, Y, RWY.half - 30, 0); c.park = true; c.trim = 0.12; }
   else if (id === 'cold') { a.reset(0, Y, RWY.half - 30, 0); Object.assign(c, { park: true, master: false, mags: false, mixture: 0, trim: 0.12 }); a.running = false; a.rpm = 0; a.oilT = 18; a.oilP = 0; Object.assign(ship.lights, { landing: false, strobe: false, beacon: false }); }
   else if (id === 'final') { a.reset(-25, FIELD + 200, RWY.half - 300 + 3780, 0, 68 * KT, 0.0); a.vel.y = -1.8; c.flaps = 20; a.flap = 20; c.throttle = 0.36; a.rpm = 2000; c.trim = 0.30; }
-  else { a.reset(CITY.x - 1500, 610 + CITY.y, CITY.z + 2300, 0.35, 105 * KT, 0.01); c.throttle = 0.66; a.rpm = 2350; c.trim = 0.05; }
+  else { let hi = 0; for (let d = 0; d < 5000; d += 100) hi = Math.max(hi, landAt(CITY.x - 1500 + Math.sin(0.35) * d, CITY.z + 2300 - Math.cos(0.35) * d)); a.reset(CITY.x - 1500, Math.max(610 + CITY.y, hi + 320), CITY.z + 2300, 0.35, 105 * KT, 0.01); c.throttle = 0.66; a.rpm = 2350; c.trim = 0.05; }
   fly.pitch = a.euler.pitch; fly.i = 0; fly.hdg = a.euler.hdg; fly.air = !a.onGround && a.ias > 20; fly.thr = NaN; fly.land = false; fly.idle = 9; yk.el = yk.ai = yk.ru = 0; intro = false; wipe(); state = 'fly'; step = 0; stepT = 0; landed = 0; endText = ''; view = 0; look.x = look.y = 0; inst.bug = 0; hold = null; needCenter = true; snd.start(); $('menu').hidden = true; delete $('menu').dataset.was; vrMenu = -1;
 }
 let intro = true; const ctlUi = new ControllerUI('plane'), nav = new PadNav(), wipe = () => { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); };
@@ -59,7 +62,7 @@ function coach(dt: number) {
     const past = a.pos.z < RWY.half - 80, d = Math.hypot(a.pos.x, a.pos.z - (RWY.half - 300)), g = Math.atan2(a.pos.y - FIELD - 1, d) * R2D;
     if (agl < 22 && Math.abs(a.pos.x) < 60) m = 'Throttle closed. Look far down the runway and slowly raise the nose.'; else if (kt < 57) m = `Too slow: ${kt.toFixed(0)} knots. Lower the nose and add power.`; else if (kt > 78) m = `${kt.toFixed(0)} knots is fast. Raise the nose a little, less power.`;
     else if (!past && Math.abs(a.pos.x) > 45 + d * 0.03) m = `The runway is to your ${a.pos.x > 0 ? 'left' : 'right'}. Small turns.`; else if (!past && g < 2.5) m = 'Too low: more red than white lights. Add power.'; else if (!past && g > 3.6) m = 'Too high: more white than red lights. Reduce power.'; else m = `On the glide path. Hold 65 knots: now ${kt.toFixed(0)}.`;
-  } else if (step === 0) { m = 'Meridian is on your right. Keep above 1,000 ft over the towers.'; if (stepT > 9) next(); }
+  } else if (step === 0) { m = CNAME + ' is on your right. Keep above 1,000 ft over the towers.'; if (stepT > 9) next(); }
   return m;
 }
 function judge(dt: number) {
@@ -167,9 +170,9 @@ function drawMenu(paused = false) {
   const el = $('menu'), fd = (document.activeElement as HTMLElement | null)?.dataset ?? {}, foc = fd.s ? `[data-s=${fd.s}]` : fd.o ? `[data-o=${fd.o}][data-i="${fd.i}"]` : '', seg = (k: keyof Opt, o: [string, unknown][]) => `<div class="seg">${o.map(([n, v], i) => `<button type="button" data-o="${k}" data-i="${i}" aria-pressed="${opt[k] === v}">${n}</button>`).join('')}</div>`, O: Record<string, [string, unknown][]> = { time: [['Day', 'day'], ['Evening', 'evening'], ['Night', 'night']], wind: [['Calm', 0], ['8 knots', 8], ['16 knots', 16]], help: [['Easy', 'easy'], ['Realistic', 'real'], ['Realistic + pedals', 'pedals']], up: [['Nose down (pilot)', 'down'], ['Nose up', 'up']] };
   el.innerHTML = `<h1>${state === 'end' ? (a.crashed ? 'That was the end' : 'Landed') : paused ? 'Paused' : 'Skyline Pilot'}</h1>${state === 'end' ? `<p class="res">${endText}${best ? `<br>Your best landing: <b>${best}</b>` : ''}</p>` : paused ? '' : '<p>A light aircraft with a cockpit that works: every knob, switch and gauge.</p>'}
     <div class="starts">${STARTS.map(s => `<button type="button" data-s="${s.id}" aria-pressed="${s.id === opt.start}">${s.name}<span>${s.text}</span></button>`).join('')}</div>
-    <div class="opts"><span>Light</span>${seg('time', O.time)}<span>Wind</span>${seg('wind', O.wind)}<span>Flying</span>${seg('help', O.help)}<span>Up arrow, stick forward</span>${seg('up', O.up)}</div>
+    <div class="opts"><span>City</span><div class="seg"><button type="button" data-a="city">${CNAME}. Change</button></div><span>Light</span>${seg('time', O.time)}<span>Wind</span>${seg('wind', O.wind)}<span>Flying</span>${seg('help', O.help)}<span>Up arrow, stick forward</span>${seg('up', O.up)}</div>
     <div class="go">${paused && state === 'menu' ? '<button type="button" data-a="resume" class="fly">Continue</button><button type="button" data-a="fly">Start again</button>' : `<button type="button" data-a="fly" class="fly">${state === 'end' ? 'Fly again' : 'Fly'}</button>`}<button type="button" data-a="ctl">Controller</button>${vrOk ? '<button type="button" data-a="vr">Enter VR</button>' : ''}</div><p style="margin:0;font-size:14px"><a href="./">Back to the drones</a></p>`;
-  el.hidden = false; el.onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset; if (d.s) { opt.start = d.s as StartId; save(); drawMenu(paused); } else if (d.o) { (opt as unknown as Record<string, unknown>)[d.o] = O[d.o][+d.i!][1]; save(); if (d.o === 'time') light(); drawMenu(paused); } else if (d.a === 'fly') begin(opt.start); else if (d.a === 'resume') resume(); else if (d.a === 'vr') void enterVR(); else if (d.a === 'ctl') ctlUi.open(); };
+  el.hidden = false; el.onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset; if (d.s) { opt.start = d.s as StartId; save(); drawMenu(paused); } else if (d.o) { (opt as unknown as Record<string, unknown>)[d.o] = O[d.o][+d.i!][1]; save(); if (d.o === 'time') light(); drawMenu(paused); } else if (d.a === 'fly') begin(opt.start); else if (d.a === 'resume') resume(); else if (d.a === 'vr') void enterVR(); else if (d.a === 'ctl') ctlUi.open(); else if (d.a === 'city') picker.open(); };
   if (el.dataset.was !== state + paused) { el.dataset.was = state + paused; el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); const n = el.querySelector('.res b'), top = parseInt(n?.textContent ?? ''); if (n && /\/ 100/.test(n.textContent!) && !matchMedia('(prefers-reduced-motion: reduce)').matches) { const t0 = performance.now(), up = () => { const q = Math.min(1, (performance.now() - t0) / 900); n.textContent = `${Math.round(top * (1 - (1 - q) ** 3))} / 100`; if (q < 1) requestAnimationFrame(up); }; up(); } }
   if (foc) el.querySelector<HTMLElement>(foc)?.focus();
 }
@@ -182,7 +185,7 @@ const F = '"Space Grotesk", system-ui, sans-serif', M = '"JetBrains Mono", ui-mo
 function drawScreen() {
   const { cv, tex } = ship.screen, g = cv.getContext('2d')!, e = a.euler, W = 640, H = 560, range = 6000, k = W / 2 / range; g.fillStyle = '#05080b'; g.fillRect(0, 0, 640, 840); if (!a.ctl.master) { tex.needsUpdate = true; return; }
   g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip(); g.translate(W / 2, H * 0.62); g.rotate(-e.hdg); g.scale(k, k); g.translate(-a.pos.x, -a.pos.z); g.drawImage(S.mapCv, -SIZE / 2, -SIZE / 2, SIZE, SIZE); g.strokeStyle = '#fff'; g.lineWidth = 120; g.beginPath(); g.moveTo(0, -RWY.half); g.lineTo(0, RWY.half); g.stroke(); g.strokeStyle = 'rgba(255,176,32,.8)'; g.lineWidth = 22; g.setLineDash([180, 120]); g.beginPath(); g.moveTo(0, RWY.half); g.lineTo(0, 6500); g.moveTo(0, -RWY.half); g.lineTo(0, -6500); g.stroke(); g.restore();
-  const lab = (s: string, x: number, z: number) => { const dx = (x - a.pos.x) * k, dz = (z - a.pos.z) * k, c = Math.cos(-e.hdg), n = Math.sin(-e.hdg), px = W / 2 + dx * c - dz * n, py = H * 0.62 + dx * n + dz * c; if (px < 60 || px > W - 60 || py < 30 || py > H - 16) return; g.font = `700 30px ${F}`; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(s, px, py); g.fillStyle = '#fff'; g.fillText(s, px, py); }; if (Math.hypot(a.pos.x, a.pos.z) > 900) lab('Airfield', 0, 900); lab('Meridian', CITY.x, CITY.z);
+  const lab = (s: string, x: number, z: number) => { const dx = (x - a.pos.x) * k, dz = (z - a.pos.z) * k, c = Math.cos(-e.hdg), n = Math.sin(-e.hdg), px = W / 2 + dx * c - dz * n, py = H * 0.62 + dx * n + dz * c; if (px < 60 || px > W - 60 || py < 30 || py > H - 16) return; g.font = `700 30px ${F}`; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(s, px, py); g.fillStyle = '#fff'; g.fillText(s, px, py); }; if (Math.hypot(a.pos.x, a.pos.z) > 900) lab('Airfield', 0, 900); lab(CNAME, CITY.x, CITY.z);
   g.fillStyle = '#ffb020'; g.strokeStyle = '#1a1000'; g.lineWidth = 4; g.beginPath(); g.moveTo(320, 320); g.lineTo(342, 374); g.lineTo(320, 362); g.lineTo(298, 374); g.closePath(); g.fill(); g.stroke();
   const d = Math.hypot(a.pos.x, a.pos.z), br = (Math.atan2(-a.pos.x, a.pos.z) * R2D + 360) % 360, gs = Math.hypot(a.vel.x, a.vel.z) / KT, rows: [string, string][] = [['GROUND SPEED', `${gs.toFixed(0)} kt`], ['WIND', opt.wind ? `${opt.wind} kt` : 'calm'], ['AIRFIELD', `${(d / 1852).toFixed(1)} nm`], ['BEARING', `${br.toFixed(0).padStart(3, '0')}°`], ['HEIGHT', `${Math.max(0, (a.pos.y - 1.16 - landAt(a.pos.x, a.pos.z)) / FT).toFixed(0)} ft`], ['FUEL', `${a.fuel.toFixed(0)} l`]];
   g.fillStyle = '#0a1016'; g.fillRect(0, H, 640, 280); rows.forEach(([n, v], i) => { const x = 24 + (i % 2) * 316, y = H + 38 + Math.floor(i / 2) * 90; g.textAlign = 'left'; g.font = `600 24px ${F}`; g.fillStyle = '#9fb4c4'; g.fillText(n, x, y); g.font = `700 44px ${M}`; g.fillStyle = '#fff'; g.fillText(v, x, y + 44); }); tex.needsUpdate = true;
@@ -217,7 +220,7 @@ const size = () => { if (renderer.xr.isPresenting) return; renderer.setSize(inne
 
 async function boot() {
   const p = (k: number, s: string) => { $('bar').style.width = k * 100 + '%'; $('loadmsg').textContent = s; }; await Promise.race([document.fonts.load('600 20px "Space Grotesk"'), new Promise(r => setTimeout(r, 2500))]).catch(() => null);
-  await S.build(p); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = buildSkylark(); S.scene.add(ship.root); light(); vrOk = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false) ?? false;
+  await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); setCapital(''); alert(`${CNAME} could not be loaded. Back to Meridian.`); location.reload(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = buildSkylark(); S.scene.add(ship.root); light(); vrOk = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false) ?? false;
   const go = opt.start; begin(go); state = 'menu'; view = 1; look.x = 0.5; look.y = 0.02; drawMenu(); $('load').hidden = true; renderer.setAnimationLoop(frame); snd.volume = settings.v.volume;
 }
 boot().catch(e => { console.error(e); $('loadmsg').textContent = 'Something went wrong while loading. Reload the page to try again.'; });

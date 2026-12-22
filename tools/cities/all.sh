@@ -1,0 +1,1 @@
+P=$PWD/venv/bin/python; echo "thimphu nairobi brasilia cairo washington rome berlin tokyo paris london" | tr ' ' '\n' | xargs -P 3 -I{} sh -c "$P scripts/make.py {} out > data/m_{}.log 2>&1; echo {} done" ; echo ALL

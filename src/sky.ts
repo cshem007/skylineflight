@@ -45,7 +45,7 @@ export class Sky {
             c = mix(c, mix(hor, vec3(1.), .6) * (.06 + .94 * day), ci * smoothstep(.05, .3, d.y));
             c = mix(c, cc, dens * smoothstep(.015, .14, d.y) * .94);
           }
-          if (d.y < 0.) c = mix(hor, vec3(.10, .105, .11) * (.15 + .85 * day), smoothstep(0., -.06, d.y));
+          if (d.y < 0.) c = mix(hor, vec3(.10, .105, .11) * (.15 + .85 * day), smoothstep(-.045, -.13, d.y));
           gl_FragColor = vec4(c, 1.);
         }` }));
     this.quad.frustumCulled = false; this.bakeScene.add(this.quad);

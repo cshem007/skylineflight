@@ -46,10 +46,10 @@ const CSS = `
 `;
 
 /** Adds "Your own world" to the start screen. Picking a file → measure it → choose the scale → save → reload into it. */
-export function mountWorldImport(host: HTMLElement, current: CustomWorld | null) {
+export function mountWorldImport(host: HTMLElement, current: CustomWorld | null, city = '') {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const box = document.createElement('div'); box.id = 'wi';
-  box.innerHTML = `<div class="wl">World</div><div class="wr"><button data-w="original" class="${!current ? 'on' : ''}"><b>Meridian</b><i>Downtown, park, stadium, building site</i></button><label class="btn ${current ? 'on' : ''}"><b>${current ? current.name : 'Your own world'}</b><i>${current ? `Scale ×${current.scale} · pick another .glb` : 'Import a .glb file'}</i><input type="file" accept=".glb,model/gltf-binary" hidden></label></div>`;
+  box.innerHTML = `<div class="wl">World</div><div class="wr"><button data-w="original" class="${!current ? 'on' : ''}"><b>${city || 'Meridian'}</b><i>${city ? 'Real city' : 'Downtown, park, stadium, building site'}</i></button><label class="btn ${current ? 'on' : ''}"><b>${current ? current.name : 'Your own world'}</b><i>${current ? `Scale ×${current.scale} · pick another .glb` : 'Import a .glb file'}</i><input type="file" accept=".glb,model/gltf-binary" hidden></label></div>`;
   host.appendChild(box);
   box.querySelector('[data-w]')!.addEventListener('click', async () => { if (current) { await clearCustomWorld(); location.reload(); } });
   box.querySelector<HTMLInputElement>('input[type=file]')?.addEventListener('change', async e => {

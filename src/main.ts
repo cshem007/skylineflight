@@ -1,4 +1,6 @@
 import { ControllerUI, padOverride } from './controllerui';
+import { CAPITALS, chosenCapital, setCapital } from './capital';
+import { CityPicker } from './citypicker';
 import * as THREE from 'three';
 import { World, ALT_LIMIT } from './world';
 import { DRONES } from './drones';
@@ -258,25 +260,30 @@ rig.add(remote);
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
   const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
   let customW: CustomWorld | null = customActive() ? await loadCustomWorld() : null;
+  const linked = customW ? undefined : planFromHash()?.world;      // a shared route opens in its own city
+  if (linked && (linked === worldId(null) || CAPITALS.some(c => c.id === linked))) setCapital(linked === worldId(null) ? '' : linked);
+  const cap = customW ? null : chosenCapital(); $('loading').dataset.city = cap?.name ?? '';
   world.initSky(renderer, isQuest);
-  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined); }
+  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined, cap, isQuest); }
   catch (e) {
+    if (cap) { console.error('city failed', e); setCapital(''); alert(`${cap.name} could not be loaded (${(e as Error).message}). Back to Meridian.`); location.reload(); return; }
     if (!customW) throw e;
     console.error('custom world failed', e); await clearCustomWorld(); alert('Your world could not be loaded (' + (e as Error).message + '). Back to the built-in city.'); location.reload(); return;
   }
-  WORLD_ID = worldId(customW); setMissionWorld(WORLD_ID);
+  WORLD_ID = cap ? cap.id : worldId(customW); setMissionWorld(WORLD_ID);
   world.onEnv = () => { if (droneMesh) setReflections(droneMesh, world.envTex, world.envLevel); if (heroDrone) setReflections(heroDrone, studio, 1.1); };
+  if (cap) document.querySelector('#menu .note:not(:has(a))')!.textContent = 'Altitude limit 350 m in the real cities. Your local time sets the light.';
   bar(0.9, 'Preparing the hangar');
   // a default 4-point route along the streets (never inside a building)
   const walk = world.streetWalk(world.home, 0); let far = -1, fd = 0; walk.dist.forEach((d, k) => { if (d > fd && d < 340) { fd = d; far = k; } });
   const path = far >= 0 ? walk.pathTo(far) : [world.home.clone()];
   const defaultRoute = [0.25, 0.5, 0.75, 1].map(f => path[Math.min(path.length - 1, Math.floor(path.length * f))]).map(p => ({ x: p.x, z: p.z }));
   const savedPlan = planFromHash() ?? loadPlanLocal();      // a plan from a shared link wins over the one saved in this browser
-  const fallback = defaultRoute.map((p, i) => ({ x: p.x, z: p.z, alt: Math.min(ALT_LIMIT, Math.max([14, 22, 30, 18][i % 4], Math.ceil(Math.max(0, world.groundAt(p.x, p.z) || 0) + 10))), spd: 8, act: [2, 0, 4, 1][i % 4] }));
+  const fallback = defaultRoute.map((p, i) => ({ x: p.x, z: p.z, alt: Math.min(ALT_LIMIT, Math.max([14, 22, 30, 18][i % 4], Math.ceil(Math.max(0, (world.groundAt(p.x, p.z) || 0) - world.home.y) + 10))), spd: 8, act: [2, 0, 4, 1][i % 4] }));
   route = savedPlan && savedPlan.world === WORLD_ID && savedPlan.wps.length ? savedPlan.wps : fallback;
   planReady = true;
-  if (planFromHash()?.world === 'city') document.querySelector('#menu .note')!.textContent = 'That shared route was made for the first city, which has been removed. Plan a new one in Meridian.';
-  if (planFromHash()) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
+  if (planFromHash()?.world === 'city') document.querySelector('#menu .note:not(:has(a))')!.textContent = 'That shared route was made for the first city, which has been removed. Plan a new one in Meridian.';
+  if (planFromHash() || location.hash.includes('city=')) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
   const applyPlan = (p: Plan) => { if (p.world !== WORLD_ID) return; route = p.wps; saveRoute(); flat?.close(); if (state === 'lobby') vr!.redraw(); else if (state === 'hub') hub!.render(); };
   addEventListener('hashchange', () => { const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
   flat = new FlatPlanner({
@@ -285,11 +292,12 @@ rig.add(remote);
     defaultSpeed: () => 8, worldId: () => WORLD_ID, extra: () => ({ drone: pickState.droneIdx, mission: pickState.missionIdx })
   });
   flat.onClose = () => { if (state === 'hub') hub!.show(); };
+  const picker = new CityPicker(cap?.id ?? (customW ? 'own' : ''), async id => { if (customW) await clearCustomWorld(); setCapital(id); location.reload(); });
   hub = new Hub({
     state: pickState, onChange: () => { savePick(); swapHero(); },
     launch: () => { sound.start(); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
-    mountWorlds: el => mountWorldImport(el, customW), controller: () => ctlUi.open()
+    mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
   });
   hub.vr = vrSupported;
   if (vrSupported) vr = new VrHub(renderer, rig, {
@@ -302,7 +310,8 @@ rig.add(remote);
   setInterval(() => world.updateSky(), 60000);
   bar(1, 'Ready');
   $('loading').hidden = true; $('start').hidden = false; resize();
-  if (isQuest) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW); else goHome();
+  if (isQuest) picker.mountButton(document.querySelector('#menu .panel') as HTMLElement);
+  if (isQuest) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW, cap?.name); else goHome();
   renderer.setAnimationLoop(frame);
 })();
 
@@ -420,7 +429,7 @@ function simulate(dt: number) {
       const look = 0.6;
       if (Number.isNaN(world.groundAt(fm.pos.x + fm.vel.x * look, fm.pos.z))) { fm.vel.x *= -0.2; addWarn('BOUNDARY'); }
       if (Number.isNaN(world.groundAt(fm.pos.x, fm.pos.z + fm.vel.z * look))) { fm.vel.z *= -0.2; addWarn('BOUNDARY'); }
-      if (fm.pos.y - fm.home.y >= ALT_LIMIT && fm.vel.y > 0) { fm.vel.y = 0; addWarn('ALTITUDE LIMIT'); }
+      if (fm.pos.y - fm.home.y >= (world.capital ? 350 : ALT_LIMIT) && fm.vel.y > 0) { fm.vel.y = 0; addWarn('ALTITUDE LIMIT'); }
       if (fm.drone.avoidance && !fm.manual && fm.mode.id !== 'S') {
         const v = fm.vel.length();
         if (v > 0.5) {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildCity } from '../citygen';
 import { Sky } from '../sky';
+import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from '../capital';
 
 // 40 x 40 km of country: an airfield in the middle, Meridian to the north, the sea to the west, mountains to the east.
 export const SIZE = 40000, FIELD = 24, CITY = new THREE.Vector3(1500, 14, -7000);
@@ -19,8 +20,15 @@ function shape(x: number, z: number) {
   h = mix(FIELD, h, sm(Math.hypot(x * 1.2, z), 1500, 3600)); h = mix(CITY.y, h, sm(Math.hypot(x - CITY.x, z - CITY.z), 1900, 3300)); return Math.max(0, h);
 }
 const grid = (() => { const g = new Float32Array((N + 1) * (N + 1)); for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) g[j * (N + 1) + i] = shape(i * CELL - SIZE / 2, j * CELL - SIZE / 2); return g; })();
-/** Terrain height, on exactly the triangles that are drawn. */
+const raw = landRaw;
+let cap: BuiltCity | null = null;                         // a real city in place of Meridian, on its own hills
+const EDGE = 4100, inCap = (x: number, z: number, e = EDGE) => !!cap && Math.max(Math.abs(x - CITY.x), Math.abs(z - CITY.z)) < e;
+/** Ground height. Under a real city: its own hills, faded into the country around it. */
 export function landAt(x: number, z: number) {
+  const r = raw(x, z); if (!cap || !inCap(x, z)) return r; const X = x - CITY.x, Z = z - CITY.z; return mix(CITY.y + cap.base(X, Z), r, sm(Math.max(Math.abs(X), Math.abs(Z)), 2600, 4000));
+}
+/** Country height, on exactly the triangles that are drawn. */
+function landRaw(x: number, z: number) {
   const u = THREE.MathUtils.clamp((x + SIZE / 2) / CELL, 0, N - 0.001), v = THREE.MathUtils.clamp((z + SIZE / 2) / CELL, 0, N - 0.001), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, k = j * (N + 1) + i, a = grid[k], b = grid[k + 1], c = grid[k + N + 1], d = grid[k + N + 2];
   return f + g < 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g);
 }
@@ -35,8 +43,10 @@ export class Scenery {
     this.sky = new Sky(renderer, lite); this.sky.mesh.frustumCulled = false; this.sky.mesh.scale.setScalar(5); this.scene.add(this.sky.mesh, this.sun, this.sun.target, this.hemi);
     this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(lite ? 1024 : 2048); const c = this.sun.shadow.camera; c.left = c.bottom = -7; c.right = c.top = 7; c.near = 1; c.far = 80; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.012;
   }
-  async build(p: (k: number, s: string) => void) {
-    const wait = () => new Promise(r => setTimeout(r, 20)); p(0.15, 'Shaping the land'); await wait(); this.land(); p(0.35, 'Laying the runway'); await wait(); this.airfield(); p(0.5, 'Building Meridian'); await wait(); this.city(); p(0.75, 'Planting trees'); await wait(); this.plants(); this.cumulus();
+  async build(p: (k: number, s: string) => void, info: CapitalInfo | null = null) {
+    if (info?.id === 'thimphu') CITY.x = 4500;                                                       // its mountains would stand right in the take-off path
+    if (info) { p(0.03, `Downloading ${info.name}`); const d = await loadCapital(info); cap = await buildCapital(d, this.lite, async k => { p(0.05 + k * 0.1, `Building ${info.name}`); await new Promise(r => setTimeout(r, 0)); }); }
+    const wait = () => new Promise(r => setTimeout(r, 20)); p(0.15, 'Shaping the land'); await wait(); this.land(); p(0.35, 'Laying the runway'); await wait(); this.airfield(); p(0.5, info ? `Placing ${info.name}` : 'Building Meridian'); await wait(); if (cap) this.capital(cap); else this.city(); p(0.75, 'Planting trees'); await wait(); this.plants(); this.cumulus();
   }
   private land() {
     const col = (x: number, z: number, h: number, slope: number, out: THREE.Color) => { const n = fbm(x / 900 + 3, z / 900 + 8, 3), w = this.wood(x, z); if (h <= 0.01) return out.setRGB(0.012, 0.05, 0.085); out.setRGB(0.115 + n * 0.10, 0.17 + n * 0.09, 0.045 + n * 0.03); if (w > 0) out.lerp(new THREE.Color(0.03, 0.065, 0.02), Math.min(1, w)); if (h < 5) out.lerp(new THREE.Color(0.45, 0.38, 0.25), 1 - h / 5); const tw = 1 - sm(Math.hypot(x - CITY.x, z - CITY.z) + (n - 0.5) * 500, 1250, 1750); out.lerp(new THREE.Color(0.10, 0.105, 0.085), tw * 0.85); const rk = Math.max(sm(slope, 0.32, 0.6), sm(h, 700, 1000)); out.lerp(new THREE.Color(0.17, 0.155, 0.14), rk); if (h > 900) out.lerp(new THREE.Color(0.75, 0.79, 0.85), sm(h + n * 200, 1080, 1250)); return out; };
@@ -52,13 +62,14 @@ export class Scenery {
         float d1 = texture2D(det, vW / 37.).r, d2 = texture2D(det, vW / 610.).r; diffuseColor.rgb *= mix(1., (.45 + d1 * 1.1) * (.55 + d2 * .9), step(.001, diffuseColor.r - .0125));`); };
     const K = 10, M = N / K, c = new THREE.Color(); for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
       const pos: number[] = [], nor: number[] = [], cl: number[] = [], fm: number[] = [], ix: number[] = []; for (let j = 0; j <= M; j++) for (let i = 0; i <= M; i++) {
-        const a = ci * M + i, b = cj * M + j, x = a * CELL - SIZE / 2, z = b * CELL - SIZE / 2, H = (u: number, v: number) => grid[THREE.MathUtils.clamp(v, 0, N) * (N + 1) + THREE.MathUtils.clamp(u, 0, N)], h = H(a, b), dx = (H(a - 1, b) - H(a + 1, b)) / (2 * CELL), dz = (H(a, b - 1) - H(a, b + 1)) / (2 * CELL), l = Math.hypot(dx, 1, dz), sl = Math.hypot(dx, dz);
+        const a = ci * M + i, b = cj * M + j, x = a * CELL - SIZE / 2, z = b * CELL - SIZE / 2, H = (u: number, v: number) => { const y = grid[THREE.MathUtils.clamp(v, 0, N) * (N + 1) + THREE.MathUtils.clamp(u, 0, N)], X = u * CELL - SIZE / 2, Z = v * CELL - SIZE / 2; return inCap(X, Z, 2700) ? landAt(X, Z) - 40 : inCap(X, Z) ? landAt(X, Z) - 2.5 : y; }, h = H(a, b), dx = (H(a - 1, b) - H(a + 1, b)) / (2 * CELL), dz = (H(a, b - 1) - H(a, b + 1)) / (2 * CELL), l = Math.hypot(dx, 1, dz), sl = Math.hypot(dx, dz);
         pos.push(x, h, z); nor.push(dx / l, 1 / l, dz / l); col(x, z, h, sl, c); cl.push(c.r, c.g, c.b); const r = Math.hypot(x, z), town = Math.hypot(x - CITY.x, z - CITY.z); fm.push(h > 6 && h < 420 ? (1 - sm(sl, 0.08, 0.22)) * (1 - THREE.MathUtils.clamp(this.wood(x, z) * 2, 0, 1)) * sm(Math.abs(x) * 1.6 + Math.max(0, Math.abs(z) - 700), 500, 900) * sm(town, 1500, 2100) * (r < 1e9 ? 1 : 0) : 0); }
       for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const a = j * (M + 1) + i, b = a + M + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setAttribute('farm', new THREE.Float32BufferAttribute(fm, 1)); g.setIndex(ix); const m = new THREE.Mesh(g, mat); m.receiveShadow = Math.abs(ci - 4.5) < 1 && Math.abs(cj - 4.5) < 1; this.scene.add(m);
     }
+    { const g = new THREE.RingGeometry(SIZE / 2 - 1000, 58000, 48).rotateX(-Math.PI / 2), m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x23404f })); m.position.y = -4; this.scene.add(m); }      // haze beyond the edge of the map
     // picture of the land for the map screen
-    const mc = this.mapCv; mc.width = mc.height = 640; const q = mc.getContext('2d')!, im = q.createImageData(640, 640); for (let j = 0; j < 640; j++) for (let i = 0; i < 640; i++) { const x = (i / 640 - 0.5) * SIZE, z = (j / 640 - 0.5) * SIZE, h = landAt(x, z), l = THREE.MathUtils.clamp((landAt(x - 90, z - 90) - landAt(x + 90, z + 90)) / 90, -1, 1) * 55, r = h <= 0.01 ? [22, 62, 98] : h < 250 ? [52, 82, 48] : h < 700 ? [104, 92, 58] : [140, 118, 96], town = Math.hypot(x - CITY.x, z - CITY.z) < 1500; im.data.set([(town ? 128 : r[0]) + (h > 0 ? l : 0), (town ? 118 : r[1]) + (h > 0 ? l : 0), (town ? 82 : r[2]) + (h > 0 ? l : 0), 255], (j * 640 + i) * 4); } q.putImageData(im, 0, 0);
+    const mc = this.mapCv; mc.width = mc.height = 640; const q = mc.getContext('2d')!, im = q.createImageData(640, 640); for (let j = 0; j < 640; j++) for (let i = 0; i < 640; i++) { const x = (i / 640 - 0.5) * SIZE, z = (j / 640 - 0.5) * SIZE, h = landAt(x, z), l = THREE.MathUtils.clamp((landAt(x - 90, z - 90) - landAt(x + 90, z + 90)) / 90, -1, 1) * 55, r = h <= 0.01 ? [22, 62, 98] : h < 250 ? [52, 82, 48] : h < 700 ? [104, 92, 58] : [140, 118, 96], town = Math.hypot(x - CITY.x, z - CITY.z) < (cap ? 2600 : 1500); im.data.set([(town ? 128 : r[0]) + (h > 0 ? l : 0), (town ? 118 : r[1]) + (h > 0 ? l : 0), (town ? 82 : r[2]) + (h > 0 ? l : 0), 255], (j * 640 + i) * 4); } q.putImageData(im, 0, 0);
   }
   private wood(x: number, z: number) { return (fbm(x / 1500 + 90, z / 1500 + 20, 3) - 0.52) * 9 * sm(Math.abs(x) + Math.max(0, Math.abs(z) - 1100) * 1.5, 330, 620) * sm(Math.hypot(x - CITY.x, z - CITY.z), 1700, 2200); }
 
@@ -92,14 +103,36 @@ export class Scenery {
     let sd = 7; const R = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296, per = walls.map(() => [] as THREE.BufferGeometry[]); for (let i = 0; i < (this.lite ? 170 : 260); i++) { const a = R() * 6.283, r = 540 + R() ** 1.5 * 620, x = Math.cos(a) * r, z = Math.sin(a) * r, w = 18 + R() * 30, d = 18 + R() * 30, h = Math.max(9, 95 * Math.exp(-(r - 500) / 420) * (0.35 + R()) + 8), g = new THREE.BoxGeometry(w, h, d), u = g.getAttribute('uv'); for (let k = 0; k < 24; k++) { const f = Math.floor(k / 4), uw = f < 2 ? d : w; if (f === 2 || f === 3) u.setXY(k, 0.002, 0.002); else u.setXY(k, u.getX(k) * uw / T + (i % 7) / 7, u.getY(k) * h / T); } const tint = 0.72 + R() * 0.28, roof: number[] = []; for (let k = 0; k < 24; k++) { const v = k >> 2 === 2 ? 0.42 : tint; roof.push(v, v * 0.98, v * 0.94); } g.setAttribute('color', new THREE.Float32BufferAttribute(roof, 3)); per[i % walls.length].push(g.translate(CITY.x + x, CITY.y + h / 2, CITY.z + z)); this.blocks.push([CITY.x + x, CITY.z + z, w / 2, d / 2, CITY.y + h]); }
     per.forEach((g, i) => { if (g.length) this.scene.add(new THREE.Mesh(mergeGeometries(g), walls[i])); });
   }
+  /** The map data stops 2.5 km from the centre. Simple blocks, copied mirror-wise from the real edge, thin the city out from there. */
+  private outskirts(c: BuiltCity) {
+    let sd = 31; const R = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296, B = 2500, n = c.topN, l: THREE.Matrix4[] = [], cl: THREE.Color[] = [], q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), S = this.lite ? 54 : 35, look = c.data.info.look, mir = (v: number) => Math.abs(v) > B ? Math.sign(v) * (2 * B - Math.abs(v)) : v;
+    for (let z = -3900; z < 3900; z += S) for (let x = -3900; x < 3900; x += S) {
+      const X = x + R() * 14, Z = z + R() * 14, d = Math.max(Math.abs(X), Math.abs(Z)), k = Math.floor(X / 700), j = Math.floor(Z / 700); if (d < B + 12 || R() < sm(d + (fbm(X / 500 + 9, Z / 500) - 0.5) * 900, B + 100, 3700)) continue;
+      const mx = mir(X), mz = mir(Z), t = c.tops[Math.floor(mz / 10 + n / 2) * n + Math.floor(mx / 10 + n / 2)], h = t - c.base(mx, mz); if (!(h > 2.5) || c.water(X, Z)) continue;
+      const y = landAt(CITY.x + X, CITY.z + Z) - CITY.y, H = Math.min(h, 38), w = S * (0.42 + R() * 0.4), e = S * (0.42 + R() * 0.4); l.push(new THREE.Matrix4().compose(new THREE.Vector3(CITY.x + X, CITY.y + y - 2, CITY.z + Z), q.setFromAxisAngle(up, h2(k, j) * 1.5).clone(), new THREE.Vector3(w, H + 2, e))); cl.push(new THREE.Color(look.walls[Math.floor(R() * look.walls.length)]).multiplyScalar(0.8 + R() * 0.2)); cl.push(new THREE.Color(look.roofs[Math.floor(R() * look.roofs.length)])); }
+    if (!l.length) return; const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), roof = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 1.002, 0), mw = new THREE.MeshLambertMaterial(), a = new THREE.InstancedMesh(g, mw, l.length), b = new THREE.InstancedMesh(roof, mw, l.length);
+    l.forEach((m, i) => { a.setMatrixAt(i, m); b.setMatrixAt(i, m); a.setColorAt(i, cl[i * 2]); b.setColorAt(i, cl[i * 2 + 1]); }); a.computeBoundingSphere(); b.computeBoundingSphere(); this.scene.add(a, b);
+  }
+  /** A real city, 8 km square, where Meridian stands otherwise. */
+  private capital(c: BuiltCity) {
+    const fit = (x: number, y: number, z: number) => { const k = sm(Math.max(Math.abs(x), Math.abs(z)), 2600, 4000); return k ? y + k * (raw(x + CITY.x, z + CITY.z) - CITY.y - c.base(x, z)) : y; }, M = new THREE.Matrix4(), done = new Set<THREE.BufferGeometry>();
+    c.group.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = false; const im = o as THREE.InstancedMesh;
+      if (im.isInstancedMesh) { for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, M); M.elements[13] = fit(M.elements[12], M.elements[13], M.elements[14]); im.setMatrixAt(i, M); } im.computeBoundingSphere(); return; }
+      if (!done.has(m.geometry)) { done.add(m.geometry); const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setY(i, fit(p.getX(i), p.getY(i), p.getZ(i))); m.geometry.computeBoundingSphere(); }
+      if (m.name === 'water' || m.name === 'bridges') { const t = m.material as THREE.Material; t.polygonOffset = true; t.polygonOffsetFactor = -1; t.polygonOffsetUnits = -4; } });
+    c.group.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || m.name !== 'ground') return; const t = m.material as THREE.MeshStandardMaterial; t.transparent = true; t.polygonOffset = true; t.polygonOffsetFactor = -1; t.polygonOffsetUnits = -2; t.onBeforeCompile = s => {      // the picture of the city fades into the fields
+      s.vertexShader = 'varying vec2 vG;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vG = position.xz;'); s.fragmentShader = 'varying vec2 vG;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 ga = abs(vG); float gd = mix(max(ga.x, ga.y), length(vG), .35) + sin(vG.x / 170.) * 90. + sin(vG.y / 230. + vG.x / 410.) * 130.; diffuseColor.a *= 1. - smoothstep(2850., 3700., gd);`); }; m.renderOrder = -1; });
+    c.group.position.copy(CITY); this.scene.add(c.group); this.outskirts(c); this.lit.push(...c.lit as THREE.MeshStandardMaterial[]);
+  }
   private blocks: number[][] = [];
   private plants() {
     let sd = 99; const R = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296, tree = (() => { const g = mergeGeometries([new THREE.IcosahedronGeometry(1, 1).scale(2.7, 3.2, 2.7).translate(0, 5, 0).toNonIndexed(), new THREE.CylinderGeometry(0.25, 0.35, 3, 5, 1, true).translate(0, 1.4, 0).toNonIndexed()]), p = g.getAttribute('position'), c: number[] = []; for (let i = 0; i < p.count; i++) { const y = p.getY(i), t = i >= p.count - 30; if (!t) { const k = 1 + (h2(Math.round(p.getX(i) * 9), Math.round(p.getZ(i) * 9 + y * 31)) - 0.5) * 0.4; p.setXYZ(i, p.getX(i) * k, y, p.getZ(i) * k); } const s = 0.45 + y / 9; c.push(...(t ? [0.12, 0.08, 0.05] : [0.075 * s, 0.13 * s, 0.035 * s])); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; })();
     const tm = new THREE.MeshLambertMaterial({ vertexColors: true }), bins = new Map<string, THREE.Matrix4[]>(), hb: THREE.Matrix4[] = [], max = this.lite ? 2600 : 6500; let n = 0; const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (let i = 0; i < 90000 && n < max; i++) { const a = R() * 6.283, r = 250 + R() ** 1.7 * 4600, x = Math.cos(a) * r, z = Math.sin(a) * r, w = this.wood(x, z), h = landAt(x, z); if (h < 5 || (w < 0.4 ? R() > 0.012 || (Math.abs(x) < 330 && Math.abs(z) < 1500) : false) || (Math.abs(x) < 70 && Math.abs(z) < 2300)) continue; const s = 0.75 + R() * 0.9, k = `${Math.floor(x / 1500)},${Math.floor(z / 1500)}`; bins.set(k, [...(bins.get(k) ?? []), new THREE.Matrix4().compose(new THREE.Vector3(x, h - 0.3, z), q.setFromAxisAngle(up, R() * 6.3).clone(), new THREE.Vector3(s, s * (0.85 + R() * 0.4), s))]); n++; }
+    for (let i = 0; i < 90000 && n < max; i++) { const a = R() * 6.283, r = 250 + R() ** 1.7 * 4600, x = Math.cos(a) * r, z = Math.sin(a) * r, w = this.wood(x, z), h = landAt(x, z); if (h < 5 || inCap(x, z) || (w < 0.4 ? R() > 0.012 || (Math.abs(x) < 330 && Math.abs(z) < 1500) : false) || (Math.abs(x) < 70 && Math.abs(z) < 2300)) continue; const s = 0.75 + R() * 0.9, k = `${Math.floor(x / 1500)},${Math.floor(z / 1500)}`; bins.set(k, [...(bins.get(k) ?? []), new THREE.Matrix4().compose(new THREE.Vector3(x, h - 0.3, z), q.setFromAxisAngle(up, R() * 6.3).clone(), new THREE.Vector3(s, s * (0.85 + R() * 0.4), s))]); n++; }
     for (const l of bins.values()) { const m = new THREE.InstancedMesh(tree, tm, l.length); l.forEach((x, i) => m.setMatrixAt(i, x)); m.computeBoundingSphere(); this.scene.add(m); }
     const house = (() => { const w = new THREE.BoxGeometry(9, 5, 12).translate(0, 2.5, 0).toNonIndexed(), s = new THREE.Shape([new THREE.Vector2(-5.2, 5), new THREE.Vector2(5.2, 5), new THREE.Vector2(0, 8.6)]), r = new THREE.ExtrudeGeometry(s, { depth: 13, bevelEnabled: false }).translate(0, 0, -6.5), g = mergeGeometries([w, r]); const c: number[] = []; for (let i = 0; i < g.getAttribute('position').count; i++) c.push(...(i < 36 ? [0.62, 0.58, 0.5] : [0.3, 0.12, 0.07])); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g; })();
-    for (const [vx, vz] of [[-2100, 900], [2300, 2600], [-1500, -3300], [3600, -1700], [700, 4600], [-3600, 3500], [-3300, -6200], [5200, 900], [CITY.x, CITY.z]]) for (let i = 0; i < (vz === CITY.z ? 900 : 46); i++) { const a = R() * 6.283, r = vz === CITY.z ? 620 + R() * 960 : 30 + R() ** 0.7 * 330, x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r, h = landAt(x, z); if (h > 5) { const s = 0.8 + R() * 0.7; hb.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h - 0.4, z), q.setFromAxisAngle(up, Math.floor(R() * 4) * 1.57 + vx).clone(), new THREE.Vector3(s, s, s))); } }
+    for (const [vx, vz] of [[-2100, 900], [2300, 2600], [-1500, -3300], [3600, -1700], [700, 4600], [-3600, 3500], [-3300, -6200], [5200, 900], [CITY.x, CITY.z]]) for (let i = 0; i < (vz === CITY.z ? 900 : 46); i++) { const a = R() * 6.283, r = vz === CITY.z ? 620 + R() * 960 : 30 + R() ** 0.7 * 330, x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r, h = landAt(x, z); if (h > 5 && !inCap(x, z)) { const s = 0.8 + R() * 0.7; hb.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h - 0.4, z), q.setFromAxisAngle(up, Math.floor(R() * 4) * 1.57 + vx).clone(), new THREE.Vector3(s, s, s))); } }
     const hm = new THREE.InstancedMesh(house, tm, hb.length); hb.forEach((x, i) => hm.setMatrixAt(i, x)); hm.computeBoundingSphere(); this.scene.add(hm);
   }
   private puff: { p: THREE.Vector3; s: number }[] = [];
@@ -116,7 +149,7 @@ export class Scenery {
   }
   /** Height of whatever is solid under (x, z): land, city roofs, suburbs, hangars. */
   solidAt = (x: number, z: number) => {
-    const h = landAt(x, z), cx = x - CITY.x, cz = z - CITY.z; if (Math.abs(cx) < 396 && Math.abs(cz) < 396) return Math.max(h, CITY.y + this.tops[Math.floor(cz / 4 + 100) * 200 + Math.floor(cx / 4 + 100)]);
+    const h = landAt(x, z), cx = x - CITY.x, cz = z - CITY.z; if (cap) { const n = cap.topN, i = Math.floor(cx / 10 + n / 2), j = Math.floor(cz / 10 + n / 2); if (i >= 0 && j >= 0 && i < n && j < n) return Math.max(h, CITY.y + cap.tops[j * n + i]); } else if (Math.abs(cx) < 396 && Math.abs(cz) < 396) return Math.max(h, CITY.y + this.tops[Math.floor(cz / 4 + 100) * 200 + Math.floor(cx / 4 + 100)]);
     if (cx * cx + cz * cz < 3.3e6) for (const b of this.blocks) if (Math.abs(x - b[0]) < b[2] && Math.abs(z - b[1]) < b[3]) return b[4]; if (x > 219 && x < 245 && z > -128 && z < 124) return FIELD + (z < 4 ? 11 : z > 58 && z < 66 && x < 230 ? 20 : z > 92 ? 6 : 0); return h;
   };
   paved = (x: number, z: number) => (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [592, 200, -200, -592].some(q => Math.abs(z - q) < 6)));

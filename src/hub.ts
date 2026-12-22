@@ -16,6 +16,8 @@ export interface HubHost {
   enterVR(): void;
   mountWorlds(el: HTMLElement): void;
   controller(): void;
+  city(): void;
+  cityName(): string;
 }
 interface M { id: string; name: string; text: string; manual?: boolean }
 export const MISSIONS: M[] = [
@@ -51,7 +53,7 @@ export class Hub {
   constructor(private host: HubHost) {
     this.el.id = 'hub'; this.el.hidden = true;
     this.el.innerHTML = `
-<header><div class="logo"><svg width="24" height="24" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>Skyline FPV</b></div>
+<header><div class="logo"><svg width="24" height="24" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>Skyline FPV</b></div><button type="button" class="citychip" data-a="city"></button>
 <nav><a href="./plane.html">Fly a plane</a><button type="button" data-a="log" class="rankbtn"></button><button type="button" data-a="ctl">Controller</button><button type="button" data-a="settings">Settings</button><button type="button" data-a="full">Full screen</button><button type="button" data-a="vr" hidden>Enter VR</button></nav>
 <time><b></b><span></span></time></header>
 <section class="missions" aria-label="Missions"></section>
@@ -83,6 +85,7 @@ export class Hub {
       else if (c === 'Enter' && !t.closest('button')) this.act('launch'); else if (c === 'KeyM') this.act('map'); else return;
       e.preventDefault();
     });
+    { const c = this.$('.citychip'), i = document.createElement('i'); c.textContent = host.cityName(); i.textContent = 'Change city'; c.append(i); }
     setInterval(() => this.clock(), 1000); this.clock();
     document.addEventListener('fullscreenchange', () => { this.$('[data-a=full]').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
   }
@@ -96,7 +99,7 @@ export class Hub {
     if (a === 'prev' || a === 'next') this.pick('droneIdx', (s.droneIdx + (a === 'next' ? 1 : -1) + DRONES.length) % DRONES.length);
     else if (a === 'launch') this.host.launch();
     else if (a === 'map') this.host.openMap();
-    else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') this.host.controller();
+    else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') this.host.controller(); else if (a === 'city') this.host.city();
     else if (a === 'close') this.dlg.close();
     else if (a === 'full') {
       if (document.fullscreenElement) void document.exitFullscreen();

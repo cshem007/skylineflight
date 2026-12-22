@@ -2,6 +2,15 @@
 
 FPV drone simulator for **Meta Quest 3 / 3S** (WebXR) and **PC**, built with three.js and Rapier physics.
 
+## Real cities
+
+Paris, London, Rome, Berlin, Washington, Tokyo, Cairo, Nairobi, Brasília and Thimphu, for the drones and for the airplane. Pick one with **Change city** in the hangar, **City** in the airplane menu, or a link such as `#city=paris`.
+
+- Streets, building outlines, rivers, parks and hills are real: 5 x 5 km each. The inner 1.4 km is detailed and solid, all missions work there. The drone ceiling is 350 m in these cities.
+- Many building heights are estimated from floors, satellite data or neighbours. Facades are generic. This is not Google Earth.
+- The airfield, the mountains and the outskirts beyond 2.5 km in the airplane world are invented.
+- Data (c) OpenStreetMap contributors and Overture Maps Foundation. The city files are under ODbL 1.0: `public/cities/CREDITS.txt`. How they are made: `tools/cities`.
+
 ## Fly it
 
 Open the GitHub Pages link in the Quest browser or on a PC. The app detects the device:
