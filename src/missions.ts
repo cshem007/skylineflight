@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { World } from './world';
 import type { FlightModel } from './flight';
+import { buildDrone, type DroneModel } from './models';
+import type { Medal } from './logbook';
 
 export interface MissionEnv {
   world: World; fm: FlightModel; los: { visible: boolean; lostFor: number; dist: number };
   pilotEye: THREE.Vector3; droneCam: THREE.PerspectiveCamera; view: 'fpv' | 'los' | 'imm';
 }
 export interface Objective { title: string; detail: string; progress?: number; }
-export interface Result { title: string; success: boolean; score: number; rows: [string, string][]; best: number | null; newBest: boolean; }
+export interface Result { title: string; success: boolean; score: number; rows: [string, string][]; best: number | null; newBest: boolean; medal?: Medal | null; xp?: number; }
 export interface Waypoint { x: number; z: number; alt: number; spd: number; act: number; action: string; }
 
 const CYAN = 0x3fd0ff, AMBER = 0xffb020, GREEN = 0x5be38c;
@@ -22,7 +24,13 @@ function label(text: string, color = '#FFB020') {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, toneMapped: false })); s.renderOrder = 10; return s;
 }
-function bestKey(id: string, drone: string) { return `skyline.best.${id}.${drone}`; }
+/** Scores belong to one world: the same mission in another city is another course. */
+let worldTag = 'city';
+export const setMissionWorld = (id: string) => { worldTag = id; };
+function bestKey(id: string, drone: string) { return `skyline.best.${worldTag === 'city' ? '' : worldTag + '.'}${id}.${drone}`; }
+/** Seeded random numbers: every pilot, every run, gets the same course, so times can be compared. */
+function seeded(n: number) { let s = n | 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function shuffle<T>(a: T[], rnd: () => number) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function readBest(k: string): number | null { try { const v = localStorage.getItem(k); return v === null ? null : +v; } catch { return null; } }
 function writeBest(k: string, v: number) { try { localStorage.setItem(k, String(v)); } catch { /* storage blocked: scores just aren't kept */ } }
 
@@ -36,6 +44,10 @@ export abstract class Mission {
   done = false;
   result: Result | null = null;
   windScale = 1;
+  /** Score needed for gold / silver / bronze (null = no medals). */
+  medals: [number, number, number] | null = null;
+  /** Name the best score is saved under. */
+  protected get scoreId() { return this.id; }
   /** Things that just happened ('gate', 'photo', 'checkpoint', 'waypoint'): main turns them into sound + vibration. */
   events: string[] = [];
   /** Called once the world is ready. May move the drone, change battery, etc. */
@@ -49,11 +61,12 @@ export abstract class Mission {
   protected finish(success: boolean, score: number, rows: [string, string][], title?: string, lowerIsBetter = false, droneId = '') {
     if (this.done) return;
     this.done = true;
-    const k = bestKey(this.id, droneId), prev = readBest(k);
+    const k = bestKey(this.scoreId, droneId), prev = readBest(k);
     const newBest = success && (prev === null || (lowerIsBetter ? score < prev : score > prev));
     if (newBest) writeBest(k, score);
-    this.result = { title: title ?? (success ? 'Mission complete' : 'Mission failed'), success, score, rows, best: newBest ? score : prev, newBest };
+    this.result = { title: title ?? (success ? 'Mission complete' : 'Mission failed'), success, score, rows, best: newBest ? score : prev, newBest, medal: success ? this.medalFor(score, lowerIsBetter) : null };
   }
+  private medalFor(score: number, low: boolean): Medal | null { const m = this.medals; if (!m) return null; const i = m.findIndex(v => low ? score <= v : score >= v); return i < 0 ? null : (['gold', 'silver', 'bronze'] as const)[i]; }
   dispose() { this.group.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.group.removeFromParent(); }
 }
 
@@ -74,16 +87,20 @@ export class FreeRide extends Mission {
 }
 
 /* ---------------- Gate run ---------------- */
+const ghQ = new THREE.Quaternion();
 interface Gate { pos: THREE.Vector3; n: THREE.Vector3; mesh: THREE.Group; ring: THREE.Mesh; disc: THREE.Mesh; r: number; split?: number }
 export class GateRun extends Mission {
-  id = 'gates'; name = 'Gate run'; objectives = ['Fly through the rings in order (up to 12).', 'Timer starts at take-off.', 'Crash = run over.'];
+  id = 'gates'; name = 'Gate run'; objectives = ['12 rings in order, same course every time.', 'Timer runs from take-off. No crashing.', 'Race the ghost of your best run.'];
   gates: Gate[] = []; next = 0; private prev = new THREE.Vector3(); private R = 3.2;
+  private ghost: { mesh: DroneModel; s: number[]; splits: number[] } | null = null; private rec: number[] = []; private recT = 0; private delta = ''; private deltaT = 0;
+  protected get scoreId() { return 'gates2'; }      // fixed course: older random-course times do not count
+  private ghostKey(d: string) { return `skyline.ghost.${worldTag}.${d}`; }
   setup(env: MissionEnv) {
     const w = env.world, walk = w.streetWalk(env.fm.home, 0), cands: THREE.Vector3[] = [];
     walk.dist.forEach((d, k) => { if (d > 15 && d < 380) { const p = walk.pos(k); if (w.isOpenStreet(p.x, p.z, 1)) cands.push(p); } });
     // Greedy flowing course: each gate 22-48 m on, clear line from the last one, keeps the direction smooth.
     // Randomised, so build a few and keep the longest.
-    let bestCourse: Gate[] = [];
+    let bestCourse: Gate[] = []; const rnd = seeded(4107);
     for (let attempt = 0; attempt < 6 && bestCourse.length < 12; attempt++) {
     this.gates = []; this.group.clear();
     let prev = env.fm.home.clone().setY(env.fm.home.y + 4), heading = new THREE.Vector3(0, 0, -1);
@@ -99,7 +116,7 @@ export class GateRun extends Mission {
         const side = new THREE.Vector3(-dir.z, 0, dir.x);
         const room = Math.min(w.probe(p, side, 6), w.probe(p, side.clone().negate(), 6), w.probe(p, new THREE.Vector3(0, -1, 0), 8) + 0.5, w.probe(p, new THREE.Vector3(0, 1, 0), 6));
         if (room < 2.4) continue;
-        const score = turn * 2 + Math.min(room, 5) * 0.3 + Math.random() * 0.6;
+        const score = turn * 2 + Math.min(room, 5) * 0.3 + rnd() * 0.6;
         if (!best || score > best.score) best = { p, dir, r: Math.min(this.R, room - 0.4), score };
       }
       if (!best) break;
@@ -117,6 +134,21 @@ export class GateRun extends Mission {
     }
     this.gates = bestCourse; this.group.clear(); bestCourse.forEach(g => this.group.add(g.mesh));
     this.prev.copy(env.fm.pos); this.paint();
+    let L = 0, p = env.fm.home; for (const g of this.gates) { L += g.pos.distanceTo(p); p = g.pos; }
+    const slow = Math.min(1, env.fm.drone.modes.reduce((m, x) => Math.max(m, x.vmax), 0) / 21);
+    this.medals = [L / (10.5 * slow) + 3, L / (7.5 * slow) + 4, L / (4.5 * slow) + 6].map(v => Math.round(v)) as [number, number, number];
+    try { const g = JSON.parse(localStorage.getItem(this.ghostKey(env.fm.drone.id)) ?? 'null') as { s: number[]; splits: number[]; n: number } | null; if (g && g.n === this.gates.length) this.addGhost(env.fm.drone.id, g.s, g.splits); } catch { /* no ghost */ }
+  }
+  private addGhost(id: string, s: number[], splits: number[]) {
+    const mesh = buildDrone(id), m = new THREE.MeshBasicMaterial({ color: new THREE.Color(CYAN).multiplyScalar(1.1), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false });
+    mesh.traverse(o => { const q = o as THREE.Mesh; if (q.isMesh && q.geometry.type !== 'CircleGeometry') { q.material = m; q.castShadow = false; } }); mesh.scale.setScalar(1.6); mesh.visible = false;   // a bit larger than life so you can see it at speed
+    this.group.add(mesh); this.ghost = { mesh, s, splits };
+  }
+  /** Ghost position at time t (samples every 0.1 s: x y z qx qy qz qw). */
+  private flyGhost(t: number) {
+    const g = this.ghost; if (!g) return; const n = g.s.length / 7, f = t * 10, i = Math.floor(f); g.mesh.visible = t > 0 && i < n - 1; if (!g.mesh.visible) return;
+    const a = i * 7, b = a + 7, k = f - i, s = g.s; g.mesh.position.set(s[a] + (s[b] - s[a]) * k, s[a + 1] + (s[b + 1] - s[a + 1]) * k, s[a + 2] + (s[b + 2] - s[a + 2]) * k);
+    ghQ.set(s[b + 3], s[b + 4], s[b + 5], s[b + 6]); g.mesh.quaternion.set(s[a + 3], s[a + 4], s[a + 5], s[a + 6]).slerp(ghQ, k); g.mesh.userData.props.forEach(p => { p.rotation.y += 0.7; });
   }
   private paint() {
     this.gates.forEach((g, i) => {
@@ -127,34 +159,38 @@ export class GateRun extends Mission {
   }
   update(dt: number, env: MissionEnv) {
     const f = env.fm; if (f.armed) this.elapsed += dt;
+    if (f.armed && this.elapsed >= this.recT && this.rec.length < 7 * 3000) { this.recT += 0.1; this.rec.push(+f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.pos.z.toFixed(2), ...f.quat.toArray().map(v => +v.toFixed(3))); }
+    this.flyGhost(this.elapsed); this.deltaT = Math.max(0, this.deltaT - dt);
     const g = this.gates[this.next];
     if (g) {
       const a = this.prev.clone().sub(g.pos).dot(g.n), b = f.pos.clone().sub(g.pos).dot(g.n);
       if (a < 0 && b >= 0) { // crossed the gate plane this frame: where?
         const t = a / (a - b), hit = this.prev.clone().lerp(f.pos, t);
-        if (hit.distanceTo(g.pos) < g.r) { g.split = this.elapsed; this.next++; this.paint(); this.events.push('gate'); }
+        if (hit.distanceTo(g.pos) < g.r) { g.split = this.elapsed; const gs = this.ghost?.splits[this.next]; if (gs !== undefined) { const d = this.elapsed - gs; this.delta = `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)} s vs best`; this.deltaT = 3; } this.next++; this.paint(); this.events.push('gate'); }
       }
     }
     this.prev.copy(f.pos);
     if (this.next >= this.gates.length && this.gates.length) {
       const t = +this.elapsed.toFixed(2);
-      this.finish(true, t, [['Time', fmt(t)], ['Gates', `${this.gates.length} / ${this.gates.length}`], ['Average split', `${(t / this.gates.length).toFixed(2)} s`], ['Top speed', `${f.speedH().toFixed(1)} m/s at finish`]], 'Course complete', true, f.drone.id);
+      this.finish(true, t, [['Time', fmt(t)], ['Gates', `${this.gates.length} / ${this.gates.length}`], ['Average split', `${(t / this.gates.length).toFixed(2)} s`], ['Gold · silver · bronze', this.medals ? this.medals.map(v => fmt(v)).join(' · ') : '']], 'Course complete', true, f.drone.id);
+      if (this.result?.newBest) try { localStorage.setItem(this.ghostKey(f.drone.id), JSON.stringify({ n: this.gates.length, s: this.rec, splits: this.gates.map(q => +(q.split ?? 0).toFixed(2)) })); } catch { /* storage full: no ghost */ }
     }
     this.group.children.forEach((m, i) => { if (i === this.next) m.children[0].rotation.z += dt; });
   }
   onCrash(env: MissionEnv) { this.finish(false, 0, [['Reason', `Crashed before gate ${this.next + 1}`], ['Gates', `${this.next} / ${this.gates.length}`], ['Time', fmt(this.elapsed)]], 'Run over', true, env.fm.drone.id); }
-  objective(env: MissionEnv): Objective { const g = this.gates[this.next]; return { title: `GATE ${Math.min(this.next + 1, this.gates.length)} / ${this.gates.length}`, detail: g ? `${Math.round(g.pos.distanceTo(env.fm.pos))} m · ${fmt(this.elapsed)}` : fmt(this.elapsed) }; }
+  objective(env: MissionEnv): Objective { const g = this.gates[this.next]; return { title: `GATE ${Math.min(this.next + 1, this.gates.length)} / ${this.gates.length}`, detail: g ? `${Math.round(g.pos.distanceTo(env.fm.pos))} m · ${fmt(this.elapsed)}${this.deltaT > 0 ? ' · ' + this.delta : ''}` : fmt(this.elapsed) }; }
   target() { return this.gates[this.next]?.pos ?? null; }
 }
 
 /* ---------------- Photo hunt ---------------- */
 export class PhotoHunt extends Mission {
+  medals: [number, number, number] | null = [430, 350, 250];
   id = 'photo'; name = 'Photo hunt'; objectives = ['Find the 5 rooftop beacons.', 'Frame each one in the centre of the shot,', 'then hold still until the shutter fires.'];
   spots: { pos: THREE.Vector3; mesh: THREE.Group; shot: number | null }[] = [];
   private steady = 0; private flash = 0; private aim = -1;
   setup(env: MissionEnv) {
     const roofs = env.world.rooftops(8).filter(r => r.distanceTo(env.fm.home) < 260);
-    roofs.sort(() => Math.random() - 0.5);
+    shuffle(roofs, seeded(77));
     for (const r of roofs) { // spread out: at least 45 m apart
       if (this.spots.length >= 5) break;
       if (this.spots.some(s => s.pos.distanceTo(r) < 45)) continue;
@@ -200,13 +236,14 @@ export class PhotoHunt extends Mission {
 
 /* ---------------- Line of sight course ---------------- */
 export class LineOfSight extends Mission {
+  medals: [number, number, number] | null = [750, 550, 300];
   id = 'los'; name = 'Line of sight'; readonly forceView = 'los' as const;
   objectives = ['Controller view: keep the drone where you can see it.', 'Touch the 5 checkpoints in order.', 'Every second out of sight costs points; 10 s total fails.'];
   points: { pos: THREE.Vector3; mesh: THREE.Mesh }[] = []; next = 0; lost = 0;
   setup(env: MissionEnv) {
     const eye = env.pilotEye, walk = env.world.streetWalk(env.fm.home, 0), cands: THREE.Vector3[] = [];
     walk.dist.forEach((d, k) => { if (d < 25 || d > 140) return; const p = walk.pos(k); if (!env.world.isOpenStreet(p.x, p.z, 1)) return; const gnd = env.world.groundAt(p.x, p.z); p.y = (Number.isNaN(gnd) ? 0 : gnd) + 8; const to = p.clone().sub(eye), L = to.length(); if (env.world.probe(eye, to.normalize(), L) >= L - 1 && L < 120) cands.push(p); });
-    cands.sort(() => Math.random() - 0.5);
+    shuffle(cands, seeded(311));
     for (const c of cands) { if (this.points.length >= 5) break; if (this.points.some(p => p.pos.distanceTo(c) < 25)) continue; const m = new THREE.Mesh(new THREE.SphereGeometry(2.2, 24, 16), glow(CYAN, 0.35)); m.position.copy(c); const l = label(String(this.points.length + 1)); l.position.y = 3.4; l.scale.setScalar(1.6); m.add(l); this.group.add(m); this.points.push({ pos: c, mesh: m }); }
     this.paint();
   }
@@ -227,6 +264,7 @@ export class LineOfSight extends Mission {
 
 /* ---------------- Last 10 % ---------------- */
 export class LastTen extends Mission {
+  medals: [number, number, number] | null = [700, 450, 150];
   id = 'last10'; name = 'Last 10 %'; windScale = 2.1;
   objectives = ['12 % battery, strong gusty wind, far from home.', 'Land on the home pad before the battery dies.', 'Automatic return is off: this one is yours.'];
   private pad = new THREE.Group();
@@ -305,6 +343,7 @@ export class MyRoute extends Mission {
 /* ---------------- Freestyle Skypark ---------------- */
 interface Ring { pos: THREE.Vector3; n: THREE.Vector3; r: number; ring: THREE.Mesh; cool: number; tag: string }
 export class Freestyle extends Mission {
+  medals: [number, number, number] | null = [8000, 4000, 1500];
   id = 'freestyle'; name = 'Freestyle Skypark';
   objectives = ['A floating arena: take off from the deck, fly rings, tunnels, dives and slalom poles.', 'Flips and rolls score only in Manual mode, and Manual earns ×1.5 on everything.', 'Chain moves within 5 s to build the combo. 150 s of flight. A crash banks your score.'];
   private rings: Ring[] = []; private poles: { x: number; z: number; y0: number; y1: number; cool: number }[] = [];

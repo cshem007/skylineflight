@@ -9,6 +9,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { settings, OPTIONS } from './settings';
+import { buildDrone, spinProps } from './models';
 
 export interface LobbyConfig { droneIdx: number; missionIdx: number; view: 'fpv' | 'los' | 'imm'; waypoints: { x: number; z: number; alt: number; spd: number; act: number; action: string }[]; }
 export interface LobbyOptions { defaultRoute: { x: number; z: number }[]; city: THREE.Object3D; home: THREE.Vector3; deviceLabel: string; onLaunch: (c: LobbyConfig) => void; groundAt: (xMetres: number, zMetres: number) => number; lite: boolean; center?: { x: number; z: number }; extent?: number; worldName?: string; onPlanChange?: (plan: LobbyConfig['waypoints']) => void; }
@@ -299,92 +300,7 @@ const DRONES = [
   { key: 'mavic', ids: ['C', 'N', 'S'], immersive: false, name: 'Mavic 3 Pro', cls: 'CAMERA · PRO', blurb: 'Heavy, stable, triple camera. Flies like a truck.', weight: '958 g', vmax: 21, time: 43, wind: 12, extra: ['CAMERAS', '3'], modes: 'C · N · S', cruise: 12 },
   { key: 'neo', ids: ['N', 'S', 'M'], immersive: true, name: 'Neo', cls: 'MICRO · PALM', blurb: 'Tiny, fully guarded. Easy indoors, weak in wind.', weight: '135 g', vmax: 16, time: 18, wind: 8, extra: ['GUARDS', 'Full'], modes: 'C · N · M', cruise: 6 }
 ];
-function plastic(color, rough = 0.42) { return new THREE.MeshPhysicalMaterial({ color, roughness: rough, metalness: 0.05, clearcoat: 0.5, clearcoatRoughness: 0.3 }); }
-const lensMat = new THREE.MeshPhysicalMaterial({ color: 0x05080B, metalness: 0.9, roughness: 0.04, clearcoat: 1, iridescence: 0.6, iridescenceIOR: 1.8 });
-function bladeGeo(r, chord) {
-  const s = new THREE.Shape(); s.moveTo(0, -chord * 0.25);
-  s.bezierCurveTo(r * 0.3, -chord * 0.7, r * 0.75, -chord * 0.55, r, -chord * 0.1); s.quadraticCurveTo(r * 1.02, chord * 0.12, r * 0.9, chord * 0.18);
-  s.bezierCurveTo(r * 0.6, chord * 0.35, r * 0.25, chord * 0.4, 0, chord * 0.25);
-  const g = new THREE.ExtrudeGeometry(s, { depth: r * 0.012, bevelEnabled: true, bevelThickness: r * 0.004, bevelSize: r * 0.004, bevelSegments: 1, curveSegments: 10 });
-  g.rotateX(-Math.PI / 2); return g;
-}
-function prop(r, blades, color = 0x15181B) {
-  const g = new THREE.Group(), m = plastic(color, 0.5), bg = bladeGeo(r, r * 0.26);
-  for (let i = 0; i < blades; i++) { const b = new THREE.Mesh(bg, m); b.rotation.y = (i / blades) * Math.PI * 2; b.rotation.z = 0.12; b.castShadow = true; g.add(b); }
-  g.add(mesh(new THREE.CylinderGeometry(r * 0.12, r * 0.14, r * 0.12, 20), M.frame));
-  const blur = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshBasicMaterial({ color: 0x9FB4C6, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide }));
-  blur.rotation.x = -Math.PI / 2; blur.position.y = 0.001; g.add(blur); g.userData.blur = blur;
-  return g;
-}
-function motor(r, h) {
-  const pts = [[0, 0], [r * 0.9, 0], [r, h * 0.15], [r, h * 0.85], [r * 0.8, h], [r * 0.3, h * 1.05], [0, h * 1.05]].map(([x, y]) => new THREE.Vector2(x, y));
-  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), new THREE.MeshStandardMaterial({ color: 0x3B4148, metalness: 0.9, roughness: 0.28 })); m.castShadow = true; return m;
-}
-function beam(a, b, w, h, mat) { const d = new THREE.Vector3().subVectors(b, a), m = mesh(rbox(w, h, d.length(), Math.min(w, h) / 2.2), mat); m.position.copy(a).addScaledVector(d, 0.5); m.lookAt(b); return m; }
-function camHead(w, h, d, lenses, shell) {
-  const g = new THREE.Group(); g.add(mesh(rbox(w, h, d, Math.min(w, h) * 0.3), shell));
-  lenses.forEach(([x, y, r]) => {
-    const ring = mesh(new THREE.CylinderGeometry(r * 1.25, r * 1.3, d * 0.25, 28), M.frame, x, y, -d / 2 - d * 0.08); ring.rotation.x = Math.PI / 2; g.add(ring);
-    const l = mesh(new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), lensMat, x, y, -d / 2 - d * 0.18); l.rotation.x = -Math.PI / 2; g.add(l);
-  });
-  return g;
-}
-function buildDrone(key) {
-  const g = new THREE.Group(), props = [];
-  const add = (o) => { g.add(o); return o; };
-  const led = (x, y, z, c) => add(mesh(new THREE.SphereGeometry(0.004, 10, 8), glow(c, 1.4), x, y, z, { cast: false }));
-  if (key === 'avata') {
-    const shell = plastic(0x2B3036), accent = plastic(0x6A7178, 0.35);
-    add(mesh(rbox(0.075, 0.042, 0.135, 0.016), shell, 0, 0.02, 0));
-    add(mesh(rbox(0.062, 0.034, 0.095, 0.012), accent, 0, 0.056, 0.012));
-    add(mesh(new THREE.BoxGeometry(0.05, 0.002, 0.07), glow(0x1D2A33), 0, 0.074, 0.012, { cast: false }));
-    const cam = add(camHead(0.036, 0.03, 0.028, [[0, 0, 0.0105]], shell)); cam.position.set(0, 0.025, -0.078); cam.rotation.x = 0.18;
-    const ductPts = [[0.051, -0.014], [0.058, -0.016], [0.062, -0.006], [0.062, 0.01], [0.058, 0.017], [0.053, 0.014], [0.051, 0.0]].map(([x, y]) => new THREE.Vector2(x, y));
-    const ductGeo = new THREE.LatheGeometry(ductPts, 48);
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const x = sx * 0.082, z = sz * 0.076;
-      add(mesh(ductGeo, shell, x, 0.022, z));
-      add(beam(new THREE.Vector3(sx * 0.03, 0.02, sz * 0.03), new THREE.Vector3(x - sx * 0.035, 0.012, z - sz * 0.032), 0.012, 0.008, shell));
-      for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3 + 0.3; add(beam(new THREE.Vector3(x, 0.006, z), new THREE.Vector3(x + Math.cos(a) * 0.05, 0.006, z + Math.sin(a) * 0.05), 0.004, 0.003, shell)); }
-      add(motor(0.011, 0.012)).position.set(x, 0.006, z);
-      const p = add(prop(0.046, 3)); p.position.set(x, 0.022, z); props.push(p);
-      led(x - sx * 0.04, 0.0, z + sz * 0.045, sz < 0 ? GREEN : RED);
-    }
-  } else if (key === 'mini' || key === 'mavic') {
-    const big = key === 'mavic', k = big ? 1.6 : 1;
-    const shell = plastic(big ? 0x4E545A : 0xB9BEC3, 0.4), darkPart = plastic(0x1A1D20, 0.5);
-    add(mesh(rbox(0.06 * k, 0.046 * k, 0.15 * k, 0.02 * k), shell, 0, 0.02 * k, 0));
-    const nose = add(mesh(new THREE.SphereGeometry(0.03 * k, 24, 16), shell, 0, 0.018 * k, -0.068 * k)); nose.scale.set(1, 0.72, 0.9);
-    add(mesh(rbox(0.05 * k, 0.012 * k, 0.09 * k, 0.005 * k), darkPart, 0, 0.045 * k, 0.025 * k));
-    for (const sx of [-1, 1]) add(mesh(rbox(0.012 * k, 0.008 * k, 0.003, 0.002), M.glassDark, sx * 0.013 * k, 0.022 * k, -0.096 * k));
-    const cam = add(camHead(big ? 0.07 : 0.03 * k, 0.032 * k, 0.03 * k, big ? [[-0.021, 0, 0.011], [0.004, 0, 0.0075], [0.024, 0, 0.0068]] : [[0, 0, 0.009]], darkPart));
-    cam.position.set(0, -0.012 * k, -0.098 * k);
-    add(mesh(rbox(0.012 * k, 0.02 * k, 0.012 * k, 0.003), darkPart, 0, 0.0, -0.09 * k));
-    const fr = [[-1, -1, 0.11, 0.02], [1, -1, 0.11, 0.02], [-1, 1, 0.1, -0.008], [1, 1, 0.1, -0.008]];
-    for (const [sx, sz, reach, y] of fr) {
-      const a = new THREE.Vector3(sx * 0.026 * k, (y + 0.01) * k, sz * 0.04 * k), b = new THREE.Vector3(sx * reach * k, y * k, sz * (sz < 0 ? 0.078 : 0.085) * k);
-      add(beam(a, b, 0.012 * k, 0.01 * k, shell));
-      add(motor(0.011 * k, 0.013 * k)).position.set(b.x, b.y + 0.004 * k, b.z);
-      const p = add(prop(0.072 * k, 2)); p.position.set(b.x, b.y + 0.022 * k, b.z); props.push(p);
-      led(b.x, b.y - 0.004 * k, b.z, sz < 0 ? GREEN : RED);
-      if (sz > 0) add(mesh(rbox(0.006 * k, 0.03 * k, 0.006 * k, 0.002), darkPart, b.x, b.y - 0.016 * k, b.z));
-    }
-  } else if (key === 'neo') {
-    const shell = plastic(0xE8EBEE, 0.38), grey = plastic(0x9BA2A8, 0.4);
-    add(mesh(rbox(0.07, 0.03, 0.082, 0.014), shell, 0, 0.015, 0));
-    add(mesh(rbox(0.04, 0.004, 0.05, 0.002), plastic(0x2A2F34, 0.6), 0, 0.031, 0.006));
-    const cam = add(camHead(0.024, 0.02, 0.016, [[0, 0, 0.0065]], grey)); cam.position.set(0, 0.016, -0.046);
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const x = sx * 0.06, z = sz * 0.058;
-      const guard = add(mesh(new THREE.TorusGeometry(0.038, 0.0035, 10, 48), shell, x, 0.016, z)); guard.rotation.x = Math.PI / 2;
-      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; add(beam(new THREE.Vector3(x, 0.006, z), new THREE.Vector3(x + Math.cos(a) * 0.037, 0.012, z + Math.sin(a) * 0.037), 0.004, 0.003, shell)); }
-      add(motor(0.007, 0.008)).position.set(x, 0.006, z);
-      const p = add(prop(0.032, 2, 0x8A9096)); p.position.set(x, 0.018, z); props.push(p);
-    }
-  }
-  g.userData.props = props;
-  return g;
-}
+const MODEL_ID = { avata: 'avata2', mini: 'mini4pro', mavic: 'mavic3pro', neo: 'neo' };
 
 /* =========================================================
    LEFT FAR: drone display pedestal + spec panel
@@ -429,7 +345,7 @@ place(specPanel.group, -126, 1.75, 1.75); specPanel.group.rotateX(-0.1); specPan
 function setDrone(i) {
   droneIdx = (i + DRONES.length) % DRONES.length;
   if (droneModel) droneHolder.remove(droneModel);
-  droneModel = buildDrone(DRONES[droneIdx].key);
+  droneModel = buildDrone(MODEL_ID[DRONES[droneIdx].key]);
   const box = new THREE.Box3().setFromObject(droneModel), sz = box.getSize(new THREE.Vector3());
   droneModel.scale.setScalar(0.46 / Math.max(sz.x, sz.z)); droneModel.position.y = -box.min.y * droneModel.scale.y;
   droneHolder.add(droneModel); specPanel.redraw(); consoleScreen.redraw(); planner.redraw();
@@ -937,7 +853,7 @@ await Promise.all(['600 26px "JetBrains Mono"', '700 40px "JetBrains Mono"', '50
 paintSky(); setDrone(0); settings.onChange(() => consoleScreen.redraw()); missionPanel.redraw(); clockPanel.redraw();
 {
   const c = opts.city.clone(true); c.scale.setScalar(1 / MPU);   // the lobby works in model units (1 unit = MPU metres) c.position.set(0, 0, 0); c.updateMatrixWorld(true);
-  c.traverse(o => { if (o.isMesh) { const ms = (Array.isArray(o.material) ? o.material : [o.material]).map(m => { const k = m.clone(); k.clippingPlanes = clipPlanes; k.side = THREE.DoubleSide; if (k.color) k.color.multiplyScalar(0.62); k.envMapIntensity = 0.3; return k; }); o.material = Array.isArray(o.material) ? ms : ms[0]; o.castShadow = false; o.receiveShadow = true; cityMeshes.push(o); } });
+  c.traverse(o => { if (o.isMesh) { o.castShadow = false; const ms = (Array.isArray(o.material) ? o.material : [o.material]).map(m => { const k = m.clone(); k.clippingPlanes = clipPlanes; k.envMap = null; k.side = THREE.DoubleSide; if (k.color) k.color.multiplyScalar(0.62); k.envMapIntensity = 0.3; return k; }); o.material = Array.isArray(o.material) ? ms : ms[0]; o.castShadow = false; o.receiveShadow = true; cityMeshes.push(o); } });
   cityLocal.add(c); cityLocal.updateMatrixWorld(true);
 }
 snapshot(); undoStack.length = 0;
@@ -965,7 +881,7 @@ function update() {
     if (++hoverTick % 3 === 0 && controllers[1]) { setRayFrom(controllers[1].c); hoverUpdate(); }
   }
   // drone turntable
-  if (droneModel) { if (!reduce) droneHolder.rotation.y += dt * 0.32; droneHolder.position.y = 1.16 + Math.sin(t * 1.3) * 0.012; droneModel.userData.props.forEach((p, i) => { p.rotation.y += (i % 2 ? 1 : -1) * dt * 45; p.userData.blur.material.opacity = 0.1; }); }
+  if (droneModel) { if (!reduce) droneHolder.rotation.y += dt * 0.32; droneHolder.position.y = 1.16 + Math.sin(t * 1.3) * 0.012; spinProps(droneModel, 0, false, dt); droneModel.userData.props.forEach(p => { p.rotation.y += p.userData.dir * dt * 3; }); }
   pedestal.userData.cone.material.opacity = 0.75 + Math.sin(t * 2.1) * 0.25;
   // hologram scan line + flowing route arrows
   const scan = table.userData.scan; scan.position.y = TABLE_Y + 0.01 + ((t * 0.12) % 1) * 0.3; scan.material.opacity = 0.06 * (1 - ((t * 0.12) % 1));

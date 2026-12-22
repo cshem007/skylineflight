@@ -31,7 +31,7 @@ export const OPTIONS: Option<unknown>[] = [
   { key: 'screen', label: 'Goggles screen', choices: [0.8, 1, 1.25], names: ['Small', 'Medium', 'Large'], help: 'Size of the FPV screen in VR.' },
   { key: 'remote', label: 'Remote screen', choices: [1.3, 2.4, 3.4], names: ['Standard', 'Large', 'Huge'], help: 'Size of the screen on the VR remote (line of sight).' },
   { key: 'volume', label: 'Volume', choices: [0, 0.25, 0.5, 0.8, 1], names: ['Off', '25 %', '50 %', '80 %', '100 %'], help: 'Motors, wind and alerts.' },
-  { key: 'quality', label: 'Graphics', choices: ['auto', 'low', 'medium', 'high'], names: ['Auto', 'Low', 'Medium', 'High'], help: 'Auto picks for this device. Lower = smoother on Quest 3S.' },
+  { key: 'quality', label: 'Graphics', choices: ['auto', 'low', 'medium', 'high'], names: ['Auto', 'Low', 'Medium', 'High'], help: 'Auto picks for this device and steps down if it stutters.' },
   { key: 'fps', label: 'FPS counter', choices: [false, true], names: ['Hidden', 'Shown'], help: 'Frame rate in the corner of the HUD.' }
 ];
 
@@ -58,9 +58,13 @@ class Settings {
 }
 export const settings = new Settings();
 
+/** Frame-rate guard: with Graphics on Auto, each step moves one preset down for this session (never up again, so it cannot flicker). */
+export const guard = { drop: 0 };
+const LEVELS = ['high', 'medium', 'low'] as const;
+
 /** Resolved graphics preset for this device. */
 export function qualityPreset(isQuest: boolean, quest3s: boolean) {
-  const q = settings.v.quality === 'auto' ? (quest3s ? 'low' : isQuest ? 'medium' : 'high') : settings.v.quality;
+  const q = settings.v.quality === 'auto' ? LEVELS[Math.min(2, (quest3s ? 2 : isQuest ? 1 : 0) + guard.drop)] : settings.v.quality;
   return {
     name: q,
     feed: q === 'low' ? [1280, 720] : q === 'medium' ? [1600, 900] : [1920, 1080],

@@ -10,11 +10,15 @@ const DB = 'skyline-worlds', STORE = 'w', FLAG = 'skyline.world';
 const open = () => new Promise<IDBDatabase>((res, rej) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const tx = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const db = await open(); return new Promise<T>((res, rej) => { const r = f(db.transaction(STORE, mode).objectStore(STORE)); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); };
 
+export type WorldKind = 'original' | 'city' | 'custom';
+/** Which world to load. Meridian (original, licence-clean) is the default. */
+export const worldKind = (): WorldKind => { try { const v = localStorage.getItem(FLAG); return v === 'custom' || v === 'city' ? v : 'original'; } catch { return 'original'; } };
+export const setKind = (k: WorldKind) => { try { localStorage.setItem(FLAG, k); } catch { /* ignore */ } };
 export const customActive = () => { try { return localStorage.getItem(FLAG) === 'custom'; } catch { return false; } };
 export async function loadCustomWorld(): Promise<CustomWorld | null> { try { return ((await tx('readonly', s => s.get('active'))) as CustomWorld | undefined) ?? null; } catch { return null; } }
 export async function saveCustomWorld(w: CustomWorld) { await tx('readwrite', s => s.put(w, 'active')); try { localStorage.setItem(FLAG, 'custom'); } catch { /* ignore */ } }
 export async function clearCustomWorld() { try { localStorage.removeItem(FLAG); await tx('readwrite', s => s.delete('active')); } catch { /* ignore */ } }
-export const worldId = (w: CustomWorld | null) => w ? `${w.name}:${w.buffer.byteLength}:${w.scale}` : 'city';
+export const worldId = (w: CustomWorld | null) => w ? `${w.name}:${w.buffer.byteLength}:${w.scale}` : worldKind() === 'city' ? 'city' : 'meridian';
 
 export interface GlbInfo { tris: number; meshes: number; w: number; d: number; h: number; }
 /** Parse a file just to measure it (size in model units, triangle count). */
@@ -30,6 +34,12 @@ export async function inspectGlb(buffer: ArrayBuffer): Promise<GlbInfo> {
 const CSS = `
 #wi{margin-top:14px;font:500 14px "Space Grotesk",system-ui,sans-serif;color:#9fb2c2}
 #wi button,#wi label.btn{padding:9px 14px;border-radius:10px;border:1px solid #1d3a4c;background:#0d1b26;color:#cfe3f1;font:600 14px "Space Grotesk",system-ui,sans-serif;cursor:pointer;display:inline-block;margin-right:8px}
+#wi .wl{font:600 11px "JetBrains Mono",monospace;letter-spacing:2px;text-transform:uppercase;color:#8fa3b5;margin-bottom:8px}
+#wi .wr{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+#wi .wr button,#wi .wr label.btn{margin:0;text-align:left;display:flex;flex-direction:column;gap:3px;background:rgba(12,24,33,.7)}
+#wi .wr i{font:400 12px "Space Grotesk",sans-serif;color:#8fa3b5}
+#wi .wr .on{border-color:#3fd0ff;box-shadow:0 0 0 1px #3fd0ff inset}
+#wi .wr :focus-visible{outline:2px solid #ffb020;outline-offset:2px}
 #wi .dlg{position:fixed;inset:0;z-index:40;background:rgba(2,6,10,.78);display:grid;place-items:center}
 #wi .card{width:min(560px,92vw);background:#0a1219;border:1px solid #3fd0ff;border-radius:16px;padding:22px;color:#e8f0f6}
 #wi .card h3{margin:0 0 10px;font:700 18px "JetBrains Mono",monospace;color:#3fd0ff}
@@ -43,11 +53,10 @@ const CSS = `
 export function mountWorldImport(host: HTMLElement, current: CustomWorld | null) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const box = document.createElement('div'); box.id = 'wi';
-  box.innerHTML = current
-    ? `Flying in <b>${current.name}</b> (your own world, scale ×${current.scale}). <button data-a="city">Back to the built-in city</button>`
-    : `<label class="btn">Use your own world (.glb)<input type="file" accept=".glb,model/gltf-binary" hidden></label><span>A city, park or any 3D scene. It stays in this browser; import it on the Quest too.</span>`;
+  const k = current ? 'custom' : worldKind();
+  box.innerHTML = `<div class="wl">World</div><div class="wr"><button data-w="original" class="${k === 'original' ? 'on' : ''}"><b>Meridian</b><i>Downtown, park, stadium, building site</i></button><button data-w="city" class="${k === 'city' ? 'on' : ''}"><b>Classic city</b><i>The first city (test build only)</i></button><label class="btn ${k === 'custom' ? 'on' : ''}"><b>${current ? current.name : 'Your own world'}</b><i>${current ? `Scale ×${current.scale} · pick another .glb` : 'Import a .glb file'}</i><input type="file" accept=".glb,model/gltf-binary" hidden></label></div>`;
   host.appendChild(box);
-  box.querySelector('[data-a=city]')?.addEventListener('click', async () => { await clearCustomWorld(); location.reload(); });
+  box.querySelectorAll<HTMLElement>('[data-w]').forEach(b => b.addEventListener('click', async () => { const w = b.dataset.w as WorldKind; if (w === k) return; if (current) await clearCustomWorld(); setKind(w); location.reload(); }));
   box.querySelector<HTMLInputElement>('input[type=file]')?.addEventListener('change', async e => {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; (e.target as HTMLInputElement).value = '';
     const dlg = document.createElement('div'); dlg.className = 'dlg'; dlg.innerHTML = `<div class="card"><h3>Reading ${f.name}…</h3></div>`; box.appendChild(dlg);

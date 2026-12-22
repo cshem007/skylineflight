@@ -1,3 +1,4 @@
+import { MEDAL_COLOR, type Medal } from './logbook';
 import type { Objective, Result } from './missions';
 
 export interface Extras { objective?: Objective | null; target?: { x: number; y: number; on: boolean; dist: number } | null; flash?: number; result?: Result | null; resultKey?: string }
@@ -105,7 +106,7 @@ export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: Hu
   g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(40, h - 96, 160, 26); g.fillStyle = '#fff'; g.fillRect(200, h - 89, 6, 12);
   g.fillStyle = bc; g.fillRect(44, h - 92, 152 * s.battery, 18);
   T(`${Math.round(s.battery * 100)}%`, 220, h - 74, 30, bc);
-  if (s.voltage !== undefined) T(`${s.voltage.toFixed(1)} V · ${(s.cellV ?? 0).toFixed(2)} V/cell`, 290, h - 74, 20, (s.cellV ?? 4) < 3.5 ? '#FFB020' : 'rgba(255,255,255,.85)', 'left', 600);
+  if (s.voltage !== undefined) T(`${s.voltage.toFixed(1)} V · ${(s.cellV ?? 0).toFixed(2)} V/cell`, 318, h - 74, 20, (s.cellV ?? 4) < 3.5 ? '#FFB020' : 'rgba(255,255,255,.85)', 'left', 600);
   if (s.fps) T(`${Math.round(s.fps)} FPS`, w - 40, 124, 18, s.fps < 60 ? '#FFB020' : '#5BE38C', 'right', 600);
   T(`FLIGHT ${fmt(s.flightTime)}`, 40, h - 36, 22, '#fff', 'left', 600);
   T(`CAM ${s.camTilt >= 0 ? '+' : ''}${Math.round(s.camTilt)}°`, 250, h - 36, 22, 'rgba(255,255,255,.8)', 'left', 600);
@@ -149,6 +150,14 @@ function drawExtras(g: CanvasRenderingContext2D, w: number, h: number, e: Extras
   g.restore();
 }
 
+/** Medal disc with ribbon. */
+function drawMedal(g: CanvasRenderingContext2D, x: number, y: number, r: number, m: Medal) {
+  g.save(); g.shadowBlur = 0; g.fillStyle = '#2B7FB8'; g.beginPath(); g.moveTo(x - r * 0.75, y - r * 1.9); g.lineTo(x - r * 0.1, y - r * 1.9); g.lineTo(x + r * 0.35, y - r * 0.5); g.lineTo(x - r * 0.25, y - r * 0.5); g.fill();
+  g.fillStyle = '#3FD0FF'; g.beginPath(); g.moveTo(x + r * 0.75, y - r * 1.9); g.lineTo(x + r * 0.1, y - r * 1.9); g.lineTo(x - r * 0.35, y - r * 0.5); g.lineTo(x + r * 0.25, y - r * 0.5); g.fill();
+  g.fillStyle = MEDAL_COLOR[m]; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = r * 0.12; g.beginPath(); g.arc(x, y, r * 0.74, 0, 7); g.stroke();
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.textAlign = 'center'; g.font = `700 ${r * 0.9}px ${MONO}`; g.fillText(m === 'gold' ? '1' : m === 'silver' ? '2' : '3', x, y + r * 0.33); g.restore();
+}
+
 function drawResult(g: CanvasRenderingContext2D, w: number, h: number, r: Result, key: string) {
   const T = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
   g.fillStyle = 'rgba(2,4,6,.55)'; g.fillRect(0, 0, w, h);
@@ -157,8 +166,10 @@ function drawResult(g: CanvasRenderingContext2D, w: number, h: number, r: Result
   g.strokeStyle = r.success ? 'rgba(91,227,140,.7)' : 'rgba(255,90,78,.7)'; g.lineWidth = 3; g.stroke();
   T(r.success ? 'MISSION COMPLETE' : 'MISSION OVER', x + 40, y + 52, 20, r.success ? '#5BE38C' : '#FF7A70');
   T(r.title, x + 40, y + 104, 44, '#fff', 'left', 700, SANS);
-  if (r.success) { T(r.newBest ? 'NEW BEST' : r.best !== null ? `best ${r.best}` : '', x + cw - 40, y + 52, 20, r.newBest ? '#FFB020' : '#8FA3B5', 'right'); }
+  if (r.success) { T(r.newBest ? 'NEW BEST' : r.best !== null ? `best ${r.best}` : '', r.medal ? x + cw - 130 : x + cw - 40, y + 52, 20, r.newBest ? '#FFB020' : '#8FA3B5', 'right'); }
   r.rows.forEach(([k, v], i) => { const yy = y + 160 + i * 48; T(k, x + 40, yy, 24, '#8FA3B5', 'left', 500, SANS); T(v, x + cw - 40, yy, 26, '#fff', 'right'); });
+  if (r.medal) { drawMedal(g, x + cw - 78, y + 92, 28, r.medal); }
+  if (r.xp) T(`+${r.xp} XP`, r.medal ? x + cw - 130 : x + cw - 40, y + 104, 24, '#3FD0FF', 'right');
   T(key, w / 2, y + ch - 28, 22, '#FFB020', 'center', 600);
 }
 
@@ -241,6 +252,7 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
     if (r.success && r.newBest) T('NEW BEST', x + cw - 32, y + 46, 26, '#FFB020', 'right');
     T(r.title, x + 32, y + 110, 48, '#fff', 'left', 700, SANS);
     rows.forEach(([a, b], i) => { const yy = y + 168 + i * 48; T(a, x + 32, yy, 30, '#9FB0BF', 'left', 500, SANS); T(b, x + cw - 32, yy, 34, '#fff', 'right'); });
+    if (r.medal) drawMedal(g, x + cw - 70, y + 74, 26, r.medal);
     T(e.resultKey ?? '', cx, y + ch - 22, 28, '#FFB020', 'center', 600);
     g.restore(); return;
   }

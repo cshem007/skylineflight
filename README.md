@@ -7,7 +7,7 @@ FPV drone simulator for **Meta Quest 3 / 3S** (WebXR) and **PC**, built with thr
 Open the GitHub Pages link in the Quest browser or on a PC. The app detects the device:
 
 - **Quest:** pick a drone, press **Enter VR**. You get a fixed FPV goggles screen in front of you. Squeeze both grips to recenter it.
-- **PC:** press **Fly on this screen**. Plug in a gamepad any time; it switches automatically.
+- **PC:** press **Open the cockpit**. Plug in a gamepad any time; it switches automatically.
 
 | Action | Keyboard | Gamepad | Quest |
 |---|---|---|---|
@@ -19,7 +19,21 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 | Camera tilt | R / F | LB / RB | grip L / R |
 | Pause menu (resume · respawn · restart · exit) | Esc / P | Start | left stick click |
 
-## The city
+## Worlds
+
+- **Meridian** (default): an original city generated in code by `src/citygen.ts` (no downloaded models or textures). About 730 x 730 m: downtown towers, brick mid-rise, houses, parks, an open parking garage, a building site with a crane, a stadium, a container yard, a viaduct and skybridges. Same city every time.
+- **Classic city**: the first city, kept for testing (see *Assets*: it must not ship).
+- **Your own world**: import a `.glb`.
+
+## Look, progress and performance
+
+- **Sky** (`src/sky.ts`): sun, clouds and stars baked into one panorama every 5 minutes and on weather changes; the same bake gives reflections. Graphics High adds city reflections and sun shadows.
+- **Gate run** uses a fixed course per world. Your best run is saved as a **ghost** you race next time, with the time difference shown at each gate.
+- **Medals** on gate run, photo hunt, line of sight, last 10 % and Skypark. The limits are first guesses and need play-testing.
+- **Logbook** (`src/logbook.ts`): air time, distance, medals, XP and rank, saved in this browser. Flights under 3 s are not logged.
+- **Frame-rate guard**: with Graphics on Auto, 3 s of low frame rate steps the preset down for that session.
+
+## Classic city
 
 About 710 x 898 m (4.5x the original). The original model sits in the middle; its half-buildings are extruded into solid ones, every gap is filled, and a ring road + street grid with 800 more buildings grows around it, connected to the model's own streets. Windows light up at night from your real clock. Beyond the edge a red geofence wall glows as you approach, and a distant skyline fills the horizon.
 
@@ -52,7 +66,7 @@ In the cockpit on a PC press **Flat planner**: a top-down map of the city. Click
 | Mission | Goal | Score |
 |---|---|---|
 | Free ride | Fly anywhere; land to log the flight | distance flown |
-| Gate run | Rings in order along the streets (course built from the street map, 8–12 gates) | time (lower is better) |
+| Gate run | Rings in order along the streets (fixed course built from the street map, up to 12 gates; race your ghost) | time (lower is better) |
 | Photo hunt | Frame 5 rooftop beacons in the centre of the shot and hold still until the shutter fires | framing + steadiness |
 | Line of sight | Controller view only; touch 5 checkpoints while keeping the drone visible; 10 s out of sight fails | time + sight penalty |
 | Last 10 % | Start 200+ m out with 12 % battery and strong gusts; land on the home pad | battery left + landing accuracy |

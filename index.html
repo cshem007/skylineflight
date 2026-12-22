@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Skyline FPV</title>
+  <meta name="theme-color" content="#04070a">
   <meta name="description" content="FPV drone simulator for Meta Quest 3 / 3S and PC.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,9 +21,9 @@
     </header>
 
     <section class="panel">
-      <div class="eyebrow">Detected device · <span id="device">PC</span></div>
-      <h1>Your cockpit is warming up</h1>
-      <p class="lede">Pick a drone, plan a route on the city table, choose a mission and launch. Everything happens inside the cockpit, in VR or on this screen.</p>
+      <div class="eyebrow"><span id="device">PC</span> · ready for take-off</div>
+      <h1>Fly like you mean&nbsp;it.</h1>
+      <p class="lede">Real drone handling over a living city. Race your own ghost, plan routes on the city table, or throw the rulebook away in Manual.</p>
       <div id="loading" class="loading">
         <div class="bar"><i id="bar"></i></div>
         <div id="loadmsg">Starting</div>
@@ -31,10 +32,13 @@
         <button id="fly" type="button" class="primary">Open the cockpit</button>
         <button id="vr" type="button" hidden>Enter VR</button>
       </div>
-      <p class="note">Street circuit · altitude limit 32 m · geofence over open blocks. Real local time drives the light.</p>
+      <p class="note">Altitude limit 120 m. Your local time sets the light.</p>
     </section>
 
-    <aside id="controls" class="controls"></aside>
+    <aside class="side">
+      <section id="log" class="card"></section>
+      <details class="card"><summary>Controls</summary><div id="controls" class="controls"></div></details>
+    </aside>
   </main>
   <div id="chip" class="chip" hidden><b>Drag</b> to look around. <b>Click</b> the city table to add a waypoint, drag a pin to move it, drag its arrow to change height, scroll to zoom. Pick a drone on your left, a mission on your right, then set <b>view, control and start mode</b> on the console screen, lift the red cover and press <b>LAUNCH</b>. <kbd>Ctrl Z</kbd> undo</div>
   <button id="vr2" type="button" class="vr2" hidden>Enter VR</button>

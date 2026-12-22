@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { Sky } from './sky';
+import { buildCity } from './citygen';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /** A world the player imported: a .glb file and the scale from the model's units to metres. */
@@ -26,16 +28,21 @@ export class World {
   city!: THREE.Object3D;   // the loaded city (world scale); the lobby clones it for the map table
   sun = new THREE.DirectionalLight(0xffffff, 2);
   hemi = new THREE.HemisphereLight(0xbfd8ff, 0x2a241c, 0.8);
-  private skyTex!: THREE.CanvasTexture;
+  private sky: Sky | null = null; private skyKey = '';
+  /** Reflections and sun shadows on the city (High graphics). The drone always gets reflections. */
+  private rich = false; envTex: THREE.Texture | null = null; envLevel = 1;
+  /** Called when the reflection texture was re-baked. */
+  onEnv: () => void = () => {};
   private groundMat!: THREE.MeshStandardMaterial;
   private night: THREE.MeshStandardMaterial[] = [];   // materials with lit windows
 
   custom = false;
+  original = false;          // Meridian, the city generated in code (src/citygen.ts)
   groundLevel = 0;           // street / floor height of this world, metres
   private lowLimit = 1.5;    // cells below this count as open ground
 
-  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld) {
-    this.custom = !!custom;
+  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld, original = false) {
+    this.custom = !!custom; this.original = original && !custom;
     onProgress(0.05, 'Starting physics');
     await RAPIER.init();
     this.physics = new RAPIER.World({ x: 0, y: 0, z: 0 }); // gravity handled by the flight model
@@ -46,8 +53,9 @@ export class World {
 
     onProgress(0.1, custom ? `Loading ${custom.name}` : 'Loading city');
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-    let gltf;
-    if (custom) {
+    let gltf: { scene: THREE.Object3D };
+    if (this.original) { onProgress(0.3, 'Building Meridian'); await new Promise(r => setTimeout(r, 30)); gltf = { scene: buildCity() }; }
+    else if (custom) {
       loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
       gltf = await loader.parseAsync(custom.buffer.slice(0), '');
     } else gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/city.glb`, e => { if (e.total) onProgress(0.1 + 0.6 * e.loaded / e.total, `Loading city · ${Math.round(e.loaded / e.total * 100)} %`); });
@@ -69,11 +77,12 @@ export class World {
       const m = o as THREE.Mesh; if (!m.isMesh) return;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       mats.forEach(mt => {
-        mt.side = THREE.DoubleSide; const ms = mt as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8;
+        if (!this.original) mt.side = THREE.DoubleSide; const ms = mt as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8;
         if (ms.emissiveMap && !this.night.includes(ms)) this.night.push(ms);                  // lit windows: strength follows the real time of day
         if (ms.name === 'road_strip' || ms.name === 'asphalt') { ms.polygonOffset = true; ms.polygonOffsetFactor = -2; ms.polygonOffsetUnits = -2; }   // road paint sits on the ground without flicker
       });
-      m.receiveShadow = true;
+      if ((mats[0] as THREE.Material).name === 'pool') return;                                // lamp light on the ground: not solid, no shadow
+      m.receiveShadow = true; m.castShadow = true;
       const pos = m.geometry.getAttribute('position'), idx = m.geometry.getIndex();
       const verts = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); verts.set([v.x, v.y, v.z], i * 3); this.bounds.expandByPoint(v); }
@@ -89,7 +98,7 @@ export class World {
     onProgress(0.85, 'Mapping no-fly zones');
     this.physics.step(); // build the broad phase before ray queries
     this.buildGrid();
-    this.pickHome();
+    if (this.original) { this.home.set(0, 0.35, 12); this.homeYaw = 0; } else this.pickHome();   // Meridian: the central plaza, facing the gate monument
     if (!custom) this.buildFarCity();
     this.buildFence();
     this.updateSky();                                  // apply lit windows now that the city is loaded
@@ -102,7 +111,7 @@ export class World {
 
   /** The skyline beyond the playable city: a ring of distant towers so the world does not end in a black void. Visual only. */
   private buildFarCity() {
-    const wall: THREE.MeshStandardMaterial[] = [], seen = new Set<string>();
+    const T = this.original ? 32 : 16, cc = this.bounds.getCenter(new THREE.Vector3()), wall: THREE.MeshStandardMaterial[] = [], seen = new Set<string>();
     this.city.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m && m.name.startsWith('bld_') && !seen.has(m.name)) { seen.add(m.name); wall.push(m); } });
     if (!wall.length) return;
     let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
@@ -112,9 +121,9 @@ export class World {
     for (let tries = 0; made < 1500 && tries < 9000; tries++) {
       const x = -2300 + rnd() * 4800, z = -2400 + rnd() * 4600;
       if (x > b.min.x - 40 && x < b.max.x + 40 && z > b.min.z - 40 && z < b.max.z + 40) continue;
-      const dist = Math.hypot(x - 145, z + 127), w = 24 + rnd() * 46, d = 24 + rnd() * 46;
+      const dist = Math.hypot(x - cc.x, z - cc.z), w = 24 + rnd() * 46, d = 24 + rnd() * 46;
       const h = THREE.MathUtils.clamp(34 * Math.exp((rnd() - 0.5) * 1.5) * (1 + dist / 1300), 26, 260), a = per[Math.floor(rnd() * wall.length)];
-      const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, y0 = -3, v = h / 16, uw = w / 16, ud = d / 16, o = rnd();
+      const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, y0 = -3, v = h / T, uw = w / T, ud = d / T, o = rnd();
       quad(a, [[x0, y0, z1], [x1, y0, z1], [x1, h, z1], [x0, h, z1]], [[o, 0], [o + uw, 0], [o + uw, v], [o, v]], [0, 0, 1]);
       quad(a, [[x1, y0, z0], [x0, y0, z0], [x0, h, z0], [x1, h, z0]], [[o, 0], [o + uw, 0], [o + uw, v], [o, v]], [0, 0, -1]);
       quad(a, [[x1, y0, z1], [x1, y0, z0], [x1, h, z0], [x1, h, z1]], [[o, 0], [o + ud, 0], [o + ud, v], [o, v]], [1, 0, 0]);
@@ -125,6 +134,7 @@ export class World {
     per.forEach((a, i) => {
       if (!a.pos.length) return;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2)); g.setIndex(a.idx);
+      if (wall[i].vertexColors) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(a.pos.length).fill(0.85), 3));
       const m = new THREE.Mesh(g, wall[i]); m.frustumCulled = false; this.scene.add(m);
     });
   }
@@ -149,11 +159,22 @@ export class World {
 
   setDroneRadius(r: number) { this.physics.removeCollider(this.collider, false); this.collider = this.physics.createCollider(RAPIER.ColliderDesc.ball(r).setRestitution(0.2).setFriction(0.4), this.body); }
 
+  /** Needs the renderer (the sky is baked on the GPU). Call before load(). */
+  initSky(renderer: THREE.WebGLRenderer, lite: boolean) { this.sky = new Sky(renderer, lite); this.scene.add(this.sky.mesh); }
+  /** High graphics: city reflections + sun shadows. Low / Medium: neither, to protect the Quest frame rate. */
+  setRich(on: boolean) {
+    this.rich = on; this.sun.castShadow = on; const s = this.sun.shadow;
+    if (on) { s.mapSize.set(2048, 2048); const c = s.camera; c.left = c.bottom = -95; c.right = c.top = 95; c.near = 10; c.far = 900; c.updateProjectionMatrix(); s.bias = -0.0006; s.normalBias = 0.12; s.intensity = 0.9; }
+    this.scene.environment = on ? this.envTex : null; this.updateSky();
+  }
+  private sunDir = new THREE.Vector3(0, 1, 0);
+  /** Keep the shadow area around the drone, moved in whole-texel steps so shadows do not shimmer. */
+  followSun(p: THREE.Vector3) {
+    if (!this.rich) return; const q = 190 / 2048 * 8, x = Math.round(p.x / q) * q, y = Math.round(p.y / q) * q, z = Math.round(p.z / q) * q;
+    this.sun.target.position.set(x, y, z); this.sun.position.set(x, y, z).addScaledVector(this.sunDir, 450); this.sun.target.updateMatrixWorld();
+  }
+
   private buildSky() {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-    this.skyTex = new THREE.CanvasTexture(c); this.skyTex.colorSpace = THREE.SRGBColorSpace;
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), new THREE.MeshBasicMaterial({ map: this.skyTex, side: THREE.BackSide, fog: false, depthWrite: false }));
-    this.scene.add(sky);
     this.groundMat = new THREE.MeshStandardMaterial({ color: 0x2b2f34, roughness: 1 });
     const ground = new THREE.Mesh(new THREE.CircleGeometry(3500, 48), this.groundMat);
     ground.rotation.x = -Math.PI / 2; ground.position.y = -3; this.scene.add(ground);
@@ -186,17 +207,22 @@ export class World {
     const day = THREE.MathUtils.clamp((elev + 0.12) / 0.45, 0, 1), dusk = Math.max(0, 1 - Math.abs(elev - 0.02) / 0.22);
     const top = new THREE.Color(0x03060e).lerp(new THREE.Color(0x2c6bb6), day);
     const hor = new THREE.Color(0x0b1424).lerp(new THREE.Color(0xc4d9ec), day).lerp(new THREE.Color(0xf0a070), dusk * 0.7);
-    const g = (this.skyTex.image as HTMLCanvasElement).getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 256);
     const w = this.weather, grey = new THREE.Color(0x8a9097).multiplyScalar(0.25 + 0.75 * day);
     if (w !== 'clear') { const k = w === 'overcast' ? 0.55 : 0.8; top.lerp(grey, k); hor.lerp(grey, k); }
-    gr.addColorStop(0, '#' + top.getHexString()); gr.addColorStop(0.5, '#' + hor.getHexString()); gr.addColorStop(0.52, '#202428'); gr.addColorStop(1, '#101214');
-    g.fillStyle = gr; g.fillRect(0, 0, 4, 256); this.skyTex.needsUpdate = true;
     const fogR = w === 'fog' ? [8, 220] : w === 'rain' ? [30, 650] : w === 'overcast' ? [150, 1600] : [250, 2500];
     this.scene.fog = new THREE.Fog(hor.getHex(), fogR[0], fogR[1]);
     const az = ((h - 6) / 12) * Math.PI - Math.PI / 2, el = Math.max(0.08, elev) * 1.1;
-    this.sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el) - 0.5).multiplyScalar(500);
+    this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el) - 0.5).normalize();
+    if (!this.rich) this.sun.position.copy(this.sunDir).multiplyScalar(500); else this.followSun(this.sun.target.position);
+    const key = `${w}:${Math.round(h * 12)}`;       // re-bake every 5 minutes of real time, or when the weather changes
+    if (this.sky && key !== this.skyKey) {
+      this.skyKey = key;
+      this.envTex = this.sky.bake({ sun: this.sunDir, top, hor, day, dusk, cloud: w === 'clear' ? 0.42 : w === 'overcast' ? 0.93 : 1, seed: d.getDate() * 3.7 + h * 0.04 });
+      this.envLevel = 0.35 + 0.65 * day; this.onEnv();
+    }
+    if (this.rich) this.scene.environment = this.envTex; this.scene.environmentIntensity = 0.8;
     this.sun.intensity = (0.25 + 2.2 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
-    this.hemi.intensity = 0.25 + 0.75 * day;
+    this.hemi.intensity = (0.25 + 0.75 * day) * (this.rich ? 0.75 : 1);
     this.groundMat.color.setHex(0x2b2f34).lerp(new THREE.Color(0x70757a), day);
     for (const m of this.night) m.emissiveIntensity = 1.15 * (1 - day) + 0.03;
   }
