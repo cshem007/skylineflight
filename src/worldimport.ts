@@ -10,15 +10,11 @@ const DB = 'skyline-worlds', STORE = 'w', FLAG = 'skyline.world';
 const open = () => new Promise<IDBDatabase>((res, rej) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const tx = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const db = await open(); return new Promise<T>((res, rej) => { const r = f(db.transaction(STORE, mode).objectStore(STORE)); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); };
 
-export type WorldKind = 'original' | 'city' | 'custom';
-/** Which world to load. Meridian (original, licence-clean) is the default. */
-export const worldKind = (): WorldKind => { try { const v = localStorage.getItem(FLAG); return v === 'custom' || v === 'city' ? v : 'original'; } catch { return 'original'; } };
-export const setKind = (k: WorldKind) => { try { localStorage.setItem(FLAG, k); } catch { /* ignore */ } };
 export const customActive = () => { try { return localStorage.getItem(FLAG) === 'custom'; } catch { return false; } };
 export async function loadCustomWorld(): Promise<CustomWorld | null> { try { return ((await tx('readonly', s => s.get('active'))) as CustomWorld | undefined) ?? null; } catch { return null; } }
 export async function saveCustomWorld(w: CustomWorld) { await tx('readwrite', s => s.put(w, 'active')); try { localStorage.setItem(FLAG, 'custom'); } catch { /* ignore */ } }
 export async function clearCustomWorld() { try { localStorage.removeItem(FLAG); await tx('readwrite', s => s.delete('active')); } catch { /* ignore */ } }
-export const worldId = (w: CustomWorld | null) => w ? `${w.name}:${w.buffer.byteLength}:${w.scale}` : worldKind() === 'city' ? 'city' : 'meridian';
+export const worldId = (w: CustomWorld | null) => w ? `${w.name}:${w.buffer.byteLength}:${w.scale}` : 'meridian';
 
 export interface GlbInfo { tris: number; meshes: number; w: number; d: number; h: number; }
 /** Parse a file just to measure it (size in model units, triangle count). */
@@ -53,10 +49,9 @@ const CSS = `
 export function mountWorldImport(host: HTMLElement, current: CustomWorld | null) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const box = document.createElement('div'); box.id = 'wi';
-  const k = current ? 'custom' : worldKind();
-  box.innerHTML = `<div class="wl">World</div><div class="wr"><button data-w="original" class="${k === 'original' ? 'on' : ''}"><b>Meridian</b><i>Downtown, park, stadium, building site</i></button><button data-w="city" class="${k === 'city' ? 'on' : ''}"><b>Classic city</b><i>The first city (test build only)</i></button><label class="btn ${k === 'custom' ? 'on' : ''}"><b>${current ? current.name : 'Your own world'}</b><i>${current ? `Scale ×${current.scale} · pick another .glb` : 'Import a .glb file'}</i><input type="file" accept=".glb,model/gltf-binary" hidden></label></div>`;
+  box.innerHTML = `<div class="wl">World</div><div class="wr"><button data-w="original" class="${!current ? 'on' : ''}"><b>Meridian</b><i>Downtown, park, stadium, building site</i></button><label class="btn ${current ? 'on' : ''}"><b>${current ? current.name : 'Your own world'}</b><i>${current ? `Scale ×${current.scale} · pick another .glb` : 'Import a .glb file'}</i><input type="file" accept=".glb,model/gltf-binary" hidden></label></div>`;
   host.appendChild(box);
-  box.querySelectorAll<HTMLElement>('[data-w]').forEach(b => b.addEventListener('click', async () => { const w = b.dataset.w as WorldKind; if (w === k) return; if (current) await clearCustomWorld(); setKind(w); location.reload(); }));
+  box.querySelector('[data-w]')!.addEventListener('click', async () => { if (current) { await clearCustomWorld(); location.reload(); } });
   box.querySelector<HTMLInputElement>('input[type=file]')?.addEventListener('change', async e => {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; (e.target as HTMLInputElement).value = '';
     const dlg = document.createElement('div'); dlg.className = 'dlg'; dlg.innerHTML = `<div class="card"><h3>Reading ${f.name}…</h3></div>`; box.appendChild(dlg);

@@ -22,7 +22,6 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 ## Worlds
 
 - **Meridian** (default): an original city generated in code by `src/citygen.ts` (no downloaded models or textures). About 730 x 730 m: downtown towers, brick mid-rise, houses, parks, an open parking garage, a building site with a crane, a stadium, a container yard, a viaduct and skybridges. Same city every time.
-- **Classic city**: the first city, kept for testing (see *Assets*: it must not ship).
 - **Your own world**: import a `.glb`.
 
 ## Look, progress and performance
@@ -32,12 +31,6 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 - **Medals** on gate run, photo hunt, line of sight, last 10 % and Skypark. The limits are first guesses and need play-testing.
 - **Logbook** (`src/logbook.ts`): air time, distance, medals, XP and rank, saved in this browser. Flights under 3 s are not logged.
 - **Frame-rate guard**: with Graphics on Auto, 3 s of low frame rate steps the preset down for that session.
-
-## Classic city
-
-About 710 x 898 m (4.5x the original). The original model sits in the middle; its half-buildings are extruded into solid ones, every gap is filled, and a ring road + street grid with 800 more buildings grows around it, connected to the model's own streets. Windows light up at night from your real clock. Beyond the edge a red geofence wall glows as you approach, and a distant skyline fills the horizon.
-
-For FPV: open parking garages, arch towers and sky bridges to fly through, an elevated highway, narrow alleys, and towers up to about 130 m. The altitude ceiling is the real 120 m limit. How it is built: `tools/city/`.
 
 ## Flight setup (cockpit console)
 
@@ -122,7 +115,7 @@ Pushing to `main` builds and deploys to GitHub Pages (`.github/workflows/deploy.
 
 ## Assets
 
-`public/assets/city.glb` is the Sketchfab "City" model (Standard license) plus generated geometry (see `tools/city/`), optimised with meshopt + WebP. The mesh names suggest it was extracted from another game, so it is used for development only; a properly licensed map replaces it before any public release.
+The city is generated in code (`src/citygen.ts`), so it has no third-party assets.
 
 ## Use your own world
 

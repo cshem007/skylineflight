@@ -41,8 +41,8 @@ export class World {
   groundLevel = 0;           // street / floor height of this world, metres
   private lowLimit = 1.5;    // cells below this count as open ground
 
-  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld, original = false) {
-    this.custom = !!custom; this.original = original && !custom;
+  async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld) {
+    this.custom = !!custom; this.original = !custom;
     onProgress(0.05, 'Starting physics');
     await RAPIER.init();
     this.physics = new RAPIER.World({ x: 0, y: 0, z: 0 }); // gravity handled by the flight model
@@ -51,15 +51,14 @@ export class World {
     this.buildSky();
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
-    onProgress(0.1, custom ? `Loading ${custom.name}` : 'Loading city');
-    const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
     let gltf: { scene: THREE.Object3D };
-    if (this.original) { onProgress(0.3, 'Building Meridian'); await new Promise(r => setTimeout(r, 30)); gltf = { scene: buildCity() }; }
-    else if (custom) {
+    if (custom) {
+      onProgress(0.1, `Loading ${custom.name}`);
+      const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
       loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
       gltf = await loader.parseAsync(custom.buffer.slice(0), '');
-    } else gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/city.glb`, e => { if (e.total) onProgress(0.1 + 0.6 * e.loaded / e.total, `Loading city · ${Math.round(e.loaded / e.total * 100)} %`); });
-    const city = gltf.scene;   // the built-in city file is in real metres
+    } else { onProgress(0.3, 'Building Meridian'); await new Promise(r => setTimeout(r, 30)); gltf = { scene: buildCity() }; }
+    const city = gltf.scene;
     if (custom) {
       // imported model: scale to metres, then drop it so its lowest ground (2nd percentile of vertex heights) sits at y = 0
       city.scale.setScalar(custom.scale); city.updateMatrixWorld(true);

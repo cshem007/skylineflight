@@ -6,7 +6,7 @@ import { Input } from './input';
 import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu } from './hud';
 import { Goggles } from './goggles';
 import { FlatPlanner } from './planner2d';
-import { customActive, loadCustomWorld, clearCustomWorld, mountWorldImport, worldId, worldKind, setKind } from './worldimport';
+import { customActive, loadCustomWorld, clearCustomWorld, mountWorldImport, worldId } from './worldimport';
 import { log, book, rank } from './logbook';
 import type { CustomWorld } from './world';
 import { planFromHash, loadPlanLocal, savePlanLocal, type Plan } from './plan';
@@ -64,7 +64,7 @@ const sound = new MotorSound();
 let lobby: Awaited<ReturnType<typeof createLobby>> | null = null;
 let briefing: Briefing | null = null;
 let state: AppState = 'boot';
-let WORLD_ID = 'city';
+let WORLD_ID = 'meridian';
 let planReady = false, flat: FlatPlanner | null = null;
 const flatBtn = document.createElement('button');
 flatBtn.textContent = '🗺  Flat planner (laptop)'; flatBtn.hidden = true;
@@ -251,11 +251,8 @@ rig.add(remote);
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
   const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
   let customW: CustomWorld | null = customActive() ? await loadCustomWorld() : null;
-  const linked = planFromHash()?.world, kindOf = { city: 'city', meridian: 'original' } as const;      // a shared route opens the city it was planned in
-  if (!customW && (linked === 'city' || linked === 'meridian')) setKind(kindOf[linked]);
-  const original = !customW && worldKind() === 'original';
   world.initSky(renderer, isQuest);
-  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined, original); }
+  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined); }
   catch (e) {
     if (!customW) throw e;
     console.error('custom world failed', e); await clearCustomWorld(); alert('Your world could not be loaded (' + (e as Error).message + '). Back to the built-in city.'); location.reload(); return;
@@ -269,10 +266,11 @@ rig.add(remote);
   const defaultRoute = [0.25, 0.5, 0.75, 1].map(f => path[Math.min(path.length - 1, Math.floor(path.length * f))]).map(p => ({ x: p.x, z: p.z }));
   const savedPlan = planFromHash() ?? loadPlanLocal();      // a plan from a shared link wins over the one saved in this browser
   lobby = await createLobby(renderer, { defaultRoute, city: world.city, home: world.home, deviceLabel: deviceName.toUpperCase(), onLaunch, groundAt: (x, z) => world.groundAt(x, z), lite: isQuest,
-    ...(customW || original ? { center: { x: (world.bounds.min.x + world.bounds.max.x) / 2, z: (world.bounds.min.z + world.bounds.max.z) / 2 }, extent: Math.max(world.bounds.max.x - world.bounds.min.x, world.bounds.max.z - world.bounds.min.z) * 1.03 } : {}),
+    ...({ center: { x: (world.bounds.min.x + world.bounds.max.x) / 2, z: (world.bounds.min.z + world.bounds.max.z) / 2 }, extent: Math.max(world.bounds.max.x - world.bounds.min.x, world.bounds.max.z - world.bounds.min.z) * 1.03 }),
     onPlanChange: wps => { if (planReady) savePlanLocal({ v: 1, world: WORLD_ID, wps }); } });
   planReady = true;
   if (savedPlan?.wps.length && savedPlan.world === WORLD_ID) lobby.setPlan(savedPlan.wps);
+  if (planFromHash()?.world === 'city') document.querySelector('#menu .note')!.textContent = 'That shared route was made for the first city, which has been removed. Plan a new one in Meridian.';
   if (planFromHash()) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
   const applyPlan = (p: Plan) => { lobby!.setPlan(p.wps); flat?.close(); };
   addEventListener('hashchange', () => { const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });

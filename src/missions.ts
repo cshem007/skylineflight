@@ -25,9 +25,9 @@ function label(text: string, color = '#FFB020') {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, toneMapped: false })); s.renderOrder = 10; return s;
 }
 /** Scores belong to one world: the same mission in another city is another course. */
-let worldTag = 'city';
+let worldTag = 'meridian';
 export const setMissionWorld = (id: string) => { worldTag = id; };
-function bestKey(id: string, drone: string) { return `skyline.best.${worldTag === 'city' ? '' : worldTag + '.'}${id}.${drone}`; }
+function bestKey(id: string, drone: string) { return `skyline.best.${worldTag}.${id}.${drone}`; }
 /** Seeded random numbers: every pilot, every run, gets the same course, so times can be compared. */
 function seeded(n: number) { let s = n | 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function shuffle<T>(a: T[], rnd: () => number) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
