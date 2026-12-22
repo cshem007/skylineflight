@@ -6,7 +6,7 @@
 #hub header { grid-area: top; display: flex; align-items: center; gap: 24px; }
 #hub .logo { display: flex; gap: 10px; align-items: center; color: var(--cyan); font-size: 18px; } #hub .logo b { color: var(--ink); }
 #hub nav { margin-left: auto; display: flex; gap: 4px; }
-#hub nav a { height: 38px; display: flex; align-items: center; padding: 0 14px; border-radius: 8px; color: var(--amber); text-decoration: none; font: 600 15px var(--display); } #hub nav a:hover { background: rgba(255,255,255,.1); }
+#hub nav a { pointer-events: auto; height: 38px; display: flex; align-items: center; padding: 0 14px; border-radius: 8px; color: var(--amber); text-decoration: none; font: 600 15px var(--display); } #hub nav a:hover { background: rgba(255,255,255,.1); }
 #hub nav button { height: 38px; padding: 0 14px; background: none; border: 0; border-radius: 8px; color: #c8d6e2; } #hub nav button:hover { background: rgba(255,255,255,.1); color: #fff; }
 #hub .rankbtn span { font: 600 13px var(--mono); color: var(--cyan); margin-left: 6px; } #hub nav [data-a=vr] { background: #0b2533; color: #9fe6ff; }
 #hub time { text-align: right; font: 600 13px var(--mono); color: #c8d6e2; } #hub time b { display: block; font-size: 20px; color: #fff; font-variant-numeric: tabular-nums; }
