@@ -6,6 +6,8 @@ import { CITY, FIELD, RWY, Scenery, SIZE, landAt, type Time } from './scenery';
 import { PlaneSound } from './sound';
 import { qualityPreset, settings } from '../settings';
 import { shape } from '../input';
+import { firstPad, looksLikeGamepad, padSticks, readAxis, readBinding } from '../academy/controls';
+import { activeProfile, anyDialog, ControllerUI, PadNav } from '../controllerui';
 
 const $ = (id: string) => document.getElementById(id)!, clamp = THREE.MathUtils.clamp, R2D = 57.29578;
 const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), q3s = /Quest 3S/i.test(navigator.userAgent), Q = qualityPreset(isQuest, q3s), lite = isQuest || Q.name === 'low';
@@ -19,8 +21,8 @@ type StartId = 'runway' | 'final' | 'air' | 'cold';
 const STARTS: { id: StartId; name: string; text: string }[] = [
   { id: 'runway', name: 'First take-off', text: 'Engine running, lined up on runway 36. The coach talks you through it.' }, { id: 'final', name: 'Land it', text: 'Two miles out, runway ahead. Every landing gets a score.' },
   { id: 'air', name: 'Over the city', text: 'Already flying at 2,000 ft beside Meridian. Just enjoy it.' }, { id: 'cold', name: 'Cold and dark', text: 'Everything is off. Start the aircraft yourself, step by step.' }];
-interface Opt { start: StartId; time: Time; wind: number; assist: boolean }
-const opt: Opt = { start: 'runway', time: 'day', wind: 0, assist: true }; try { Object.assign(opt, JSON.parse(localStorage.getItem('skyline.plane') ?? '{}')); } catch { /* defaults */ }
+interface Opt { start: StartId; time: Time; wind: number; help: 'easy' | 'real' | 'pedals'; up: 'down' | 'up' }
+const opt: Opt = { start: 'runway', time: 'day', wind: 0, help: 'easy', up: 'down' }; try { Object.assign(opt, JSON.parse(localStorage.getItem('skyline.plane') ?? '{}')); } catch { /* defaults */ }
 const save = () => { try { localStorage.setItem('skyline.plane', JSON.stringify(opt)); } catch { /* private window */ } };
 const wind = new THREE.Vector3(), world = { ground: S.solidAt, paved: S.paved, wind, turb: 0 }, inst = { qnh: 1013, bug: 0 };
 let state: 'load' | 'menu' | 'fly' | 'end' = 'load', view = 0, t = 0, endText = '', step = 0, stepT = 0, landed = 0, coachMsg = '', best = 0; try { best = +(localStorage.getItem('skyline.plane.best') ?? 0); } catch { /* none */ }
@@ -33,13 +35,14 @@ function begin(id: StartId) {
   else if (id === 'cold') { a.reset(0, Y, RWY.half - 30, 0); Object.assign(c, { park: true, master: false, mags: false, mixture: 0, trim: 0.12 }); a.running = false; a.rpm = 0; a.oilT = 18; a.oilP = 0; Object.assign(ship.lights, { landing: false, strobe: false, beacon: false }); }
   else if (id === 'final') { a.reset(-25, FIELD + 200, RWY.half - 300 + 3780, 0, 68 * KT, 0.0); a.vel.y = -1.8; c.flaps = 20; a.flap = 20; c.throttle = 0.36; a.rpm = 2000; c.trim = 0.30; }
   else { a.reset(CITY.x - 1500, 610 + CITY.y, CITY.z + 2300, 0.35, 105 * KT, 0.01); c.throttle = 0.66; a.rpm = 2350; c.trim = 0.05; }
-  state = 'fly'; step = 0; stepT = 0; landed = 0; endText = ''; view = 0; look.x = look.y = 0; inst.bug = 0; hold = null; needCenter = true; snd.start(); $('menu').hidden = true; vrMenu = -1;
+  fly.pitch = a.euler.pitch; fly.i = 0; fly.hdg = a.euler.hdg; fly.air = !a.onGround && a.ias > 20; fly.thr = NaN; fly.land = false; fly.idle = 9; yk.el = yk.ai = yk.ru = 0; intro = false; wipe(); state = 'fly'; step = 0; stepT = 0; landed = 0; endText = ''; view = 0; look.x = look.y = 0; inst.bug = 0; hold = null; needCenter = true; snd.start(); $('menu').hidden = true; delete $('menu').dataset.was; vrMenu = -1;
 }
-function finish(s: string, score = 0) { state = 'end'; endText = s; if (score > best) { best = score; try { localStorage.setItem('skyline.plane.best', String(best)); } catch { /* ignore */ } } if (renderer.xr.isPresenting) vrMenu = 0; else drawMenu(); }
+let intro = true; const ctlUi = new ControllerUI('plane'), nav = new PadNav(), wipe = () => { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); };
+function finish(s: string, score = 0) { state = 'end'; endText = s; if (score > best) { best = score; try { localStorage.setItem('skyline.plane.best', String(best)); } catch { /* ignore */ } } if (renderer.xr.isPresenting) vrMenu = 0; else { view = 1; look.x = a.euler.hdg * 0 + 0.9; look.y = 0.02; intro = true; drawMenu(); } }
 
 /* ---------- coach: one plain instruction at a time ---------- */
 function coach(dt: number) {
-  const kt = a.ias / KT, agl = (a.pos.y - 1.163 - landAt(a.pos.x, a.pos.z)) / FT, c = a.ctl, xr = renderer.xr.isPresenting, K = (pc: string, vr: string) => `<b>${xr ? vr : pc}</b>`; stepT += dt; const next = () => { step++; stepT = 0; snd.ding(); }; let m = '';
+  const kt = a.ias / KT, agl = (a.pos.y - 1.163 - landAt(a.pos.x, a.pos.z)) / FT, c = a.ctl, xr = renderer.xr.isPresenting, PAD: Record<string, string> = { W: 'RT', S: 'LT', '↓': 'pull the right stick back', '↑': 'pull the right stick back', Space: 'A', B: 'B', 'A / D': 'left stick' }, ez = opt.help === 'easy', pull = opt.up === 'up' ? '↑' : '↓', K = (pc: string, vr: string) => `<b>${xr ? vr : device === 'pad' ? PAD[pc] ?? pc : device === 'radio' ? (pc === 'W' || pc === 'S' ? 'throttle stick' : pc === '↓' || pc === '↑' ? 'pull the pitch stick back' : pc) : pc}</b>`; stepT += dt; const next = () => { step++; stepT = 0; snd.ding(); }; let m = '';
   if (landed) return landed < 90 ? 'Hold the centre line and brake gently. ' + K('Space', 'Left trigger') : '';
   if (a.stalled > 0.5 && !a.onGround) return 'Stall! Push the nose down, full power, wings level.'; if (kt > LIMITS.vno && !a.onGround) return 'Too fast for rough air. Raise the nose or reduce power.';
   if (opt.start === 'cold' && step < 5) {
@@ -47,9 +50,11 @@ function coach(dt: number) {
   }
   const k = step - (opt.start === 'cold' ? 5 : 0);
   if (opt.start === 'runway' || opt.start === 'cold') {
-    if (k === 0) { m = `Release the parking brake. ${K('B', 'X button')}`; if (!c.park) next(); } else if (k === 1) { m = `Full throttle. Keep straight with the pedals: ${K('A / D', 'left stick left / right')}`; if (kt > 50) next(); }
-    else if (k === 2) { m = `55 knots: pull back gently. ${K('↓', 'yoke towards you')}`; if (agl > 40) next(); } else if (k === 3) { m = `Hold 75 knots in the climb: now ${kt.toFixed(0)}. ${kt > 85 ? 'Raise the nose a little.' : kt < 66 ? 'Lower the nose.' : 'Good.'}`; if (agl > 900) next(); }
-    else if (k === 4) { m = `900 feet. Lower the nose to the horizon and set about 2,300 rpm. ${K('S', 'Left stick down')}`; if (Math.abs(a.vel.y) < 1.5 && a.rpm < 2450) next(); } else if (k === 5) { m = `Now trim until it flies itself. ${K('T nose up, G nose down', 'grip the trim wheel')}`; if (stepT > 14) next(); } else if (k === 6) { m = 'You are flying. The city is ahead on the right, mountains to the east, sea to the west.'; if (stepT > 9) next(); }
+    if (k === 0) { m = ez ? `Hold ${K('W', 'left stick up')} for full power. It steers straight by itself.` : `Release the parking brake. ${K('B', 'X button')}`; if (!c.park) next(); } else if (k === 1) { m = ez ? `Full power: keep holding ${K('W', 'left stick up')}. Lift off at 55 knots, now ${kt.toFixed(0)}.` : `Full throttle. Keep straight with the pedals: ${K('A / D', 'left stick left / right')}`; if (kt > 50) next(); }
+    else if (k === 2) { m = ez ? `Now hold ${K(pull, 'the yoke towards you')} until you leave the ground, then let go.` : `55 knots: pull back gently. ${K(pull, 'yoke towards you')}`; if (agl > 40) next(); } else if (k === 3) { m = ez ? `You are flying! Let go: it holds the nose where you leave it. ${K('← →', 'yoke left / right')} to turn. ${kt < 62 ? 'Nose down a little: slow.' : ''}` : `Hold 75 knots in the climb: now ${kt.toFixed(0)}. ${kt > 85 ? 'Raise the nose a little.' : kt < 66 ? 'Lower the nose.' : 'Good.'}`; if (agl > 900) next(); }
+    else if (k === 4) { m = `900 feet. Lower the nose to the horizon and set about 2,300 rpm. ${K('S', 'Left stick down')}`; if (Math.abs(a.vel.y) < 1.5 && a.rpm < 2450) next(); } else if (k === 5) { if (ez) next(); m = `Now trim until it flies itself. ${K('T nose up, G nose down', 'grip the trim wheel')}`; if (stepT > 14) next(); } else if (k === 6) { m = 'You are flying. The city is ahead on the right, mountains to the east, sea to the west.'; if (stepT > 9) next(); }
+  } else if (ez && fly.land && !a.onGround) {
+    m = agl < 30 ? 'Settling onto the runway. Keep it straight.' : kt < 56 ? `Slow: ${kt.toFixed(0)} knots. Let go, or add power: ${K('W', 'left stick up')}.` : `Landing help: hands off and it follows the lights to the runway. Take over any time. ${kt.toFixed(0)} knots.`;
   } else if (opt.start === 'final') {
     const past = a.pos.z < RWY.half - 80, d = Math.hypot(a.pos.x, a.pos.z - (RWY.half - 300)), g = Math.atan2(a.pos.y - FIELD - 1, d) * R2D;
     if (agl < 22 && Math.abs(a.pos.x) < 60) m = 'Throttle closed. Look far down the runway and slowly raise the nose.'; else if (kt < 57) m = `Too slow: ${kt.toFixed(0)} knots. Lower the nose and add power.`; else if (kt > 78) m = `${kt.toFixed(0)} knots is fast. Raise the nose a little, less power.`;
@@ -61,13 +66,13 @@ function judge(dt: number) {
   if (a.crashed) { snd.crash(); finish(S.solidAt(a.pos.x, a.pos.z) > landAt(a.pos.x, a.pos.z) + 3 ? 'You flew into a building.' : a.crashed); return; } const Tn = a.touchdown; if (!Tn || !a.onGround) return; landed += dt * 10; if (a.vel.length() > 2.5) return;
   const on = Math.abs(Tn.pos.x) < 17 && Math.abs(Tn.pos.z) < RWY.half + 60; if (!on) { finish(`Down in one piece, but not on the runway. Touchdown at ${Tn.fpm.toFixed(0)} ft/min.`); return; }
   const off = Math.abs(Tn.pos.x), past = Math.abs((RWY.half - 300) - Math.abs(Tn.pos.z)), s = Math.round(clamp(100 - Math.max(0, Tn.fpm - 90) * 0.14 - off * 2.2 - Math.max(0, past - 60) * 0.06 - Math.max(0, Tn.ias / KT - 62) * 1.2, 0, 100));
-  finish(`<b>${s} / 100</b>  ${s > 85 ? 'A real greaser.' : s > 65 ? 'Good landing.' : s > 40 ? 'Safe. The passengers noticed it.' : 'Any landing you walk away from…'}<br>Touchdown <b>${Tn.fpm.toFixed(0)} ft/min</b>, ${off.toFixed(1)} m from the centre line, at ${(Tn.ias / KT).toFixed(0)} knots.`, s);
+  finish(`<b>${s} / 100</b>  ${s > 85 ? 'A real greaser.' : s > 65 ? 'Good landing.' : s > 40 ? 'Safe. The passengers noticed it.' : 'Any landing you walk away from…'}<br>Touchdown <b>${Tn.fpm.toFixed(0)} ft/min</b>, ${off.toFixed(1)} m from the centre line, at ${(Tn.ias / KT).toFixed(0)} knots.${opt.help === 'easy' ? '<br>Flown with help. Ready for Realistic?' : ''}`, s);
 }
 
 /* ---------- laptop controls ---------- */
 const keys = new Set<string>(), look = { x: 0, y: 0 }; let zoom = 64, hold: { c: Control; y: number; x: number; v: number; moved: boolean } | null = null, drag: { x: number; y: number } | null = null, mouseYoke = false; const ndc = new THREE.Vector2(), ray = new THREE.Raycaster(), mouse = { x: 0, y: 0 };
 addEventListener('keydown', e => {
-  if (state === 'load') return; if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'fly') pause(); else if (state === 'menu' && a.pos.y > 1) resume(); return; } if (state !== 'fly') { if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) begin(opt.start); return; }
+  if (state === 'load' || anyDialog()) return; device = 'keys'; if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'fly') pause(); else if (state === 'menu' && a.pos.y > 1) resume(); return; } if (state !== 'fly') { if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) begin(opt.start); return; }
   keys.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.repeat) return; const c = a.ctl;
   if (e.code === 'KeyF') setFlaps(1); if (e.code === 'KeyV') setFlaps(-1); if (e.code === 'KeyB') act('park'); if (e.code === 'KeyC') { view = (view + 1) % 3; } if (e.code === 'KeyR') begin(opt.start); if (e.code === 'KeyY') { mouseYoke = !mouseYoke; flash(mouseYoke ? 'Mouse flies the yoke. Press Y to stop.' : 'Mouse yoke off.'); } if (e.code === 'KeyL') act('landing'); if (e.code === 'KeyH') helpOn = !helpOn; if (e.code === 'KeyX') look.x = look.y = 0; void c;
 });
@@ -91,16 +96,45 @@ gl.addEventListener('wheel', e => { e.preventDefault(); const c = pick(e), d = -
 
 let auto: ((a: Airplane) => void) | null = null;      // test pilot
 const yk = { el: 0, ai: 0, ru: 0 }; let padPrev: boolean[] = [];
+/** Easy flying: the stick points the nose and the bank, and the aircraft holds what you leave. */
+const fly = { pitch: 0, i: 0, hdg: 0, air: false, thr: NaN, land: false, idle: 9 }; let device: 'keys' | 'pad' | 'radio' = 'keys';
+function easy(dt: number, el: number, ai: number, ru: number) {
+  const c = a.ctl, e = a.euler, kt = a.ias / KT, h = a.pos.y - 1.163 - landAt(a.pos.x, a.pos.z); if (c.park && c.throttle > 0.3 && a.running) { c.park = false; flash('Parking brake released'); }
+  const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x)), steer = (t: number) => { const d = t - e.pitch; fly.i = clamp(fly.i + d * dt * 1.6, -0.6, 0.6); c.el = clamp(d * 4 - a.q * 1.3 + fly.i, -1, 0.9); };
+  if (a.onGround) {
+    if (Math.abs(ru) + Math.abs(ai) > 0.05 || a.vel.length() < 1) fly.hdg = e.hdg; const line = Math.abs(a.pos.x) < 17 && Math.abs(wrap(fly.hdg)) < 0.2 && !ru && !ai ? clamp(a.pos.x * 0.012, -0.12, 0.12) : 0;
+    c.ru = clamp(ru + ai * 0.5 + (ru || ai ? 0 : clamp(wrap((line ? 0 : fly.hdg) - e.hdg - line) * 4 - a.r * 1.6, -0.7, 0.7)), -1, 1); c.ai = clamp(-e.roll * 2 - a.p * 0.5, -1, 1); fly.air = false;
+    if (kt > 45 && (el > 0.05 || kt > 72) && !landed) steer(Math.max(el, 0.7) * 0.19 * clamp((kt - 45) / 10, 0.3, 1)); else { fly.i = 0; c.el = landed ? 0.12 : 0.05; } fly.pitch = Math.max(0.09, e.pitch); return;
+  }
+  if (!fly.air) { fly.air = true; fly.pitch = clamp(e.pitch, 0.1, 0.15); }
+  const top = Math.max(THREE.MathUtils.lerp(-0.09, 0.24, clamp((kt - (a.flap > 15 ? 46 : 51)) / 16, 0, 1)), h < 9 ? 0.14 : -1); fly.pitch = clamp(fly.pitch + el * dt * 0.17, -0.24, 0.24); if (fly.pitch > top) fly.pitch += (top - fly.pitch) * Math.min(1, dt * 3);     // never lets you pull into a stall
+  // landing help: near the runway, slow and pointing at it, the aircraft lines itself up, follows the lights and softens the touchdown. It also holds 65 knots while you leave the throttle alone. Any input overrides it.
+  const dir = Math.cos(e.hdg) > 0 ? 1 : -1, d = (a.pos.z - dir * (RWY.half - 300)) * dir, trk = Math.atan2(a.vel.x * dir, -a.vel.z * dir), over = Math.abs(a.pos.x) < 40 && Math.abs(a.pos.z) < RWY.half + 80; let help = 0;
+  fly.land = (c.throttle < 0.72 || fly.land && (c.throttle < 0.93 || fly.idle > 0.6)) && d > -700 && d < 5200 && h < Math.max(12, d * 0.0524 + (fly.land ? 200 : 90)) && Math.abs(a.pos.x) < 60 + Math.max(0, d) * 0.15 && Math.abs(trk) < 0.6;
+  if (fly.land) {
+    help = clamp((clamp(-a.pos.x * dir * 0.007, -0.35, 0.35) - trk) * 1.5, -0.3, 0.3); if (h < 3) help *= 0.3;
+    if (fly.idle > 1) { const want = h < 6 && over ? 0 : clamp(0.42 + (65 - kt) * 0.035 - (a.vel.y + 1.8) * 0.03, 0.08, 0.85); c.throttle += clamp(want - c.throttle, -0.5 * dt, 0.4 * dt); }
+    if (h < Math.max(9, -a.vel.y * 3) && over) { const sink = -(0.45 + h * 0.3); fly.pitch = clamp(e.pitch + (sink - a.vel.y) * 0.08 + el * 0.05, -0.05, 0.17); fly.i = clamp(fly.i, -0.3, 0.6); }
+    else if (!el) { const want = Math.max(0, d) * 0.0524 + 1, vy = -a.vel.length() * 0.0524 + clamp((want - h) * 0.08, -2.2, 2.2); fly.pitch = clamp(fly.pitch + clamp((vy - a.vel.y) * 0.05, -0.08, 0.08) * dt, -0.16, 0.16); }
+  }
+  if (h < 45) fly.pitch = Math.max(fly.pitch, -0.05 - h * 0.002);
+  if (help || Math.abs(ai) > 0.04 || Math.abs(ru) > 0.04 || Math.abs(e.roll) > 0.12) fly.hdg = e.hdg; const bank = ai * (h < 15 ? 0.25 : 0.6) + (help && !ai ? help : ai ? 0 : clamp(wrap(fly.hdg - e.hdg) * 1.5, -0.1, 0.1)); steer(Math.min(fly.pitch, top)); c.ai = clamp((bank - e.roll) * 2 - a.p * 0.6, -1, 1); c.ru = clamp(ru * 0.5 + a.beta * 4 - a.r * 0.1, -1, 1);
+}
 function controls(dt: number) {
-  const c = a.ctl, k = (x: string) => (keys.has(x) ? 1 : 0), kt = a.ias / KT; let el = k('ArrowDown') - k('ArrowUp'), ai = k('ArrowRight') - k('ArrowLeft'), ru = k('KeyD') - k('KeyA'), br = k('Space'), direct = false; const soft = clamp((62 / Math.max(kt, 1)) ** 2, 0.16, 0.85);
-  c.throttle = clamp(c.throttle + (k('KeyW') - k('KeyS')) * dt * 0.55, 0, 1); c.trim = clamp(c.trim + (k('KeyT') - k('KeyG')) * dt * 0.16, -1, 1);
-  const pad = renderer.xr.isPresenting ? null : [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected && p.axes.length >= 4);
-  if (pad) { const s = (i: number) => shape(pad.axes[i], 0.4), b = (i: number) => pad.buttons[i]?.pressed, ed = (i: number) => b(i) && !padPrev[i]; if (Math.abs(s(2)) + Math.abs(s(3)) + Math.abs(s(0)) > 0) { el = s(3); ai = s(2); ru = s(0); direct = true; } c.throttle = clamp(c.throttle + ((pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0)) * dt * 0.6, 0, 1); c.trim = clamp(c.trim + ((b(13) ? 1 : 0) - (b(12) ? 1 : 0)) * dt * 0.16, -1, 1); if (ed(5)) setFlaps(1); if (ed(4)) setFlaps(-1); if (ed(1)) act('park'); if (ed(3)) view = (view + 1) % 3; if (ed(9)) pause(); if (b(0)) br = 1; padPrev = pad.buttons.map(q => q.pressed); }
-  if (mouseYoke && !drag && !hold && !renderer.xr.isPresenting && !el && !ai) { el = clamp(mouse.y * 1.4, -1, 1); ai = clamp(mouse.x * 1.4, -1, 1); direct = true; }
-  if (vrYoke) { el = vrYoke.el; ai = vrYoke.ai; direct = true; } else if (vrStick) { el = vrStick.el * soft * 1.15; ai = vrStick.ai; ru = vrStick.ru; direct = true; } if (vrStick) { ru = vrStick.ru; br = Math.max(br, vrStick.br); }
-  if (auto) { auto(a); return; }
-  const g = direct ? 14 : 3.2, to = (o: number, n: number, b: number) => o + (n - o) * (1 - Math.exp(-dt * (n ? g : b))); yk.el = to(yk.el, vrYoke ? el : el * (vrStick ? 1 : soft), 7); yk.ai = to(yk.ai, ai * (direct ? 1 : 0.6), 7); yk.ru = to(yk.ru, ru, 6);
-  c.el = yk.el; c.ai = yk.ai; const bank = a.euler.roll; if (opt.assist && !a.onGround && !ai && Math.abs(bank) < 0.18) c.ai = clamp(c.ai - bank * 0.7 - a.p * 0.3, -0.25, 0.25); /* hands off: hold the wings level */ c.brake = br; let r = yk.ru; if (opt.assist) r += a.onGround ? clamp(-a.r * 2.6, -0.5, 0.5) : clamp(a.beta * 3.5 - a.r * 0.25 * 0, -0.45, 0.45); c.ru = clamp(r, -1, 1);
+  const c = a.ctl, xr = renderer.xr.isPresenting, k = (x: string) => (keys.has(x) ? 1 : 0), kt = a.ias / KT, flip = opt.up === 'up' ? -1 : 1; let el = (k('ArrowDown') - k('ArrowUp')) * flip, ai = k('ArrowRight') - k('ArrowLeft'), ru = k('KeyD') - k('KeyA'), br = k('Space'), direct = false; const soft = clamp((62 / Math.max(kt, 1)) ** 2, 0.16, 1) * 0.5;
+  const thr0 = c.throttle; c.throttle = clamp(c.throttle + (k('KeyW') - k('KeyS')) * dt * 0.55, 0, 1); c.trim = clamp(c.trim + (k('KeyT') - k('KeyG')) * dt * 0.16, -1, 1);
+  const pad = xr ? null : firstPad();
+  if (pad) {
+    const f = activeProfile(pad), s = padSticks(pad, f), std = looksLikeGamepad(pad), b = (i: number) => std && !!pad.buttons[i]?.pressed, now = [readBinding(pad, f.buttons.arm), readBinding(pad, f.buttons.back), readBinding(pad, f.buttons.menu), b(3), b(4), b(5)], ed = (i: number) => now[i] && !padPrev[i], trig = std ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0;
+    if (Math.abs(s.pitch) + Math.abs(s.roll) + Math.abs(s.yaw) + Math.abs(trig) > 0.05 || now.some(Boolean)) device = f.throttleSprings ? 'pad' : 'radio'; if (s.pitch || s.roll || s.yaw) { el = s.pitch ? -s.pitch * flip : el; ai = s.roll || ai; ru = s.yaw || ru; direct = true; }
+    if (f.throttleSprings) c.throttle = clamp(c.throttle + (trig + s.throttle) * dt * 0.7, 0, 1); else { const v = readAxis(pad, f.axes.throttle) * 0.5 + 0.5; if (Number.isNaN(fly.thr)) fly.thr = v; if (Math.abs(v - fly.thr) > 0.015) { c.throttle = v; fly.thr = v; device = 'radio'; } }
+    c.trim = clamp(c.trim + ((b(13) ? 1 : 0) - (b(12) ? 1 : 0)) * dt * 0.16, -1, 1); if (std ? now[0] : false) br = 1; if (!std && ed(0)) act('park'); if (ed(1)) { if (std) act('park'); else view = (view + 1) % 3; } if (ed(2)) { padPrev = now; pause(); return; } if (ed(3)) view = (view + 1) % 3; if (ed(4)) setFlaps(-1); if (ed(5)) setFlaps(1); padPrev = now;
+  }
+  if (mouseYoke && !drag && !hold && !xr && !el && !ai) { el = clamp(mouse.y * 1.4, -1, 1); ai = clamp(mouse.x * 1.4, -1, 1); direct = true; }
+  if (vrStick) { el = vrStick.el; ai = vrStick.ai; ru = vrStick.ru; br = Math.max(br, vrStick.br); direct = true; } if (vrYoke) { el = vrYoke.el; ai = vrYoke.ai; }
+  const g = direct ? 14 : 2.6, to = (o: number, n: number, b: number) => { const v = o + (n - o) * (1 - Math.exp(-dt * (n ? g : b))); return Math.abs(v) < 0.002 ? 0 : v; }, isEasy = opt.help === 'easy'; yk.el = to(yk.el, isEasy || vrYoke ? el : el * (direct ? soft * 1.7 : soft), 7); yk.ai = to(yk.ai, ai * (direct ? 1 : isEasy ? 0.8 : 0.6), 7); yk.ru = to(yk.ru, ru, 6); c.brake = br;
+  fly.idle = c.throttle !== thr0 || k('KeyW') || k('KeyS') || device === 'radio' || hold?.c.id === 'throttle' || hands.some(q => q.hold?.id === 'throttle') ? 0 : fly.idle + dt; if (auto) { auto(a); return; } if (isEasy) { easy(dt, yk.el, yk.ai, yk.ru); return; }
+  c.el = clamp(yk.el, -1, 1); c.ai = yk.ai; let r = yk.ru; if (opt.help === 'real') r += a.onGround ? clamp(-a.r * 2.6, -0.5, 0.5) : clamp(a.beta * 3.5, -0.45, 0.45); c.ru = clamp(r, -1, 1);
 }
 
 /* ---------- headset ---------- */
@@ -128,18 +162,20 @@ function center() { const f = renderer.xr.getFrame(), r = renderer.xr.getReferen
 async function enterVR() { try { const s = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); renderer.xr.setFramebufferScaleFactor(Q.name === 'low' ? 0.85 : 1); await renderer.xr.setSession(s); renderer.xr.setFoveation(Q.foveation); begin(opt.start); s.addEventListener('end', () => { hands.forEach(h => { h.pad = null; h.hold = null; }); vrMenu = -1; vrStick = vrYoke = null; pause(); }); } catch (e) { console.warn(e); const b = document.querySelector('[data-a=vr]'); if (b) b.textContent = 'VR could not start'; } }
 
 /* ---------- menu ---------- */
-let vrOk = false; const pause = () => { state = 'menu'; keys.clear(); drawMenu(true); }, resume = () => { state = 'fly'; $('menu').hidden = true; snd.start(); };
+let vrOk = false; const pause = () => { state = 'menu'; keys.clear(); drawMenu(true); }, resume = () => { state = 'fly'; $('menu').hidden = true; delete $('menu').dataset.was; snd.start(); };
 function drawMenu(paused = false) {
-  const el = $('menu'), seg = (k: keyof Opt, o: [string, unknown][]) => `<div class="seg">${o.map(([n, v], i) => `<button type="button" data-o="${k}" data-i="${i}" aria-pressed="${opt[k] === v}">${n}</button>`).join('')}</div>`, O: Record<string, [string, unknown][]> = { time: [['Day', 'day'], ['Evening', 'evening'], ['Night', 'night']], wind: [['Calm', 0], ['8 knots', 8], ['16 knots', 16]], assist: [['Automatic', true], ['My feet', false]] };
+  const el = $('menu'), fd = (document.activeElement as HTMLElement | null)?.dataset ?? {}, foc = fd.s ? `[data-s=${fd.s}]` : fd.o ? `[data-o=${fd.o}][data-i="${fd.i}"]` : '', seg = (k: keyof Opt, o: [string, unknown][]) => `<div class="seg">${o.map(([n, v], i) => `<button type="button" data-o="${k}" data-i="${i}" aria-pressed="${opt[k] === v}">${n}</button>`).join('')}</div>`, O: Record<string, [string, unknown][]> = { time: [['Day', 'day'], ['Evening', 'evening'], ['Night', 'night']], wind: [['Calm', 0], ['8 knots', 8], ['16 knots', 16]], help: [['Easy', 'easy'], ['Realistic', 'real'], ['Realistic + pedals', 'pedals']], up: [['Nose down (pilot)', 'down'], ['Nose up', 'up']] };
   el.innerHTML = `<h1>${state === 'end' ? (a.crashed ? 'That was the end' : 'Landed') : paused ? 'Paused' : 'Skyline Pilot'}</h1>${state === 'end' ? `<p class="res">${endText}${best ? `<br>Your best landing: <b>${best}</b>` : ''}</p>` : paused ? '' : '<p>A light aircraft with a cockpit that works: every knob, switch and gauge.</p>'}
     <div class="starts">${STARTS.map(s => `<button type="button" data-s="${s.id}" aria-pressed="${s.id === opt.start}">${s.name}<span>${s.text}</span></button>`).join('')}</div>
-    <div class="opts"><span>Light</span>${seg('time', O.time)}<span>Wind</span>${seg('wind', O.wind)}<span>Pedals</span>${seg('assist', O.assist)}</div>
-    <div class="go">${paused && state === 'menu' ? '<button type="button" data-a="resume" class="fly">Continue</button><button type="button" data-a="fly">Start again</button>' : `<button type="button" data-a="fly" class="fly">${state === 'end' ? 'Fly again' : 'Fly'}</button>`}${vrOk ? '<button type="button" data-a="vr">Enter VR</button>' : ''}</div><p style="margin:0;font-size:14px"><a href="./">Back to the drones</a></p>`;
-  el.hidden = false; el.onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset; if (d.s) { opt.start = d.s as StartId; save(); drawMenu(paused); } else if (d.o) { (opt as unknown as Record<string, unknown>)[d.o] = O[d.o][+d.i!][1]; save(); if (d.o === 'time') light(); drawMenu(paused); } else if (d.a === 'fly') begin(opt.start); else if (d.a === 'resume') resume(); else if (d.a === 'vr') void enterVR(); };
+    <div class="opts"><span>Light</span>${seg('time', O.time)}<span>Wind</span>${seg('wind', O.wind)}<span>Flying</span>${seg('help', O.help)}<span>Up arrow, stick forward</span>${seg('up', O.up)}</div>
+    <div class="go">${paused && state === 'menu' ? '<button type="button" data-a="resume" class="fly">Continue</button><button type="button" data-a="fly">Start again</button>' : `<button type="button" data-a="fly" class="fly">${state === 'end' ? 'Fly again' : 'Fly'}</button>`}<button type="button" data-a="ctl">Controller</button>${vrOk ? '<button type="button" data-a="vr">Enter VR</button>' : ''}</div><p style="margin:0;font-size:14px"><a href="./">Back to the drones</a></p>`;
+  el.hidden = false; el.onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset; if (d.s) { opt.start = d.s as StartId; save(); drawMenu(paused); } else if (d.o) { (opt as unknown as Record<string, unknown>)[d.o] = O[d.o][+d.i!][1]; save(); if (d.o === 'time') light(); drawMenu(paused); } else if (d.a === 'fly') begin(opt.start); else if (d.a === 'resume') resume(); else if (d.a === 'vr') void enterVR(); else if (d.a === 'ctl') ctlUi.open(); };
+  if (el.dataset.was !== state + paused) { el.dataset.was = state + paused; el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); const n = el.querySelector('.res b'), top = parseInt(n?.textContent ?? ''); if (n && /\/ 100/.test(n.textContent!) && !matchMedia('(prefers-reduced-motion: reduce)').matches) { const t0 = performance.now(), up = () => { const q = Math.min(1, (performance.now() - t0) / 900); n.textContent = `${Math.round(top * (1 - (1 - q) ** 3))} / 100`; if (q < 1) requestAnimationFrame(up); }; up(); } }
+  if (foc) el.querySelector<HTMLElement>(foc)?.focus();
 }
 const light = () => { S.setTime(opt.time); renderer.toneMappingExposure = opt.time === 'night' ? 1.15 : 0.9; ship.day.k = opt.time === 'day' ? 0.08 : opt.time === 'evening' ? 0.35 : 1; };
 $('menubtn').onclick = () => { if (state === 'fly') pause(); };
-$('help').innerHTML = [['↑ ↓ ← →', 'yoke (↓ pulls up)'], ['W S', 'throttle'], ['A D', 'pedals'], ['Space', 'brakes'], ['F V', 'flaps down, up'], ['T G', 'trim nose up, down'], ['B', 'parking brake'], ['Mouse', 'drag to look, use any knob'], ['Wheel', 'zoom'], ['Y', 'mouse flies the yoke'], ['C', 'outside view'], ['R', 'start again'], ['H', 'hide this list']].map(([k, s]) => `<div class="row"><kbd>${k}</kbd><span>${s}</span></div>`).join('');
+$('help').innerHTML = [['↑ ↓ ← →', 'nose and bank'], ['W S', 'throttle'], ['A D', 'pedals'], ['Space', 'brakes'], ['F V', 'flaps down, up'], ['T G', 'trim nose up, down'], ['B', 'parking brake'], ['Mouse', 'drag to look, use any knob'], ['Wheel', 'zoom'], ['Y', 'mouse flies the yoke'], ['C', 'outside view'], ['R', 'start again'], ['H', 'hide this list']].map(([k, s]) => `<div class="row"><kbd>${k}</kbd><span>${s}</span></div>`).join('');
 
 /* ---------- screens inside the cockpit ---------- */
 const F = '"Space Grotesk", system-ui, sans-serif', M = '"JetBrains Mono", ui-monospace, monospace'; let scrT = 0, coachKey = '';
@@ -152,7 +188,7 @@ function drawScreen() {
   g.fillStyle = '#0a1016'; g.fillRect(0, H, 640, 280); rows.forEach(([n, v], i) => { const x = 24 + (i % 2) * 316, y = H + 38 + Math.floor(i / 2) * 90; g.textAlign = 'left'; g.font = `600 24px ${F}`; g.fillStyle = '#9fb4c4'; g.fillText(n, x, y); g.font = `700 44px ${M}`; g.fillStyle = '#fff'; g.fillText(v, x, y + 44); }); tex.needsUpdate = true;
 }
 function drawCoach(html: string) {
-  const vr = renderer.xr.isPresenting, el = $('coach'); el.hidden = vr || !html || state !== 'fly'; if (!vr) { if (html !== coachMsg) el.innerHTML = coachMsg = html; ship.coach.mesh.visible = false; return; }
+  const vr = renderer.xr.isPresenting, el = $('coach'); el.hidden = vr || !html || state !== 'fly'; if (!vr) { if (html !== coachMsg) { const same = html.replace(/[\d.,]+/g, '') === coachMsg.replace(/[\d.,]+/g, ''); el.innerHTML = coachMsg = html; if (!same) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); } } ship.coach.mesh.visible = false; return; }
   const key = vrMenu >= 0 ? `m${vrMenu}${state}` : html; ship.coach.mesh.visible = !!key; if (key === coachKey) return; coachKey = key; const { cv, tex } = ship.coach, g = cv.getContext('2d')!; g.clearRect(0, 0, 1024, 512); g.textBaseline = 'alphabetic';
   const plain = (s: string) => s.replace(/<br>/g, ' ').replace(/<[^>]+>/g, ''), wrap = (s: string, y: number, z: number) => { g.font = `600 ${z}px ${F}`; let l = ''; const L: string[] = []; for (const w of s.split(' ')) { if (g.measureText(l + w).width > 940) { L.push(l); l = ''; } l += w + ' '; } L.push(l); L.forEach((q, i) => g.fillText(q.trim(), 42, y - (L.length - 1 - i) * z * 1.3)); return L.length; };
   if (vrMenu >= 0) { g.fillStyle = 'rgba(6,12,18,.94)'; g.beginPath(); g.roundRect(0, 0, 1024, 512, 30); g.fill(); g.textAlign = 'left'; let y = 60; if (state === 'end') { g.fillStyle = '#ffb020'; wrap(plain(endText).slice(0, 110), 90, 34); y = 140; } const sz = state === 'end' ? 46 : 56; MENU.forEach((s, i) => { if (i === vrMenu) { g.fillStyle = '#14506a'; g.fillRect(20, y - 36 + i * sz, 984, sz); } g.fillStyle = '#fff'; g.font = `${i === vrMenu ? 700 : 500} 38px ${F}`; g.fillText(i === 0 && state === 'end' ? 'Fly again' : s, 42, y + i * sz); }); }
@@ -170,6 +206,7 @@ function placeCam(dt: number) {
 function tick(dt: number) { controls(dt); a.update(dt, world); const lim = SIZE / 2 - 1200; if (Math.abs(a.pos.x) > lim || Math.abs(a.pos.z) > lim) flash('Edge of the map: turn back.'); judge(dt); }
 function frame() {
   const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; frames++; t += dt; if (raw > 0) fpsAvg += (1 / raw - fpsAvg) * 0.05; if (state === 'load') return; const xr = renderer.xr.isPresenting;
+  if (state !== 'fly' && !xr) { if (!anyDialog()) nav.update($('menu'), () => { if (state === 'menu' && !intro) resume(); }); if (intro && view === 1) look.x += dt * 0.07; }
   vrInput(dt); if (state === 'fly' && vrMenu < 0) { tick(dt); }
   ship.root.position.copy(a.pos); ship.root.quaternion.copy(a.quat); ship.update(a, dt, inst); const nk = S.night, pl = ship.lights.panel && a.ctl.master; ship.panel.light(nk > 0.6 ? (pl ? 0.8 : 0.1) : nk > 0.2 ? 0.85 : 0.95); ship.root.updateMatrixWorld(true); placeCam(dt); rig.updateMatrixWorld(true); cam.getWorldPosition(camW); S.update(a.pos, camW, wind, t);
   if (state === 'fly' && helpOn && !a.onGround && (helpT += dt) > 14) helpOn = false; $('help').hidden = !helpOn || state !== 'fly' || xr; if ((scrT -= dt) < 0) { scrT = 0.2; drawScreen(); } flashT -= dt; const line = state === 'fly' ? (flashT > 0 ? flashS : coach(dt)) : ''; drawCoach(line);
@@ -184,4 +221,4 @@ async function boot() {
   const go = opt.start; begin(go); state = 'menu'; view = 1; look.x = 0.5; look.y = 0.02; drawMenu(); $('load').hidden = true; renderer.setAnimationLoop(frame); snd.volume = settings.v.volume;
 }
 boot().catch(e => { console.error(e); $('loadmsg').textContent = 'Something went wrong while loading. Reload the page to try again.'; });
-(window as unknown as { __plane: unknown }).__plane = { a, S, opt, inst, look, THREE, renderer, hands, rig, cam, begin, act, setFlaps, get ship() { return ship; }, get state() { return state; }, get frames() { return frames; }, get fps() { return fpsAvg; }, get line() { return coachMsg; }, get step() { return step; }, value, tick, get vrMenu() { return vrMenu; }, set view(v: number) { view = v; }, get end() { return endText; }, set zoom(v: number) { zoom = v; }, set auto(f: typeof auto) { auto = f; }, yk, wind, run(sec: number) { const L: string[] = []; for (let i = 0; i < sec * 60 && state === 'fly'; i++) { tick(1 / 60); flashT -= 1 / 60; const m = coach(1 / 60).replace(/<[^>]+>/g, '').replace(/[\d,.]+/g, '#'); if (m && !L.includes(m)) L.push(m); } return L; }, center() { needCenter = true; } };
+(window as unknown as { __plane: unknown }).__plane = { a, S, opt, inst, look, THREE, renderer, hands, rig, cam, begin, act, setFlaps, get ship() { return ship; }, get state() { return state; }, get frames() { return frames; }, get fps() { return fpsAvg; }, get line() { return coachMsg; }, get step() { return step; }, value, tick, get vrMenu() { return vrMenu; }, set view(v: number) { view = v; }, get end() { return endText; }, set zoom(v: number) { zoom = v; }, set auto(f: typeof auto) { auto = f; }, yk, wind, get device() { return device; }, run(sec: number) { const L: string[] = []; for (let i = 0; i < sec * 60 && state === 'fly'; i++) { tick(1 / 60); flashT -= 1 / 60; const m = coach(1 / 60).replace(/<[^>]+>/g, '').replace(/[\d,.]+/g, '#'); if (m && !L.includes(m)) L.push(m); } return L; }, center() { needCenter = true; } };

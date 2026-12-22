@@ -3,6 +3,7 @@ import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
 import './hub.css';
+import { anyDialog } from './controllerui';
 
 /** The laptop home screen: everything the VR panel does, as a normal flat interface over the live city. */
 export interface HubState { droneIdx: number; missionIdx: number }
@@ -14,6 +15,7 @@ export interface HubHost {
   drawMap(cv: HTMLCanvasElement): string;   // paints the small route map, returns its summary text
   enterVR(): void;
   mountWorlds(el: HTMLElement): void;
+  controller(): void;
 }
 interface M { id: string; name: string; text: string; manual?: boolean }
 export const MISSIONS: M[] = [
@@ -50,7 +52,7 @@ export class Hub {
     this.el.id = 'hub'; this.el.hidden = true;
     this.el.innerHTML = `
 <header><div class="logo"><svg width="24" height="24" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>Skyline FPV</b></div>
-<nav><a href="./plane.html">Fly a plane</a><button type="button" data-a="log" class="rankbtn"></button><button type="button" data-a="settings">Settings</button><button type="button" data-a="full">Full screen</button><button type="button" data-a="vr" hidden>Enter VR</button></nav>
+<nav><a href="./plane.html">Fly a plane</a><button type="button" data-a="log" class="rankbtn"></button><button type="button" data-a="ctl">Controller</button><button type="button" data-a="settings">Settings</button><button type="button" data-a="full">Full screen</button><button type="button" data-a="vr" hidden>Enter VR</button></nav>
 <time><b></b><span></span></time></header>
 <section class="missions" aria-label="Missions"></section>
 <div class="stage" title="Drag to turn the drone"></div>
@@ -74,7 +76,7 @@ export class Hub {
     st.addEventListener('pointermove', e => { if (this.dragging) { this.spin += (e.clientX - x) * 0.01; x = e.clientX; } });
     for (const n of ['pointerup', 'pointercancel']) st.addEventListener(n, () => { this.dragging = false; });
     addEventListener('keydown', e => {
-      if (!this.open || this.dlg.open || e.repeat && e.code === 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!this.open || anyDialog() || e.repeat && e.code === 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return;
       const c = e.code, t = e.target as HTMLElement;
       if (c === 'ArrowLeft') this.act('prev'); else if (c === 'ArrowRight') this.act('next');
       else if (c === 'ArrowUp') this.move(-1); else if (c === 'ArrowDown') this.move(1);
@@ -84,9 +86,9 @@ export class Hub {
     setInterval(() => this.clock(), 1000); this.clock();
     document.addEventListener('fullscreenchange', () => { this.$('[data-a=full]').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
   }
-  show() { this.open = true; this.el.hidden = false; this.render(); }
+  show() { const was = this.open; this.open = true; this.el.hidden = false; this.render(); if (!was) { this.el.classList.remove('enter'); void this.el.offsetWidth; this.el.classList.add('enter'); } }
   hide() { this.open = false; this.el.hidden = true; if (this.dlg.open) this.dlg.close(); }
-  get dialogOpen() { return this.dlg.open; }
+  get dialogOpen() { return anyDialog(); }
   move(d: number) { this.pick('missionIdx', (this.host.state.missionIdx + d + MISSIONS.length) % MISSIONS.length); }
 
   act(a: string) {
@@ -94,7 +96,7 @@ export class Hub {
     if (a === 'prev' || a === 'next') this.pick('droneIdx', (s.droneIdx + (a === 'next' ? 1 : -1) + DRONES.length) % DRONES.length);
     else if (a === 'launch') this.host.launch();
     else if (a === 'map') this.host.openMap();
-    else if (a === 'vr') this.host.enterVR();
+    else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') this.host.controller();
     else if (a === 'close') this.dlg.close();
     else if (a === 'full') {
       if (document.fullscreenElement) void document.exitFullscreen();
@@ -112,7 +114,7 @@ export class Hub {
     const o = OPTIONS.find(o => o.key === key), val = key === 'view' || key === 'startMode' ? v : o!.choices[+v];
     settings.set(key as 'view', val as 'fpv'); if (this.dlg.open) this.options(); else this.setup();
   }
-  private pick(k: keyof HubState, v: number) { if (this.host.state[k] === v) return; this.host.state[k] = v; this.host.onChange(); this.render(); }
+  private pick(k: keyof HubState, v: number) { if (this.host.state[k] === v) return; const d = v - this.host.state[k]; this.host.state[k] = v; this.host.onChange(); this.render(); this.el.classList.remove('enter'); const e = k === 'droneIdx' ? this.$('.who') : this.$('.missions [aria-pressed=true] .mt'); e.classList.remove('swap', 'swapl'); void e.offsetWidth; e.classList.add(d > 0 ? 'swap' : 'swapl'); }
   private clock() { const n = new Date(); this.$('time b').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); this.$('time span').textContent = n.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); }
 
   render() {

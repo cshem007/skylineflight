@@ -17,3 +17,9 @@
 #menubtn { position: fixed; right: 16px; top: 16px; z-index: 3; height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(6,12,18,.85); }
 @media (max-width: 700px) { #menu { padding: 24px 16px; background: rgba(4,7,10,.8); } #help { display: none; } }
 @media (max-height: 800px) { #menu { gap: 14px; padding-top: 16px; padding-bottom: 16px; justify-content: flex-start; } .starts button { padding: 7px 14px; } #help { gap: 4px; } }
+#fade { position: fixed; inset: 0; z-index: 8; background: #04070a; opacity: 0; pointer-events: none; }
+.starts button, .seg button, #menu .go button, #menubtn { transition: background .18s, border-color .18s, transform .15s, padding .18s; } #menu .go button:hover { transform: translateY(-2px); } #menu .go button:active, #menubtn:active { transform: scale(.97); } .starts [aria-pressed=true] { padding-left: 22px; }
+@media (prefers-reduced-motion: no-preference) {
+  #fade.go { animation: wipe .7s ease-out; } @keyframes wipe { from { opacity: 1; } } #coach.pop { animation: coachin .3s cubic-bezier(.2,.9,.3,1); } @keyframes coachin { from { opacity: 0; transform: translate(-50%, -14px); } } #help { animation: slide .4s .5s both; }
+  #menu.enter > * { animation: slide .45s cubic-bezier(.2,.9,.3,1) both; } #menu.enter > :nth-child(2) { animation-delay: .05s; } #menu.enter > :nth-child(3) { animation-delay: .1s; } #menu.enter > :nth-child(4) { animation-delay: .16s; } #menu.enter > :nth-child(n+5) { animation-delay: .22s; }
+}

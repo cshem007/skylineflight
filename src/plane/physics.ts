@@ -102,7 +102,8 @@ export class Airplane {
       Mx += o.y * fz - o.z * fy; My += o.z * fx - o.x * fz; Mz += o.x * fy - o.y * fx;
     }); else this.load = [0, 0, 0];
     this.air = touch ? 0 : this.air + h; this.onGround = touch;
-    for (const [x, y, z, name] of HARD) { const px = this.t2.set(y, -z, -x).applyQuaternion(this.quat).add(this.pos); if (px.y < env.ground(px.x, px.z)) { this.crashed = this.crashed ?? (name === 'propeller' ? 'The propeller hit the ground.' : name === 'cabin' || name === 'belly' ? 'You flew into the ground or a building.' : `The ${name} hit something.`); } }
+    for (const [x, y, z, name] of HARD) { const px = this.t2.set(y, -z, -x).applyQuaternion(this.quat).add(this.pos); const deep = env.ground(px.x, px.z) - px.y; if (deep > 0) { if (name === 'tail' && deep < 0.4) { const kx = gu + this.q * z - this.r * y, ky = gv + this.r * x - this.p * z, kz = gw + this.p * y - this.q * x, vn = kx * ux + ky * uy + kz * uz; if (vn > -3) { const N = clamp(70000 * deep - 5000 * vn, 0, 30000); X += ux * N; Z += uz * N; My += z * ux * N - x * uz * N; this.squeal = 1; continue; } }   // a light touch only scrapes
+       this.crashed = this.crashed ?? (name === 'propeller' ? 'The propeller hit the ground.' : name === 'cabin' || name === 'belly' ? 'You flew into the ground or a building.' : `The ${name} hit something.`); } }
     // ---- integrate ----
     this.p += (Mx - (IZ - IY) * this.q * this.r) / IX * h; this.q += (My - (IX - IZ) * this.p * this.r) / IY * h; this.r += (Mz - (IY - IX) * this.p * this.q) / IZ * h;
     const fw = this.f.set(Y, -Z, -X).applyQuaternion(this.quat); this.vel.addScaledVector(fw, h / MASS); this.vel.y -= G * h; this.pos.addScaledVector(this.vel, h);

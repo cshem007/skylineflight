@@ -1,3 +1,4 @@
+import { ControllerUI, padOverride } from './controllerui';
 import * as THREE from 'three';
 import { World, ALT_LIMIT } from './world';
 import { DRONES } from './drones';
@@ -60,7 +61,7 @@ const immHud = new THREE.Mesh(visorGeo, new THREE.MeshBasicMaterial({ map: goggl
 immHud.renderOrder = 999; immHud.visible = false; xrCam.add(immHud);
 
 const world = new World();
-const input = new Input();
+const input = new Input(); input.override = padOverride; const ctlUi = new ControllerUI('drone');
 const sound = new MotorSound();
 let vr: VrHub | null = null;
 let state: AppState = 'boot';
@@ -288,7 +289,7 @@ rig.add(remote);
     state: pickState, onChange: () => { savePick(); swapHero(); },
     launch: () => { sound.start(); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
-    mountWorlds: el => mountWorldImport(el, customW)
+    mountWorlds: el => mountWorldImport(el, customW), controller: () => ctlUi.open()
   });
   hub.vr = vrSupported;
   if (vrSupported) vr = new VrHub(renderer, rig, {
