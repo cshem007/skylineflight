@@ -14,8 +14,7 @@ import type { CustomWorld } from './world';
 import { planFromHash, loadPlanLocal, savePlanLocal, type Plan, type PlanWp } from './plan';
 import { MotorSound } from './audio';
 import { aimGimbal, buildDrone, buildRemote, setReflections, spinProps, type DroneModel } from './models';
-import { createLobby } from './lobby';
-import { Briefing } from './briefing';
+import { VrHub, type Brief } from './vrhub';
 import { createMission, setMissionWorld, PhotoHunt, type Mission, type MissionEnv, type Waypoint } from './missions';
 import { settings, qualityPreset, guard } from './settings';
 import './style.css';
@@ -63,8 +62,7 @@ immHud.renderOrder = 999; immHud.visible = false; xrCam.add(immHud);
 const world = new World();
 const input = new Input();
 const sound = new MotorSound();
-let lobby: Awaited<ReturnType<typeof createLobby>> | null = null;
-let briefing: Briefing | null = null;
+let vr: VrHub | null = null;
 let state: AppState = 'boot';
 let WORLD_ID = 'meridian';
 let hub: Hub | null = null;
@@ -132,28 +130,28 @@ function tickClock() {
   $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 setInterval(tickClock, 1000); tickClock();
-addEventListener('gamepadconnected', () => { controlsHelp(); lobby?.setDeviceLabel(isQuest ? deviceName.toUpperCase() : 'PC · GAMEPAD'); });
+addEventListener('gamepadconnected', () => { controlsHelp(); });
 addEventListener('gamepaddisconnected', controlsHelp);
 
 /* ---------- state changes ---------- */
-/** Home: the VR cockpit inside the headset, the flat hangar screen everywhere else. */
+/** Home: the VR panel inside the headset, the flat hangar screen everywhere else. */
 function goHome() {
   endFlight(); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
   menuOpen = false; menuBtn.hidden = true; hudEl.style.pointerEvents = 'none'; remote.visible = false;
-  if (renderer.xr.isPresenting && lobby) { state = 'lobby'; hub!.hide(); flat?.close(); stopAttract(); lobby.setDrone(pickState.droneIdx); lobby.setMission(pickState.missionIdx); lobby.setPlan(route); lobby.enter(); }
-  else { state = 'hub'; lobby?.leave(); hub!.show(); }
+  if (renderer.xr.isPresenting && vr) { state = 'lobby'; hub!.hide(); flat?.close(); stopAttract(); if (droneMesh) droneMesh.visible = false; immHud.visible = false; vr.enter(); }
+  else { state = 'hub'; vr?.leave(); hub!.show(); }
 }
 const waypoints = (): Waypoint[] => route.map(w => ({ ...w, action: ACTIONS[w.act] ?? ACTIONS[0] }));
 function onLaunch(c: LaunchConfig) {
   if (mission) endFlight();
-  cfg = c; pickState.droneIdx = c.droneIdx; pickState.missionIdx = c.missionIdx; savePick(); lobby?.leave(); hub?.hide(); flat?.close(); state = 'briefing'; briefT = 0;
+  cfg = c; pickState.droneIdx = c.droneIdx; pickState.missionIdx = c.missionIdx; savePick(); hub?.hide(); flat?.close(); state = 'briefing'; briefT = 0;
   const m = createMission(c.missionIdx, c.waypoints);
-  if (renderer.xr.isPresenting) { stopAttract(); briefing!.show({ drone: DRONES[c.droneIdx], mission: m.name, objectives: m.objectives, view: m.forceView ?? c.view, controls: controlRows().slice(0, 7), startKey: startKey() }); }
+  if (renderer.xr.isPresenting) { stopAttract(); if (vr) { if (!vr.active) vr.enter(); vr.showBrief(vrBrief = { mission: m.name, objectives: m.objectives, ready: false }); } }
   else { $('brief').innerHTML = `<h1>${m.name}</h1>${m.objectives.map(o => `<p>${o}</p>`).join('')}<div class="bar"><i></i></div>`; $('brief').hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => { const b = $('brief').querySelector('i'); if (b) b.style.width = '100%'; })); }
   mission = m; launchQueued = false;
   prepareFlight();
 }
-let briefT = 0;
+let briefT = 0, vrBrief: Brief | null = null;
 const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringify(pickState)); } catch { /* ignore */ } };
 /** Runs during the 3 s briefing: builds the drone model, compiles shaders, builds the mission course. */
 let prepared = false;
@@ -173,7 +171,7 @@ function prepareFlight() {
   try { world.scene.add(mission!.group); mission!.setup(env()); }
   catch (e) { console.error('mission setup failed, falling back to free ride', e); mission!.dispose(); mission = createMission(0, []); world.scene.add(mission.group); mission.setup(env()); }
   perf.setupMs = Math.round(performance.now() - t0);
-  const done = () => { prepared = true; };
+  const done = () => { prepared = true; if (vrBrief && state === 'briefing') { vrBrief.ready = true; vr?.redraw(); } };
   droneMesh.visible = true;                                       // visible objects only get compiled
   const comp = renderer.compileAsync(world.scene, droneCam);      // compile shaders now, not at the first flight frame
   droneMesh.visible = false; comp.then(done, done);
@@ -189,7 +187,7 @@ function startFlight() {
   if (droneMesh) droneMesh.visible = true;
   autoRthDone = mission!.id === 'last10';
   if (!renderer.xr.isPresenting) { stopAttract(); $('brief').hidden = true; $('keys').innerHTML = controlRows().map(([k, v]) => `<div class="row"><kbd>${k}</kbd><span>${v}</span></div>`).join(''); }
-  state = 'flight'; needRecenter = true; sound.start();
+  vr?.leave(); vrBrief = null; state = 'flight'; needRecenter = true; sound.start();
 }
 function endFlight() {
   bookTrip();
@@ -267,7 +265,7 @@ rig.add(remote);
   }
   WORLD_ID = worldId(customW); setMissionWorld(WORLD_ID);
   world.onEnv = () => { if (droneMesh) setReflections(droneMesh, world.envTex, world.envLevel); if (heroDrone) setReflections(heroDrone, studio, 1.1); };
-  bar(0.9, 'Building the cockpit');
+  bar(0.9, 'Preparing the hangar');
   // a default 4-point route along the streets (never inside a building)
   const walk = world.streetWalk(world.home, 0); let far = -1, fd = 0; walk.dist.forEach((d, k) => { if (d > fd && d < 340) { fd = d; far = k; } });
   const path = far >= 0 ? walk.pathTo(far) : [world.home.clone()];
@@ -275,13 +273,10 @@ rig.add(remote);
   const savedPlan = planFromHash() ?? loadPlanLocal();      // a plan from a shared link wins over the one saved in this browser
   const fallback = defaultRoute.map((p, i) => ({ x: p.x, z: p.z, alt: Math.min(ALT_LIMIT, Math.max([14, 22, 30, 18][i % 4], Math.ceil(Math.max(0, world.groundAt(p.x, p.z) || 0) + 10))), spd: 8, act: [2, 0, 4, 1][i % 4] }));
   route = savedPlan && savedPlan.world === WORLD_ID && savedPlan.wps.length ? savedPlan.wps : fallback;
-  if (vrSupported) lobby = await createLobby(renderer, { defaultRoute, city: world.city, home: world.home, deviceLabel: deviceName.toUpperCase(), onLaunch, groundAt: (x, z) => world.groundAt(x, z), lite: isQuest,
-    ...({ center: { x: (world.bounds.min.x + world.bounds.max.x) / 2, z: (world.bounds.min.z + world.bounds.max.z) / 2 }, extent: Math.max(world.bounds.max.x - world.bounds.min.x, world.bounds.max.z - world.bounds.min.z) * 1.03 }),
-    onPlanChange: wps => { if (!planReady || state !== 'lobby') return; route = wps.map(({ x, z, alt, spd, act }) => ({ x, z, alt, spd, act })); saveRoute(); } });
   planReady = true;
   if (planFromHash()?.world === 'city') document.querySelector('#menu .note')!.textContent = 'That shared route was made for the first city, which has been removed. Plan a new one in Meridian.';
   if (planFromHash()) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
-  const applyPlan = (p: Plan) => { if (p.world !== WORLD_ID) return; route = p.wps; saveRoute(); flat?.close(); if (state === 'lobby') lobby!.setPlan(route); else if (state === 'hub') hub!.render(); };
+  const applyPlan = (p: Plan) => { if (p.world !== WORLD_ID) return; route = p.wps; saveRoute(); flat?.close(); if (state === 'lobby') vr!.redraw(); else if (state === 'hub') hub!.render(); };
   addEventListener('hashchange', () => { const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
   flat = new FlatPlanner({
     heightGrid: () => world.heightGrid(), groundAt: (x, z) => world.groundAt(x, z), home: world.home,
@@ -296,7 +291,11 @@ rig.add(remote);
     mountWorlds: el => mountWorldImport(el, customW)
   });
   hub.vr = vrSupported;
-  briefing = new Briefing(renderer);
+  if (vrSupported) vr = new VrHub(renderer, rig, {
+    state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
+    onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), start: () => { launchQueued = true; }, back: goHome,
+    exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex
+  });
   applyQuality();
   world.setWeather(settings.v.weather as 'clear');
   setInterval(() => world.updateSky(), 60000);
@@ -331,7 +330,7 @@ function menuItems(): MenuItem[] {
   if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
   it.push({ label: fm.phase === 'crashed' ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
   it.push({ label: 'Restart mission', act: retryMission });
-  it.push({ label: renderer.xr.isPresenting ? 'Exit to cockpit' : 'Exit to hangar', act: goHome });
+  it.push({ label: 'Exit to hangar', act: goHome });
   return it;
 }
 function menuModel(): Menu | null {
@@ -502,7 +501,7 @@ function extras(cam: THREE.Camera): Extras {
     const k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1;
     target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) };
   }
-  return { objective: mission ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: `${startKey()}  retry mission    ·    ${exitKey()}  ${renderer.xr.isPresenting ? 'back to cockpit' : 'back to hangar'}` };
+  return { objective: mission ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
 }
 function hudState(): HudState {
   const e = new THREE.Euler().setFromQuaternion(droneCam.quaternion, 'YXZ');
@@ -553,23 +552,14 @@ function frame() {
   }
   input.update();
 
-  if (state === 'lobby') { lobby!.update(); return; }
+  if (state === 'lobby' || (state === 'briefing' && xr)) { vrHome(dt); return; }
   if (state === 'boot' || state === 'hub') { if (state === 'hub') padHub(); if (!flat?.open) attract(dt); return; }
   if (state === 'briefing' && !xr) {                               // laptop: a short title card while shaders compile, then straight in
     briefT += dt; attract(dt); if (briefT > 1.4 && prepared) startFlight();
     return;
   }
-  if (state === 'briefing') {
-    briefing!.update(dt, innerWidth / innerHeight);
-    if (input.justPressed('arm')) launchQueued = true;              // pressed early: launch as soon as checks finish
-    if (briefing!.ready && prepared && launchQueued) { launchQueued = false; startFlight(); }
-    renderer.render(briefing!.scene, briefing!.camera);
-    hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
-    return;
-  }
-
   simulate(dt);
-  if (state !== 'flight') return;          // simulate() may have sent us back to the lobby
+  if (state !== 'flight') return;          // simulate() may have sent us back to the hangar
   if (xr && mission?.done) view = 'fpv';   // results read best on the goggles screen
   updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); world.updateFence(fm.pos); world.followSun(fm.pos); watchFps(raw, xr);
 
@@ -633,11 +623,12 @@ function frame() {
 /* ---------- start screen: a slow orbit over the city with a drone in the foreground ---------- */
 let heroDrone: DroneModel | null = null, heroT = 0, heroSize = 0.3, heroIn = 0, studio: THREE.Texture | null = null;
 const heroCam = new THREE.PerspectiveCamera(42, 16 / 9, 0.05, 5000), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function studioTex() { return studio ??= new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture; }
 /** The chosen drone, lit by studio reflections so it reads well at any hour of the day. */
 function swapHero() {
-  stopAttract(); studio ??= new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
+  stopAttract();
   heroDrone = buildDrone(DRONES[pickState.droneIdx].id); const z = new THREE.Box3().setFromObject(heroDrone).getSize(new THREE.Vector3()); heroSize = Math.hypot(z.x, z.z);
-  setReflections(heroDrone, studio, 1.1); world.scene.add(heroDrone); heroIn = still ? 1 : 0;
+  setReflections(heroDrone, studioTex(), 1.1); world.scene.add(heroDrone); heroIn = still ? 1 : 0;
 }
 function attract(dt: number) {
   if (!heroDrone) swapHero(); const drone = heroDrone!;
@@ -665,6 +656,15 @@ function watchFps(raw: number, xr: boolean) {
   slowT = 1 / raw < rate * 0.85 ? slowT + raw : Math.max(0, slowT - raw * 2);
   if (slowT > 3 && qualityPreset(isQuest, isQuest3S).name !== 'low') { guard.drop++; slowT = -4; applyQuality(); resize(); }
 }
+/** VR home and pre-flight: standing at the launch point in the city, panel in front. */
+function vrHome(dt: number) {
+  const h = world.home, g = world.groundAt(h.x, h.z); rig.position.set(h.x, Number.isNaN(g) ? h.y : g, h.z); rig.rotation.set(0, world.homeYaw, 0); rig.updateMatrixWorld(true); remote.visible = false;
+  if (input.justPressed('recenter')) vr!.recenter();
+  const s = input.sticks; vr!.update(dt, { p: imm.headP, q: imm.headQ, has: imm.has }); vr!.keys({ nav: input.nav, side: Math.abs(s.yaw) > Math.abs(s.roll) ? s.yaw : s.roll, a: input.justPressed('arm'), b: input.justPressed('rth') });
+  if (state === 'briefing' && prepared && launchQueued) { launchQueued = false; startFlight(); return; }
+  tmpV.copy(rig.position); tmpV.y += 1.6; world.updateWeather(dt, tmpV); world.followSun(rig.position);
+  renderer.render(world.scene, xrCam);
+}
 function renderLog() { $('log').innerHTML = logbookHtml(); }
 function renderFeed(rt: THREE.WebGLRenderTarget) {
   if (droneMesh) droneMesh.visible = false;
@@ -680,9 +680,8 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); droneCam.aspect = w / h; droneCam.updateProjectionMatrix(); losCam.aspect = w / h; losCam.updateProjectionMatrix();
   const dpr = Math.min(devicePixelRatio, 2); hudCanvas.width = Math.round(w * dpr); hudCanvas.height = Math.round(h * dpr);
-  lobby?.resize();
 }
 addEventListener('resize', resize);
 
 // test hook: lets automated checks read and drive the sim
-(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), lobby: () => lobby, hub: () => hub, flat: () => flat, get route() { return route; } };
+(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), vr: () => vr, hub: () => hub, flat: () => flat, get route() { return route; } };

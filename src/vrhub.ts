@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+import { DRONES } from './drones';
+import { OPTIONS, settings, type SettingsValues } from './settings';
+import { log, rank, MEDAL_COLOR } from './logbook';
+import { bestOf } from './missions';
+import { MISSIONS, LINE, type HubState } from './hub';
+import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
+import { buildDrone, setReflections, spinProps, type DroneModel } from './models';
+import type { PlanWp } from './plan';
+
+// The VR home screen. You stand at the launch point in the real city, with one curved panel in front of you and the drone floating in front of it.
+// Everything is within a comfortable glance: nothing is behind you or needs reaching for.
+export interface VrHost {
+  state: HubState; route(): PlanWp[]; setRoute(w: PlanWp[]): void; flat(): FlatPlanner;
+  groundAt(x: number, z: number): number; controls(): [string, string][];
+  onChange(): void; launch(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
+}
+export interface Brief { mission: string; objectives: string[]; ready: boolean }
+type Page = 'home' | 'map' | 'settings' | 'log' | 'brief';
+interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
+
+const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;
+const SANS = '"Space Grotesk", system-ui, sans-serif', MONO = '"JetBrains Mono", ui-monospace, monospace';
+const MIN = 31;   // px on the panel = 1 degree of view, Meta's minimum for readable text in a headset
+const INK = '#F2F7FB', SOFT = '#BCCBD8', CYAN = '#3FD0FF', AMBER = '#FFB020', LINEC = '#24404F';
+
+/** Piece of the curved screen covering canvas pixels x..x+w, y..y+h, at radius r, seen from the inside. */
+function patch(x: number, y: number, w: number, h: number, r: number) {
+  const n = Math.max(2, Math.ceil(w / 48)), p: number[] = [], uv: number[] = [], ix: number[] = [];
+  for (let i = 0; i <= n; i++) { const a = ((x + w * i / n) / W - 0.5) * ARC; for (const v of [y, y + h]) { p.push(Math.sin(a) * r, (0.5 - v / H) * PH, -Math.cos(a) * r); uv.push(i / n, v === y ? 1 : 0); } if (i < n) { const k = i * 2; ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); return g;
+}
+
+export class VrHub {
+  group = new THREE.Group(); active = false; page: Page = 'home';
+  private cv = document.createElement('canvas'); private g: CanvasRenderingContext2D; private tex: THREE.CanvasTexture;
+  private body = new THREE.Group(); private hl: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private hits: Hit[] = []; private info: Brief | null = null; private sel = -1; private placed = 0; private minute = -1;
+  private drone: DroneModel | null = null; private spin = 0; private t = 0;
+  private hands: { ray: THREE.Object3D; line: THREE.Mesh; dot: THREE.Mesh; stick: THREE.Mesh; hover: Hit | null; held: Hit | null; px: number; py: number; moved: boolean; pin: number; on: boolean }[] = [];
+  private flick = false;
+
+  constructor(renderer: THREE.WebGLRenderer, rig: THREE.Object3D, private host: VrHost) {
+    this.cv.width = W; this.cv.height = H; this.g = this.cv.getContext('2d')!;
+    this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
+    const flat = { transparent: true, toneMapped: false, fog: false, depthWrite: false } as const;
+    const panel = new THREE.Mesh(patch(0, 0, W, H, R), new THREE.MeshBasicMaterial({ map: this.tex, ...flat })); panel.renderOrder = 5; panel.frustumCulled = false;
+    this.hl = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x9fe6ff, opacity: 0.16, ...flat })); this.hl.renderOrder = 6; this.hl.frustumCulled = false; this.hl.visible = false;
+    this.body.add(panel, this.hl); this.group.add(this.body); this.group.visible = false; rig.add(this.group);
+    const beam = new THREE.CylinderGeometry(0.0018, 0.0008, 1, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.5), grip = new THREE.CylinderGeometry(0.017, 0.014, 0.12, 16).rotateX(-Math.PI / 2).translate(0, 0, 0.05);
+    for (let i = 0; i < 2; i++) {
+      const ray = renderer.xr.getController(i), line = new THREE.Mesh(beam, new THREE.MeshBasicMaterial({ color: 0x9fe6ff, opacity: 0.6, ...flat })), stick = new THREE.Mesh(grip, new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: 0.45 }));
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, ...flat })); dot.renderOrder = line.renderOrder = 8; dot.visible = line.visible = stick.visible = false;
+      ray.add(line, stick); rig.add(ray); this.group.add(dot);
+      const hand = { ray, line, dot, stick, hover: null, held: null, px: -1, py: -1, moved: false, pin: -1, on: false } as (typeof this.hands)[number]; this.hands.push(hand);
+      ray.addEventListener('connected' as never, () => { hand.on = true; }); ray.addEventListener('disconnected' as never, () => { hand.on = false; });
+      ray.addEventListener('selectstart' as never, () => this.down(i)); ray.addEventListener('selectend' as never, () => this.up(i));
+    }
+  }
+
+  enter() { this.active = true; this.group.visible = true; this.info = null; this.page = 'home'; this.placed = 0; this.swap(); this.draw(); }
+  leave() { this.active = false; this.group.visible = false; if (this.drone) { this.body.remove(this.drone); this.drone = null; } for (const h of this.hands) { h.line.visible = h.dot.visible = h.stick.visible = false; h.held = h.hover = null; } }
+  showBrief(b: Brief) { this.info = b; this.page = 'brief'; this.draw(); }
+  recenter() { this.placed = 0; }
+  redraw() { if (this.active) this.draw(); }
+
+  private swap() {
+    if (this.drone) this.body.remove(this.drone);
+    const m = this.drone = buildDrone(DRONES[this.host.state.droneIdx].id), z = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+    m.scale.setScalar(0.42 / Math.hypot(z.x, z.z)); setReflections(m, this.host.studio(), 1.1); this.body.add(m);
+  }
+
+  update(dt: number, head: { p: THREE.Vector3; q: THREE.Quaternion; has: boolean }) {
+    if (!this.active) return; this.t += dt;
+    if (this.placed < 12 && (head.has || this.placed === 0)) {                    // settle on the head position during the first frames, then stay put
+      this.placed++; const e = new THREE.Euler().setFromQuaternion(head.q, 'YXZ'), y = head.has && head.p.y > 0.4 ? head.p.y : 1.6;
+      this.body.position.set(head.has ? head.p.x : 0, y - 0.14, head.has ? head.p.z : 0); this.body.rotation.y = head.has ? e.y : 0;
+    }
+    const m = this.drone; if (m) { m.visible = this.page === 'home' || this.page === 'brief'; if (!this.hands.some(h => h.held?.kind === 'spin')) this.spin += dt * 0.3; m.position.set(0, 0.16 + Math.sin(this.t * 1.2) * 0.006, -1.12); m.rotation.set(0.42, 0, 0); m.rotateY(2.6 + this.spin); spinProps(m, 0.3, true, dt); }
+    const min = new Date().getMinutes(); if (min !== this.minute) { this.minute = min; this.draw(); }
+    let hot: Hit | null = null;
+    for (const h of this.hands) {
+      h.stick.visible = h.on; const at = h.on ? this.cast(h) : null, x0 = h.px; h.line.visible = h.on; h.dot.visible = !!at; h.line.scale.z = at ? at.d : 0.6;
+      if (!at) { h.hover = null; h.px = -1; continue; }
+      h.px = at.x; h.py = at.y; h.dot.position.copy(at.p);
+      const over = [...this.hits].reverse().find(b => at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h) ?? null;
+      if (over && over !== h.hover && !over.kind) this.host.tick(0.15); h.hover = over;
+      if (h.held?.kind === 'spin' && x0 >= 0) this.spin += (at.x - x0) * 0.008;
+      if (h.held?.kind === 'map' && h.pin >= 0) this.dragPin(h);
+      if (over && !over.kind) hot = over;
+    }
+    this.hl.visible = !!hot; if (hot && this.hl.userData.hit !== hot) { this.hl.userData.hit = hot; this.hl.geometry.dispose(); this.hl.geometry = patch(hot.x, hot.y, hot.w, hot.h, R - 0.004); }
+  }
+  /** Thumbsticks and face buttons do the same as the laptop keys. */
+  keys(k: { nav: number; side: number; a: boolean; b: boolean }) {
+    const flick = Math.abs(k.side) > 0.6;
+    if (this.page === 'home') {
+      if (k.nav) this.pick('missionIdx', (this.host.state.missionIdx + k.nav + MISSIONS.length) % MISSIONS.length);
+      if (flick && !this.flick) this.pick('droneIdx', (this.host.state.droneIdx + (k.side > 0 ? 1 : -1) + DRONES.length) % DRONES.length);
+      if (k.a) this.host.launch();
+    } else if (this.page === 'brief') { if (k.b) this.host.back(); else if (k.a) this.host.start(); }
+    else if (k.b) this.go('home');
+    this.flick = flick;
+  }
+
+  private o = new THREE.Vector3(); private d = new THREE.Vector3(); private q = new THREE.Quaternion();
+  private cast(h: { ray: THREE.Object3D }) {
+    const o = this.body.worldToLocal(h.ray.getWorldPosition(this.o)), d = this.d.set(0, 0, -1).applyQuaternion(h.ray.getWorldQuaternion(this.q)).applyQuaternion(this.body.getWorldQuaternion(this.q).invert());
+    const a = d.x * d.x + d.z * d.z, b = o.x * d.x + o.z * d.z, c = o.x * o.x + o.z * o.z - R * R, k = b * b - a * c; if (a < 1e-6 || k < 0) return null;
+    const t = (-b + Math.sqrt(k)) / a; if (t < 0) return null; const p = o.clone().addScaledVector(d, t), x = (Math.atan2(p.x, -p.z) / ARC + 0.5) * W, y = (0.5 - p.y / PH) * H;
+    return x < 0 || x > W || y < 0 || y > H ? null : { x, y, d: t, p: p.applyEuler(this.body.rotation).add(this.body.position) };
+  }
+  private down(i: number) {
+    const h = this.hands[i]; if (!this.active) return; h.held = h.hover; h.moved = false; h.pin = -1; if (!h.held) return; this.host.tick(0.5);
+    if (h.held.kind === 'map') { const r = this.host.route(); h.pin = r.findIndex(w => Math.hypot(this.mx(w.x) - h.px, this.mz(w.z) - h.py) < 34); if (h.pin >= 0) { this.sel = h.pin; h.held = { ...h.held }; this.sx = h.px; this.sy = h.py; this.draw(); } }
+  }
+  private up(i: number) {
+    const h = this.hands[i], b = h.held; h.held = null; if (!this.active || !b) return;
+    if (b.kind === 'map') { if (h.pin >= 0) { if (h.moved) this.host.setRoute(this.host.route()); } else if (h.px >= 0) this.addPin(h.px, h.py); this.draw(); return; }
+    if (b.kind || !h.hover || h.hover.x !== b.x || h.hover.y !== b.y) return;   // let go somewhere else = cancel
+    b.on();
+  }
+
+  /* ---------- drawing ---------- */
+  private go(p: Page) { this.page = p; this.draw(); }
+  private pick(k: keyof HubState, v: number) { if (this.host.state[k] === v) return; this.host.state[k] = v; this.host.onChange(); if (k === 'droneIdx') this.swap(); this.draw(); }
+  private T(s: string, x: number, y: number, size: number, color = INK, align: CanvasTextAlign = 'left', weight = 600, font = SANS, max = 2000) { const g = this.g; g.font = `${weight} ${Math.max(MIN, size)}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y, max); return g.measureText(s).width; }
+  private box(x: number, y: number, w: number, h: number, r: number, fill?: string, stroke?: string) { const g = this.g; g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 2; g.stroke(); } }
+  private btn(s: string, x: number, y: number, w: number, h: number, on: () => void, o: { on?: boolean; off?: boolean; go?: boolean; size?: number; color?: string } = {}) {
+    this.g.globalAlpha = o.off ? 0.35 : 1; this.box(x, y, w, h, 14, o.go ? AMBER : o.on ? '#14506A' : 'rgba(20,34,46,.9)', o.go ? undefined : o.on ? CYAN : LINEC);
+    this.T(s, x + w / 2, y + h / 2 + (o.size ?? 30) * 0.35, o.size ?? 30, o.go ? '#1A1000' : o.color ?? INK, 'center', o.go ? 700 : 600, SANS, w - 16); this.g.globalAlpha = 1; if (!o.off) this.hits.push({ x, y, w, h, on });
+  }
+  private wrap(s: string, x: number, y: number, w: number, size: number, color: string) { size = Math.max(MIN, size); const g = this.g; g.font = `400 ${size}px ${SANS}`; let l = ''; for (const t of s.split(' ')) { if (g.measureText(l + t).width > w && l) { this.T(l.trim(), x, y, size, color, 'left', 400); y += size * 1.35; l = ''; } l += t + ' '; } this.T(l.trim(), x, y, size, color, 'left', 400); return y + size * 1.35; }
+  private draw() {
+    if (!this.active) return; const g = this.g, n = new Date(); g.clearRect(0, 0, W, H); this.hits = []; this.hl.userData.hit = null; this.hl.visible = false;
+    this.box(2, 2, W - 4, H - 4, 44, 'rgba(6,12,18,.9)', 'rgba(159,230,255,.28)');
+    const title = { home: 'Skyline FPV', map: 'Route map', settings: 'Settings', log: 'Pilot logbook', brief: this.info?.mission ?? '' }[this.page];
+    if (this.page === 'home') this.T(title, 56, 84, 40, INK, 'left', 700); else { this.btn('‹  Back', 48, 34, 170, 72, () => this.page === 'brief' ? this.host.back() : this.go('home')); this.T(title, 250, 85, 42, INK, 'left', 700); }
+    this.T(n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), W - 56, 74, 40, INK, 'right', 700, MONO); this.T(n.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }), W - 56, 108, 28, SOFT, 'right', 500);
+    ({ home: () => this.home_(), map: () => this.map_(), settings: () => this.settings_(), log: () => this.log_(), brief: () => this.brief_() })[this.page](); this.tex.needsUpdate = true;
+  }
+  private seg(label: string, items: [string, boolean, boolean, () => void][], x: number, y: number, w: number) { this.T(label, x, y, 28, SOFT, 'left', 500); const k = w / items.length; items.forEach(([s, on, off, f], i) => this.btn(s, x + i * k + 3, y + 14, k - 6, 66, f, { on, off, size: 27 })); }
+  private home_() {
+    const s = this.host.state, d = DRONES[s.droneIdx], m = MISSIONS[s.missionIdx], g = this.g, X = 1400, RW = 592;
+    this.btn(`${rank().name} · ${log.xp} XP`, 1010, 34, 330, 72, () => this.go('log'), { size: 28 }); this.btn('Settings', 1352, 34, 190, 72, () => this.go('settings'), { size: 28 }); this.btn('Exit VR', 1554, 34, 170, 72, () => this.host.exitVR(), { size: 28 });
+    MISSIONS.forEach((q, i) => {
+      const y = 150 + i * 98, on = i === s.missionIdx, best = bestOf(q.id, d.id), md = log.medals[q.id];
+      if (on) this.box(48, y, 580, 90, 14, '#14506A', CYAN); const w = this.T(q.name, 78, y + 57, on ? 38 : 34, on ? '#fff' : SOFT, 'left', on ? 700 : 600);
+      if (md) { g.fillStyle = MEDAL_COLOR[md]; g.beginPath(); g.arc(78 + w + 28, y + 45, 11, 0, 7); g.fill(); } if (best) this.T(best, 602, y + 56, 28, SOFT, 'right', 600, MONO);
+      this.hits.push({ x: 48, y, w: 580, h: 90, on: () => this.pick('missionIdx', i) });
+    });
+    const warn = m.manual && !d.modes.some(x => x.id === 'M'); this.wrap(warn ? 'Skypark tricks need Manual mode. Pick Avata 2 or Neo.' : m.text, 78, 880, 540, 30, warn ? AMBER : INK);
+    // centre column: the real drone floats in front of this space
+    this.hits.push({ x: 680, y: 130, w: 660, h: 560, on: () => {}, kind: 'spin' });
+    this.T(d.name, 1012, 800, 76, INK, 'center', 700); this.T(LINE[d.id] ?? d.cls, 1012, 850, 30, SOFT, 'center', 400);
+    [[`${Math.round(Math.max(...d.modes.map(x => x.vmax)) * 3.6)}`, 'km/h'], [`${d.flightTimeMin}`, 'min'], [`${Math.round(d.mass * 1000)}`, 'g']].forEach(([a, b], i) => { this.T(a, 812 + i * 200, 924, 42, INK, 'center', 700, MONO); this.T(b, 812 + i * 200, 960, 28, SOFT, 'center', 500); });
+    this.btn('‹', 690, 990, 150, 84, () => this.pick('droneIdx', (s.droneIdx + DRONES.length - 1) % DRONES.length), { size: 48 }); this.btn('›', 1184, 990, 150, 84, () => this.pick('droneIdx', (s.droneIdx + 1) % DRONES.length), { size: 48 });
+    this.T(`${s.droneIdx + 1} of ${DRONES.length}`, 1012, 1042, 28, SOFT, 'center', 500);
+    // right column
+    const th = document.createElement('canvas'); th.width = 592; th.height = 230; const sum = this.host.flat().thumb(th, this.host.route()); g.save(); g.beginPath(); g.roundRect(X, 150, RW, 230, 14); g.clip(); g.drawImage(th, X, 150); g.restore(); this.box(X, 150, RW, 300, 14, undefined, LINEC);
+    this.T(sum, X + 24, 427, 28, INK, 'left', 600, MONO); this.T('Edit route', X + RW - 24, 427, 28, CYAN, 'right'); this.hits.push({ x: X, y: 150, w: RW, h: 300, on: () => { this.sel = this.host.route().length ? 0 : -1; this.go('map'); } });
+    const los = m.id === 'los', v = los ? 'los' : settings.v.view === 'imm' && !d.immersive ? 'fpv' : settings.v.view, has = (id: string) => d.modes.some(x => x.id === id), man = m.manual && has('M'), st = man ? 'M' : has(settings.v.startMode) ? settings.v.startMode : 'N';
+    const set = <K extends keyof SettingsValues>(k: K, val: SettingsValues[K]) => () => { settings.set(k, val); this.draw(); };
+    this.seg('View', [['Goggles', v === 'fpv', los, set('view', 'fpv')], ['On ground', v === 'los', false, set('view', 'los')], ['360°', v === 'imm', los || !d.immersive, set('view', 'imm')]], X, 500, RW);
+    this.seg('Start in', d.modes.filter(x => x.id !== 'C').map(x => [x.name, st === x.id, !!man && x.id !== 'M', set('startMode', x.id as 'N')]), X, 632, RW);
+    const wx = OPTIONS.find(o => o.key === 'weather')!; this.seg('Weather', wx.names.map((nm, i) => [nm, settings.v.weather === wx.choices[i], false, set('weather', wx.choices[i] as string)]), X, 764, RW);
+    this.btn('Launch', X, 900, RW, 120, () => this.host.launch(), { go: true, size: 50 }); this.T('or press A', X + RW / 2, 1062, 28, SOFT, 'center', 500);
+  }
+  private settings_() {
+    OPTIONS.filter(o => !['view', 'startMode', 'weather'].includes(o.key)).forEach((o, i) => {
+      const x = i % 2 ? 1050 : 56, y = 160 + Math.floor(i / 2) * 182, w = 942; this.box(x, y, w, 164, 16, 'rgba(20,34,46,.6)');
+      this.T(o.label, x + 28, y + 62, 36); this.wrap(o.help, x + 28, y + 104, 450, 27, SOFT);
+      this.btn('‹', x + 500, y + 38, 88, 88, () => { settings.step(o, -1); this.draw(); }, { size: 44 }); this.T(settings.name(o), x + 706, y + 93, 31, AMBER, 'center'); this.btn('›', x + 824, y + 38, 88, 88, () => { settings.step(o, 1); this.draw(); }, { size: 44 });
+    });
+  }
+  private log_() {
+    const r = rank(), n = Object.values(log.medals), x = 80, m = Math.floor(log.seconds / 60);
+    this.T(r.name, x, 240, 76, INK, 'left', 700); this.T(`${log.xp} XP${r.next ? `, ${r.left} more to ${r.next}` : ''}`, x, 300, 32, SOFT, 'left', 500); this.box(x, 334, 800, 14, 7, '#14242F'); if (r.progress > 0) this.box(x, 334, Math.max(14, 800 * r.progress), 14, 7, CYAN);
+    [['Air time', m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`], ['Distance', `${(log.metres / 1000).toFixed(1)} km`], ['Flights', `${log.flights}`], ['Top speed', `${Math.round(log.topSpeed * 3.6)} km/h`]].forEach(([k, v], i) => { const a = x + (i % 2) * 420, b = 450 + Math.floor(i / 2) * 150; this.T(k, a, b, 30, SOFT, 'left', 500); this.T(v, a, b + 58, 48, INK, 'left', 700, MONO); });
+    (['gold', 'silver', 'bronze'] as const).forEach((k, i) => { const a = x + 50 + i * 230; this.g.fillStyle = MEDAL_COLOR[k]; this.g.beginPath(); this.g.arc(a, 850, 48, 0, 7); this.g.fill(); this.T(String(n.filter(q => q === k).length), a, 866, 44, '#14100A', 'center', 700, MONO); this.T(k, a, 940, 30, SOFT, 'center', 500); });
+    this.T('Last flights', 1040, 210, 36); if (!log.recent.length) this.T('Nothing yet. Your first flight starts the log.', 1040, 280, 30, SOFT, 'left', 400);
+    log.recent.slice(0, 9).forEach((f, i) => { const y = 280 + i * 82; this.T(MISSIONS.find(q => q.id === f.m)?.name ?? f.m, 1040, y, 32); this.T(f.d, 1430, y, 30, SOFT, 'left', 500); this.T(`${Math.floor(f.s / 60)}:${String(f.s % 60).padStart(2, '0')}`, 1960, y, 30, INK, 'right', 600, MONO); if (f.medal) { this.g.fillStyle = MEDAL_COLOR[f.medal]; this.g.beginPath(); this.g.arc(1810, y - 11, 13, 0, 7); this.g.fill(); } });
+  }
+  private brief_() {
+    const b = this.info; if (!b) return; const d = DRONES[this.host.state.droneIdx];
+    this.T('Your mission', 80, 210, 32, CYAN); this.wrap(b.objectives.join(' '), 80, 270, 560, 36, INK);
+    this.T(d.name, 1012, 800, 64, INK, 'center', 700); this.hits.push({ x: 680, y: 130, w: 660, h: 560, on: () => {}, kind: 'spin' });
+    this.T('Controls', 1400, 210, 32, CYAN); this.host.controls().forEach(([k, v], i) => { const q = 250 + i * 88; this.box(1400, q, 200, 62, 12, 'rgba(20,34,46,.9)', LINEC); this.T(k, 1500, q + 41, 27, INK, 'center'); v.split(' (')[0].length > 24 ? this.wrap(v, 1624, q + 26, 390, 27, SOFT) : this.T(v.split(' (')[0], 1624, q + 42, 29, SOFT, 'left', 500); });
+    this.btn(b.ready ? 'Start flight' : 'Getting ready…', 740, 900, 544, 120, () => this.host.start(), { go: true, off: !b.ready, size: 46 }); this.T('or press A', 1012, 1062, 28, SOFT, 'center', 500);
+  }
+
+  /* route map: the whole city in a square, waypoint editor beside it */
+  private sx = 0; private sy = 0; private readonly MX = 56; private readonly MY = 140; private readonly MS = 930;
+  private get mk() { const m = this.host.flat().extent(); return { k: this.MS / Math.max(m.w, m.h), cx: m.x + m.w / 2, cz: m.z + m.h / 2 }; }
+  private mx(x: number) { const m = this.mk; return this.MX + this.MS / 2 + (x - m.cx) * m.k; }
+  private mz(z: number) { const m = this.mk; return this.MY + this.MS / 2 + (z - m.cz) * m.k; }
+  private inv(px: number, py: number): [number, number] { const m = this.mk; return [Math.round((px - this.MX - this.MS / 2) / m.k + m.cx), Math.round((py - this.MY - this.MS / 2) / m.k + m.cz)]; }
+  private safe(x: number, z: number) { return Math.min(ALT_MAX, Math.max(15, Math.ceil((Math.max(0, this.host.groundAt(x, z) || 0) + 10) / 5) * 5)); }
+  private addPin(px: number, py: number) { const [x, z] = this.inv(px, py); if (Number.isNaN(this.host.groundAt(x, z))) return; const r = [...this.host.route()], at = this.sel >= 0 ? this.sel + 1 : r.length; r.splice(at, 0, { x, z, alt: this.safe(x, z), spd: r[this.sel]?.spd ?? 8, act: 0 }); this.sel = at; this.host.setRoute(r); }
+  private dragPin(h: { px: number; py: number; moved: boolean; pin: number }) { if (!h.moved && Math.hypot(h.px - this.sx, h.py - this.sy) < 14) return; const w = this.host.route()[h.pin], [x, z] = this.inv(h.px, h.py); if (!w || (w.x === x && w.z === z) || Number.isNaN(this.host.groundAt(x, z))) return; h.moved = true; w.x = x; w.z = z; this.draw(); }
+  private map_() {
+    const g = this.g, r = this.host.route(), { MX, MY, MS } = this; this.sel = Math.min(this.sel, r.length - 1); g.save(); g.beginPath(); g.roundRect(MX, MY, MS, MS, 14); g.clip(); g.fillStyle = '#05090D'; g.fillRect(MX, MY, MS, MS); this.host.flat().paint(g, x => this.mx(x), z => this.mz(z));
+    const h = this.host.flat().homePoint, pts = [h, ...r, h].map(p => [this.mx(p.x), this.mz(p.z)]); if (r.length) { g.strokeStyle = AMBER; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+    const pin = (x: number, y: number, s: string, c: string, q: number) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill(); g.strokeStyle = '#04121A'; g.lineWidth = 4; g.stroke(); this.T(s, x, y + 10, 28, '#04121A', 'center', 700, MONO); };
+    pin(pts[0][0], pts[0][1], 'H', '#5BE38C', 22); r.forEach((_, i) => { if (i !== this.sel) pin(pts[i + 1][0], pts[i + 1][1], String(i + 1), AMBER, 24); }); if (this.sel >= 0) pin(pts[this.sel + 1][0], pts[this.sel + 1][1], String(this.sel + 1), CYAN, 31); g.restore();
+    this.hits.push({ x: MX, y: MY, w: MS, h: MS, on: () => {}, kind: 'map' });
+    const X = 1060, w = r[this.sel], put = (f: (w: PlanWp) => void) => () => { f(w); this.host.setRoute(r); this.draw(); };
+    if (w) {
+      const low = w.alt - Math.max(0, this.host.groundAt(w.x, w.z) || 0) < 8;
+      this.T(`Waypoint ${this.sel + 1} of ${r.length}`, X, 200, 44, INK, 'left', 700); if (low) this.T('Too low here: it would hit the building.', X, 246, 30, AMBER, 'left', 500);
+      const row = (k: string, v: string, y: number, a: () => void, b: () => void) => { const [l, m] = k === 'Action' ? '‹›' : '−+'; this.T(k, X, y + 60, 34, SOFT, 'left', 500); this.btn(l, X + 340, y, 100, 92, a, { size: 48 }); this.T(v, X + 600, y + 62, 40, INK, 'center', 700, k === 'Action' ? SANS : MONO); this.btn(m, X + 760, y, 100, 92, b, { size: 48 }); };
+      row('Height', `${Math.round(w.alt)} m`, 290, put(q => { q.alt = Math.max(5, q.alt - 5); }), put(q => { q.alt = Math.min(ALT_MAX, q.alt + 5); })); row('Speed', `${w.spd} m/s`, 410, put(q => { q.spd = Math.max(1, q.spd - 1); }), put(q => { q.spd = Math.min(30, q.spd + 1); }));
+      row('Action', ACTIONS[w.act], 530, put(q => { q.act = (q.act + ACTIONS.length - 1) % ACTIONS.length; }), put(q => { q.act = (q.act + 1) % ACTIONS.length; }));
+      this.btn('Delete waypoint', X, 670, 420, 88, () => { this.host.setRoute(r.filter((_, i) => i !== this.sel)); this.draw(); }, { color: '#FF9A92' }); this.btn('Clear route', X + 440, 670, 420, 88, () => { this.host.setRoute([]); this.sel = -1; this.draw(); }, { color: '#FF9A92' });
+    } else this.T('No waypoints yet', X, 200, 44, INK, 'left', 700);
+    this.wrap('Point at the map and pull the trigger to add a waypoint. Hold the trigger on a pin to move it.', X, 850, 860, 32, SOFT);
+    this.btn('Done', X, 960, 860, 110, () => this.go('home'), { go: true, size: 44 });
+  }
+}

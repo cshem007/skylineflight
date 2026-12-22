@@ -32,7 +32,7 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 - **Logbook** (`src/logbook.ts`): air time, distance, medals, XP and rank, saved in this browser. Flights under 3 s are not logged.
 - **Frame-rate guard**: with Graphics on Auto, 3 s of low frame rate steps the preset down for that session.
 
-## Flight setup (cockpit console)
+## Flight setup (home screen)
 
 | Row | Options |
 |---|---|
@@ -45,10 +45,10 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 
 ## How a session flows
 
-1. **Choose.** Laptop: the flat hangar screen (`src/hub.ts`). Quest: the 360° VR cockpit (`src/lobby.ts`), which is only built when a headset is available. Both share the same drone, mission and route.
-2. **Briefing.** Laptop: a short title card, then the key list stays up until take-off. Quest: the 3D pre-flight room.
+1. **Choose.** Laptop: the flat hangar screen (`src/hub.ts`). Quest: one curved panel in front of you at the launch point, with the drone floating in front of it (`src/vrhub.ts`). Point and pull the trigger, or use the sticks and **A**. Both share the same drone, mission and route.
+2. **Briefing.** Laptop: a short title card, then the key list stays up until take-off. Quest: the same panel shows the mission and controls; press **A** to start.
 3. **Flight** with the mission running: objective box, target pointer, 3D markers in the world.
-4. **Results** card with score and your best (saved per mission and drone in this browser). A / Enter retries the mission, B / Esc goes back to the cockpit. After a crash the pause menu opens by itself: respawn at home in the same drone and mode, restart the mission, or exit. You can open it any time in flight.
+4. **Results** card with score and your best (saved per mission and drone in this browser). A / Enter retries the mission, B / Esc goes back to the hangar. After a crash the pause menu opens by itself: respawn at home in the same drone and mode, restart the mission, or exit. You can open it any time in flight.
 
 ## Plan on the laptop, fly on the Quest
 
@@ -63,7 +63,7 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 | Photo hunt | Frame 5 rooftop beacons in the centre of the shot and hold still until the shutter fires | framing + steadiness |
 | Line of sight | Controller view only; touch 5 checkpoints while keeping the drone visible; 10 s out of sight fails | time + sight penalty |
 | Last 10 % | Start 200+ m out with 12 % battery and strong gusts; land on the home pad | battery left + landing accuracy |
-| My route | Fly the waypoints planned in the lobby; Hover / Photo points need you to hold position | accuracy + time |
+| My route | Fly the waypoints planned on the route map; Hover / Photo points need you to hold position | accuracy + time |
 
 ## What is simulated
 
@@ -96,7 +96,7 @@ Plan: `docs/academy-plan.md` (PR #1).
 
 ## Settings
 
-In the cockpit, turn around to your left. Saved in this browser.
+On the home screen: **Settings**. Saved in this browser.
 
 Stick mode (1 / 2) · stick expo · acro rates · FPV uptilt · wind strength · goggles screen size · volume · graphics (Auto / Low / Medium / High) · FPS counter.
 
@@ -128,7 +128,7 @@ The city is generated in code (`src/citygen.ts`), so it has no third-party asset
 
 ## QR code and weather
 
-- Flat planner → **Share link** now also shows a QR code. Scan it with the Quest camera (passthrough) or a phone and open the link. The route appears on the cockpit table.
+- Route map → **Share link** now also shows a QR code. Scan it with the Quest camera (passthrough) or a phone and open the link. The route appears on the VR route map.
 - Very long routes may not fit in a QR code. Use Save file or the link then.
 - Settings → **Weather**: Clear, Overcast, Fog, Rain. Fog and rain cut visibility, and rain adds 30 % wind.
 

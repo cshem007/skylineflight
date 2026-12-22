@@ -12,7 +12,7 @@ export interface PlannerHost {
   extra(): { drone: number; mission: number };
 }
 export const ACTIONS = ['Fly through', 'Hover 3 s', 'Photo', 'Start video', 'Gate'];
-const ALT_MAX = 120;
+export const ALT_MAX = 120;
 
 const CSS = `
 #fp{position:fixed;inset:0;z-index:30;display:none;background:#05090d;color:#e8f0f6;font:500 15px "Space Grotesk",system-ui,sans-serif}
@@ -45,7 +45,7 @@ const CSS = `
 @media(max-width:800px){#fp{flex-direction:column}#fp aside{width:auto;max-width:none;height:46%;border-left:0;border-top:1px solid #17303f}}
 `;
 
-/** Flat top-down route planner for the laptop. Edits the same route the cockpit table uses. */
+/** Flat top-down route planner for the laptop. Edits the same route the VR panel uses. */
 export class FlatPlanner {
   private el = document.createElement('div');
   private cv!: HTMLCanvasElement; private g!: CanvasRenderingContext2D;
@@ -114,6 +114,10 @@ export class FlatPlanner {
     this.el.classList.add('on'); this.open = true; this.linkBox.classList.remove('on');
     this.fit(); const r = this.cv.getBoundingClientRect(); this.k = Math.min(r.width / (w * cell), r.height / (h * cell)) * 0.95; this.renderList(); this.draw();
   }
+  /** The city map and its bounds, for the VR panel. */
+  get homePoint() { return this.host.home; }
+  extent() { const g = this.host.heightGrid(); return { x: g.x0, z: g.z0, w: g.w * g.cell, h: g.h * g.cell }; }
+  paint(g: CanvasRenderingContext2D, X: (x: number) => number, Z: (z: number) => number) { const e = this.extent(); g.drawImage(this.bg, X(e.x), Z(e.z), X(e.x + e.w) - X(e.x), Z(e.z + e.h) - Z(e.z)); }
   /** Small picture of the city and route for the home screen; returns a one-line summary. */
   thumb(cv: HTMLCanvasElement, wps: PlanWp[]) {
     const g = cv.getContext('2d')!, W = cv.width, H = cv.height, hg = this.host.heightGrid(), pts = [this.host.home, ...wps, this.host.home];

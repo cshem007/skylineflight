@@ -48,7 +48,7 @@ class Settings {
     try { localStorage.setItem('skyline.settings', JSON.stringify(this.v)); } catch { /* ignore */ }
     this.subs.forEach(f => f());
   }
-  /** Set a value directly (used by the console buttons in the cockpit). */
+  /** Set a value directly (used by the home screens). */
   set<K extends keyof SettingsValues>(key: K, value: SettingsValues[K]) {
     this.v[key] = value;
     try { localStorage.setItem('skyline.settings', JSON.stringify(this.v)); } catch { /* ignore */ }

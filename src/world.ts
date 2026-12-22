@@ -25,7 +25,7 @@ export class World {
   homeYaw = 0;
   private grid!: Float32Array; // ground height per cell, NaN = void (no-fly)
   private gw = 0; private gh = 0; private gx0 = 0; private gz0 = 0;
-  city!: THREE.Object3D;   // the loaded city (world scale); the lobby clones it for the map table
+  city!: THREE.Object3D;   // the loaded city (world scale)
   sun = new THREE.DirectionalLight(0xffffff, 2);
   hemi = new THREE.HemisphereLight(0xbfd8ff, 0x2a241c, 0.8);
   private sky: Sky | null = null; private skyKey = '';

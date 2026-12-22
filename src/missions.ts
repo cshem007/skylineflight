@@ -334,7 +334,7 @@ export class MyRoute extends Mission {
     }
   }
   objective(env: MissionEnv): Objective {
-    const w = this.wps[this.next]; if (!this.wps.length) return { title: 'NO ROUTE', detail: 'Plan waypoints on the lobby map table' };
+    const w = this.wps[this.next]; if (!this.wps.length) return { title: 'NO ROUTE', detail: 'Open the route map in the hangar first' };
     if (!w) return { title: 'ROUTE DONE', detail: '' };
     const need = this.holdNeeded(w);
     return { title: `WP ${this.next + 1} / ${this.wps.length} · ${w.action.toUpperCase()}`, detail: `${Math.round(w.pos.distanceTo(env.fm.pos))} m · alt ${w.alt} m`, progress: need ? w.hold / need : undefined };

@@ -4,7 +4,7 @@ import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
 import './hub.css';
 
-/** The laptop home screen: everything the VR cockpit does, as a normal flat interface over the live city. */
+/** The laptop home screen: everything the VR panel does, as a normal flat interface over the live city. */
 export interface HubState { droneIdx: number; missionIdx: number }
 export interface HubHost {
   state: HubState;
@@ -25,7 +25,7 @@ export const MISSIONS: M[] = [
   { id: 'route', name: 'My route', text: 'Fly the waypoints you placed on the map.' },
   { id: 'freestyle', name: 'Freestyle Skypark', text: 'A floating arena for flips, dives and combos.', manual: true }
 ];
-const LINE: Record<string, string> = { avata2: 'Ducted FPV. Built for gaps and dives.', mini4pro: 'Light camera drone with obstacle braking.', mavic3pro: 'Heavy, fast and steady.', neo: 'Tiny and fully guarded. Weak in wind.' };
+export const LINE: Record<string, string> = { avata2: 'Ducted FPV. Built for gaps and dives.', mini4pro: 'Light camera drone with obstacle braking.', mavic3pro: 'Heavy, fast and steady.', neo: 'Tiny and fully guarded. Weak in wind.' };
 const VIEWS: [SettingsValues['view'], string][] = [['fpv', 'FPV'], ['los', 'Line of sight']];
 const seg = (key: string, items: [string, string, boolean, boolean][]) => `<div class="seg" role="group">${items.map(([v, n, on, off]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${on}"${off ? ' disabled' : ''}>${n}</button>`).join('')}</div>`;
 const time = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h} h ` : ''}${m} min`; };
