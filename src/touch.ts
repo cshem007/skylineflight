@@ -77,7 +77,7 @@ export class TouchControls {
     });
     zone.addEventListener('pointermove', e => {
       if (e.pointerId !== p.id) return; let x = (e.clientX - p.ox) / R, y = (p.oy - e.clientY) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-      p.x = x; p.y = y; this.last = performance.now(); show();
+      p.x = x; p.y = y; this.last = performance.now(); if (l > 0.4) this.el.classList.add('know-' + side); show();
     });
     const end = (e: PointerEvent) => { if (e.pointerId === p.id) this.free(p, side); };
     zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);

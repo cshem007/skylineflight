@@ -161,7 +161,7 @@ export class VrHub {
     this.T(sum, X + 24, 427, 28, INK, 'left', 600, MONO); this.T('Edit route', X + RW - 24, 427, 28, CYAN, 'right'); this.hits.push({ x: X, y: 150, w: RW, h: 300, on: () => { this.sel = this.host.route().length ? 0 : -1; this.go('map'); } });
     const los = m.id === 'los', v = los ? 'los' : settings.v.view === 'imm' && !d.immersive ? 'fpv' : settings.v.view, has = (id: string) => d.modes.some(x => x.id === id), man = m.manual && has('M'), st = man ? 'M' : has(settings.v.startMode) ? settings.v.startMode : 'N';
     const set = <K extends keyof SettingsValues>(k: K, val: SettingsValues[K]) => () => { settings.set(k, val); this.draw(); };
-    this.seg('View', [['Goggles', v === 'fpv', los, set('view', 'fpv')], ['On ground', v === 'los', false, set('view', 'los')], ['360°', v === 'imm', los || !d.immersive, set('view', 'imm')]], X, 500, RW);
+    this.seg('View', [['Desk', v === 'desk', los, set('view', 'desk')], ['Goggles', v === 'fpv', los, set('view', 'fpv')], ['On ground', v === 'los', false, set('view', 'los')], ['360°', v === 'imm', los || !d.immersive, set('view', 'imm')]], X, 500, RW);
     this.seg('Start in', d.modes.filter(x => x.id !== 'C').map(x => [x.name, st === x.id, !!man && x.id !== 'M', set('startMode', x.id as 'N')]), X, 632, RW);
     const wx = OPTIONS.find(o => o.key === 'weather')!; this.seg('Weather', wx.names.map((nm, i) => [nm, settings.v.weather === wx.choices[i], false, set('weather', wx.choices[i] as string)]), X, 764, RW);
     this.btn('Launch', X, 900, RW, 120, () => this.host.launch(), { go: true, size: 50 }); this.T('or press A', X + RW / 2, 1062, 28, SOFT, 'center', 500);

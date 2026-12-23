@@ -75,7 +75,7 @@ function facade(kind: 'res' | 'mod' | 'glass') {
   return { map, em };
 }
 
-export interface BuiltCity { group: THREE.Group; near: THREE.Mesh[]; base(x: number, z: number): number; wet(x: number, z: number): boolean; water(x: number, z: number): boolean; lit: THREE.Material[]; trees: Int16Array; data: CityData; half: number; tops: Float32Array; topN: number }
+export interface BuiltCity { group: THREE.Group; near: THREE.Mesh[]; base(x: number, z: number): number; wet(x: number, z: number): boolean; water(x: number, z: number): boolean; level(x: number, z: number): number; lit: THREE.Material[]; trees: Int16Array; data: CityData; half: number; tops: Float32Array; topN: number }
 /** Build the city. `lite` = Quest: smaller ground pictures, fewer trees. */
 export async function buildCapital(d: CityData, lite: boolean, tick: (p: number) => Promise<void> = async () => {}): Promise<BuiltCity> {
   sd = 77; const { head, s, info } = d, look = info.look, group = new THREE.Group(), near: THREE.Mesh[] = [], lit: THREE.Material[] = [], N = head.tn, ST = head.step, TH = (N - 1) * ST / 2, NR = head.near, FR = head.far;
@@ -179,5 +179,6 @@ export async function buildCapital(d: CityData, lite: boolean, tick: (p: number)
   const wn = Math.ceil(FR * 2 / 4), wc = document.createElement('canvas'); wc.width = wc.height = wn; const wg = wc.getContext('2d', { willReadFrequently: true })!; wg.setTransform(0.25, 0, 0, 0.25, wn / 2, wn / 2); wg.fillStyle = '#fff'; for (const w of water) { wg.beginPath(); for (const p of w.r) { for (let i = 0; i < p.length; i += 2) wg[i ? 'lineTo' : 'moveTo'](p[i], p[i + 1]); wg.closePath(); } wg.fill('evenodd'); } const wd = wg.getImageData(0, 0, wn, wn).data;
   const wet = (x: number, z: number) => { const i = Math.floor(x / 4 + wn / 2), j = Math.floor(z / 4 + wn / 2); return i >= 0 && j >= 0 && i < wn && j < wn && wd[(j * wn + i) * 4 + 3] > 100; };
   const waterAt = (x: number, z: number) => water.some(w => { let c = false; for (const p of w.r) for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if (p[a + 1] > z !== p[b + 1] > z && x < (p[b] - p[a]) * (z - p[a + 1]) / (p[b + 1] - p[a + 1]) + p[a]) c = !c; return c; });      // exact, slow, also outside the inner square
-  await tick(1); return { group, near, base, wet, water: waterAt, lit, trees: s.trees, data: d, half: NR, tops, topN };
+  const level = (x: number, z: number) => { const w = water.find(q => { let c = false; for (const p of q.r) for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if (p[a + 1] > z !== p[b + 1] > z && x < (p[b] - p[a]) * (z - p[a + 1]) / (p[b + 1] - p[a + 1]) + p[a]) c = !c; return c; }); return w ? w.y + 0.12 : NaN; };
+  await tick(1); return { group, near, base, wet, water: waterAt, level, lit, trees: s.trees, data: d, half: NR, tops, topN };
 }

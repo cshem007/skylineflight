@@ -8,7 +8,7 @@
 #touch .left .ring { left: calc(var(--l) + 88px); } #touch .right .ring { left: calc(100% - var(--r) - 88px); }
 #touch .knob { width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,.3); border: 2px solid rgba(255,255,255,.75); }
 #touch .ring span { position: absolute; top: -24px; white-space: nowrap; font: 600 12px var(--display); color: #fff; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
-#touch .on .ring { border-color: var(--cyan); } #touch .on .knob { background: rgba(63,208,255,.55); border-color: #fff; } #touch .on .ring span, #touch.calm .ring span { visibility: hidden; }
+#touch .on .ring { border-color: var(--cyan); } #touch .on .knob { background: rgba(63,208,255,.55); border-color: #fff; } #touch .on .ring span, #touch.calm .ring span { visibility: hidden; } #touch.know-left .left .ring span, #touch.know-right .right .ring span { opacity: 0; transition: opacity .4s; }      /* a hint leaves once you have used its stick */
 #touch button { pointer-events: auto; touch-action: none; min-width: 48px; height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3); background: rgba(6,12,18,.72); color: #fff; font: 600 14px var(--display); white-space: nowrap; }
 #touch button.down { background: #14506a; border-color: var(--cyan); } #touch button.lit { border-color: var(--amber); color: var(--amber); }
 #touch .pause { position: absolute; left: var(--l); top: var(--t); padding: 0; display: grid; place-items: center; }

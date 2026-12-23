@@ -32,7 +32,7 @@ export class FlightModel {
   cellV = 4.2;                     // per-cell voltage under load
   power = 1;                       // 0.4..1: available power, drops as the battery sags
   washing = 0;                     // 0..1: how hard we are falling through our own downwash
-  private landedFor = 0;
+  private landedFor = 0; private yawV = 0;
   private rthLanding = false;       // landing at the end of return-to-home: GPS holds it over the home point
 
   constructor(drone: Drone) { this.drone = drone; this.camTilt = drone.camTilt; }
@@ -61,7 +61,7 @@ export class FlightModel {
   reset(at: THREE.Vector3, yaw: number) {
     this.pos.copy(at); this.vel.set(0, 0, 0); this.yaw = yaw; this.tiltP = this.tiltR = 0;
     this.quat.setFromAxisAngle(UP, yaw); this.rates.set(0, 0, 0); this.wobble.set(0, 0, 0);
-    this.phase = 'landed'; this.flightTime = 0; this.landedFor = 0; this.throttleOut = 0; this.rthLanding = false;
+    this.phase = 'landed'; this.flightTime = 0; this.landedFor = 0; this.throttleOut = 0; this.rthLanding = false; this.yawV = 0;
   }
 
   arm() { if (this.phase === 'landed' && this.battery > 0.02) this.phase = this.manual ? 'flying' : 'takeoff'; }
@@ -111,7 +111,8 @@ export class FlightModel {
     }
 
     // stick -> target velocity (heading frame)
-    this.yaw -= THREE.MathUtils.degToRad(m.yawRate) * sy * dt;
+    this.yawV += (sy - this.yawV) * (1 - Math.exp(-dt * 11)); if (Math.abs(this.yawV) < 0.001) this.yawV = 0;      // a real drone needs a moment to start and stop turning
+    this.yaw -= THREE.MathUtils.degToRad(m.yawRate) * this.yawV * dt;
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const target = fwd.multiplyScalar(sp * m.vmax).add(right.multiplyScalar(sr * m.vmax));
     let mag = target.length(); if (mag > m.vmax) target.multiplyScalar(m.vmax / mag);

@@ -21,10 +21,15 @@ import { aimGimbal, buildDrone, buildRemote, setReflections, spinProps, type Dro
 import { VrHub, type Brief } from './vrhub';
 import { createMission, setMissionWorld, PhotoHunt, type Mission, type MissionEnv, type Waypoint } from './missions';
 import { settings, qualityPreset, guard } from './settings';
+import { Life } from './life';
+import { Deck } from './deck';
+import { Post } from './post';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-type View = 'fpv' | 'los' | 'imm';   // goggles screen · controller line of sight · immersive 360 (head tracked)
+type View = 'fpv' | 'los' | 'imm' | 'desk';   // goggles screen · controller line of sight · immersive 360 (head tracked) · the flight desk (lever and stick you grab)
+/** vr.html: the page for the flight desk. Same simulator, it opens at the desk. */
+const DESK_PAGE = document.body.dataset.page === 'desk';
 type AppState = 'boot' | 'hub' | 'lobby' | 'briefing' | 'flight';
 interface LaunchConfig { droneIdx: number; missionIdx: number; view: View; waypoints: Waypoint[]; }
 
@@ -82,6 +87,10 @@ const fm = new FlightModel(DRONES[0]);
 let mission: Mission | null = null;
 let droneMesh: DroneModel | null = null;
 let gimbal = 0;
+let life: Life | null = null, deck: Deck | null = null, post: Post | null = null;
+const getDeck = () => { if (!deck) { deck = new Deck(goggles, studioTex()); deck.buzz = (s, k, ms) => { const h = (input.xrGamepads[s] as unknown as { hapticActuators?: { pulse(v: number, d: number): void }[] } | undefined)?.hapticActuators?.[0]; try { void h?.pulse(k, ms); } catch { /* none */ } if (!renderer.xr.isPresenting) input.buzz(k, ms); }; if (world.city) deck.setCity(world.heightGrid(), isQuest || isTouch); } return deck; };
+// what you see: the drone between two physics steps, so the picture moves evenly at any frame rate
+const rp = new THREE.Vector3(), rq = new THREE.Quaternion(), pp = new THREE.Vector3(), pq = new THREE.Quaternion(); let ry = 0, py = 0, bank = 0, fovK = 0, shakeT = 0, introT = 9, flown = false, airT = 0;
 let autoRthDone = false;
 const pilot = new THREE.Vector3();
 const VISUAL_RANGE: Record<string, number> = { avata2: 300, mini4pro: 220, mavic3pro: 400, neo: 140 };
@@ -145,7 +154,8 @@ function goHome() {
   endFlight(); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
   menuOpen = false; menuBtn.hidden = true; touch?.show(false); touch?.sheet(null); keepAwake(false); hudEl.style.pointerEvents = 'none'; remote.visible = false;
   if (renderer.xr.isPresenting && vr) { state = 'lobby'; hub!.hide(); flat?.close(); stopAttract(); if (droneMesh) droneMesh.visible = false; immHud.visible = false; vr.enter(); }
-  else { state = 'hub'; vr?.leave(); hub!.show(); }
+  else if (DESK_PAGE) { vr?.leave(); stopAttract(); showBoot(); fadeIn(); }
+  else { state = 'hub'; vr?.leave(); hub!.show(); fadeIn(); }
 }
 const waypoints = (): Waypoint[] => route.map(w => ({ ...w, action: ACTIONS[w.act] ?? ACTIONS[0] }));
 function onLaunch(c: LaunchConfig) {
@@ -158,6 +168,9 @@ function onLaunch(c: LaunchConfig) {
   prepareFlight();
 }
 let briefT = 0, vrBrief: Brief | null = null;
+const fadeEl = document.createElement('div'); fadeEl.id = 'fade'; document.body.appendChild(fadeEl);
+/** Out of black: every change of scene on a screen. */
+function fadeIn() { if (renderer.xr.isPresenting) return; fadeEl.classList.remove('go'); void fadeEl.offsetWidth; fadeEl.classList.add('go'); }
 const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringify(pickState)); } catch { /* ignore */ } };
 /** Runs during the 3 s briefing: builds the drone model, compiles shaders, builds the mission course. */
 let prepared = false;
@@ -189,6 +202,8 @@ function startFlight() {
   view = mission?.forceView ?? cfg.view;
   const d = DRONES[cfg.droneIdx];
   if (view === 'imm' && (!renderer.xr.isPresenting || !d.immersive)) view = 'fpv';      // immersive needs a headset and a goggles drone
+  if (view === 'desk') { if (!renderer.xr.isPresenting && !DESK_PAGE) view = 'fpv'; else getDeck().live(); }
+  flown = false; airT = 0; introT = renderer.xr.isPresenting || view !== 'fpv' || still ? 9 : 0; fadeIn();
   if (fm.drone.id !== d.id) { fm.setDrone(d); }
   if (droneMesh) droneMesh.visible = true;
   autoRthDone = mission!.id === 'last10';
@@ -210,6 +225,7 @@ function bookTrip() {
 function resetToHome() {
   world.body.setTranslation(world.home, true); world.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
   fm.reset(world.home, world.homeYaw); fm.home.copy(world.home);
+  rp.copy(world.home); pp.copy(world.home); rq.copy(fm.quat); pq.copy(fm.quat); ry = py = fm.yaw; bank = fovK = 0;
   los.lostFor = 0;
 }
 function placePilot() {
@@ -226,15 +242,17 @@ function placePilot() {
   rig.position.copy(pilot); rig.rotation.set(0, pilotYaw, 0); rig.updateMatrixWorld(true);
 }
 let pilotYaw = 0;
-function env(): MissionEnv { return { world, fm, los, pilotEye: pilot.clone().add(new THREE.Vector3(0, 1.7, 0)), droneCam, view }; }
+function env(): MissionEnv { return { world, fm, los, pilotEye: pilot.clone().add(new THREE.Vector3(0, 1.7, 0)), droneCam, view: view === 'desk' ? 'fpv' : view }; }
 
-$('fly').onclick = e => { (e.currentTarget as HTMLElement).blur(); if (state === 'boot') goHome(); };
+$('fly').onclick = e => { (e.currentTarget as HTMLElement).blur(); if (state !== 'boot') return; if (DESK_PAGE) deskFlight(); else goHome(); };
+/** Straight to the desk with a free flight: the shortest way from the page to the lever. */
+function deskFlight() { sound.start(); $('menu').hidden = true; onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: 'desk', waypoints: waypoints() }); launchQueued = true; }
 async function enterVR() {
   try {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
     const qn = qualityPreset(isQuest, isQuest3S).name; renderer.xr.setFramebufferScaleFactor(qn === 'low' ? 0.8 : qn === 'medium' ? 0.9 : 1);
     await renderer.xr.setSession(session); sound.start(); applyQuality();
-    goHome();
+    goHome(); if (DESK_PAGE) deskFlight();
     session.addEventListener('end', () => { input.xrGamepads = {}; remote.visible = false; if (isQuest) { goHome(); showBoot(); } else goHome(); });
   } catch (e) { $('vr').textContent = 'VR could not start'; console.warn(e); }
 }
@@ -259,7 +277,7 @@ rig.add(remote);
   controlsHelp(); renderLog();
   $('device').textContent = deviceName;
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
-  $('vr').hidden = !vrSupported; if (isQuest) { document.body.classList.add('quest'); if (vrSupported) { $('vr').classList.add('primary'); $('fly').classList.remove('primary'); $('start').prepend($('vr')); } }
+  $('vr').hidden = !vrSupported; if (DESK_PAGE) { $('vr').classList.toggle('primary', vrSupported); $('fly').classList.toggle('primary', !vrSupported); if (vrSupported) $('start').prepend($('vr')); $('novr').hidden = vrSupported; } if (isQuest) { document.body.classList.add('quest'); if (vrSupported) { $('vr').classList.add('primary'); $('fly').classList.remove('primary'); $('start').prepend($('vr')); } }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
   const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
   let customW: CustomWorld | null = customActive() ? await loadCustomWorld() : null;
@@ -273,6 +291,7 @@ rig.add(remote);
     if (!customW) throw e;
     console.error('custom world failed', e); await clearCustomWorld(); alert('Your world could not be loaded (' + (e as Error).message + '). Back to the built-in city.'); location.reload(); return;
   }
+  if (!customW) life = new Life(world, isQuest || isTouch);
   WORLD_ID = cap ? cap.id : worldId(customW); setMissionWorld(WORLD_ID);
   world.onEnv = () => { if (droneMesh) setReflections(droneMesh, world.envTex, world.envLevel); if (heroDrone) setReflections(heroDrone, studio, 1.1); };
   if (cap) document.querySelector('#menu .note:not(:has(a))')!.textContent = 'Altitude limit 350 m in the real cities. Your local time sets the light.';
@@ -313,8 +332,8 @@ rig.add(remote);
   setInterval(() => world.updateSky(), 60000);
   bar(1, 'Ready');
   $('loading').hidden = true; $('start').hidden = false; resize();
-  if (isQuest) picker.mountButton(document.querySelector('#menu .panel') as HTMLElement);
-  if (isQuest) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW, cap?.name); else goHome();
+  if (isQuest || DESK_PAGE) picker.mountButton(document.querySelector('#menu .panel') as HTMLElement);
+  if (isQuest && !DESK_PAGE) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW, cap?.name); else if (DESK_PAGE) showBoot(); else goHome();
   renderer.setAnimationLoop(frame);
 })();
 
@@ -327,7 +346,7 @@ const turb = new THREE.Vector3();
 
 let lastSticks = input.sticks;   // what the flight model last received (test hook)
 function cycleView() {
-  const order: View[] = fm.drone.immersive && renderer.xr.isPresenting ? ['fpv', 'imm', 'los'] : ['fpv', 'los'];
+  const order: View[] = renderer.xr.isPresenting ? fm.drone.immersive ? ['desk', 'fpv', 'imm', 'los'] : ['desk', 'fpv', 'los'] : DESK_PAGE ? ['desk', 'fpv', 'los'] : ['fpv', 'los'];
   view = order[(order.indexOf(view) + 1) % order.length]; if (view !== 'los') needRecenter = true;
 }
 function recenterImmersive() {
@@ -363,7 +382,7 @@ function retryMission() {
 }
 const menuBtn = document.createElement('button');
 menuBtn.textContent = '☰  Menu · Esc'; menuBtn.hidden = true;
-menuBtn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:5;padding:12px 18px;border-radius:12px;border:1px solid #3fd0ff;background:rgba(8,20,30,.85);color:#9fe6ff;font:600 15px "Space Grotesk",system-ui,sans-serif;cursor:pointer';
+menuBtn.id = 'menubtn'; menuBtn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:5;padding:12px 18px;border-radius:12px;border:1px solid #3fd0ff;background:rgba(8,20,30,.85);color:#9fe6ff;font:600 15px "Space Grotesk",system-ui,sans-serif;cursor:pointer';
 document.body.appendChild(menuBtn);
 menuBtn.onclick = () => { menuBtn.blur(); if (state === 'flight' && !mission?.done) { menuOpen = !menuOpen; menuSel = 0; } };
 const hudEl = document.getElementById('hud') as HTMLCanvasElement;
@@ -391,6 +410,7 @@ function simulate(dt: number) {
     else if (fm.phase === 'landed') fm.arm();
     else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
   }
+  if (view === 'desk' && fm.phase === 'landed' && !mission?.done && deck && deck.lever > 0.3) fm.arm();      // by hand, by thumb stick or with W: the lever is what counts
   if (input.justPressed('rth') && !fm.manual && fm.armed && mission?.id !== 'last10') fm.phase = fm.phase === 'rth' ? 'flying' : 'rth';
   if (input.justPressed('mode')) fm.cycleMode();
   if (input.justPressed('view') && !mission?.forceView) cycleView();
@@ -425,7 +445,7 @@ function simulate(dt: number) {
   acc += dt; let n = 0;
   while (acc >= STEP && n++ < 10) {
     acc -= STEP;
-    const p = world.body.translation(); fm.pos.set(p.x, p.y, p.z);
+    const p = world.body.translation(); fm.pos.set(p.x, p.y, p.z); pp.copy(fm.pos); pq.copy(fm.quat); py = fm.yaw;
     fm.step(STEP, s, ground, onGround);
 
     if (fm.armed) {
@@ -452,6 +472,8 @@ function simulate(dt: number) {
     fm.vel.copy(after);
   }
   const p1 = world.body.translation(); fm.pos.set(p1.x, p1.y, p1.z);
+  { const k = Math.min(1, acc / STEP); rp.lerpVectors(pp, fm.pos, k); rq.slerpQuaternions(pq, fm.quat, k); ry = py + Math.atan2(Math.sin(fm.yaw - py), Math.cos(fm.yaw - py)) * k; }
+  bank += ((fm.drone.immersive && !fm.manual ? fm.tiltR * 0.38 : 0) - bank) * (1 - Math.exp(-dt * 7)); const vk = Math.min(1, fm.vel.length() / Math.max(8, fm.mode.vmax)); fovK += (vk * vk * 6 - fovK) * (1 - Math.exp(-dt * 2.5)); shakeT = Math.max(0, shakeT - dt); if (fm.phase === 'flying' || fm.phase === 'takeoff') { flown = true; airT += dt; } else if (fm.phase === 'landed') airT = 0;
   if (immersive && fm.phase === 'rth') { tmpE.setFromQuaternion(imm.headQ, 'YXZ'); imm.yawOff = fm.yaw - tmpE.y; }   // the autopilot turns the drone: your view turns with it
 
   const eye = tmp.copy(pilot).add(new THREE.Vector3(0, 1.7, 0)), toD = fm.pos.clone().sub(eye); los.dist = toD.length();
@@ -467,7 +489,7 @@ function simulate(dt: number) {
     if (!wasCrashed && fm.phase === 'crashed') mission.onCrash(env());
     else mission.update(dt, env());
   }
-  if (!wasCrashed && fm.phase === 'crashed') { sound.crash(); input.buzz(1, 300); }
+  if (!wasCrashed && fm.phase === 'crashed') { sound.crash(); input.buzz(1, 300); shakeT = 0.7; }
   if (mission) {
     for (const ev of mission.events.splice(0)) { if (ev === 'photo') sound.shutter(); else sound.chime(); input.buzz(0.5, 70); }
     if (mission.done && !wasDone) { const xp = bookTrip(); if (mission.result) mission.result.xp = xp; if (mission.result?.success) sound.success(); else sound.fail(); }
@@ -481,28 +503,38 @@ function simulate(dt: number) {
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 || fm.cellV < 3.3 ? 'critical' : fm.battery < 0.2 || fm.cellV < 3.5 ? 'low' : null) : null);
 
   const key = startKey();
-  banner = mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
+  banner = view === 'desk' && fm.phase === 'landed' && !fm.manual && !mission?.done ? 'Pull the lever up to take off' : mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
   sound.update(fm.throttleOut, fm.armed, Math.min(1, fm.drone.mass / 1), tmp.copy(fm.vel).sub(fm.wind).length(), fm.washing);
 }
 function addWarn(w: string) { if (!warnings.includes(w)) warnings.push(w); }
 
 const tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), X = new THREE.Vector3(1, 0, 0);
 function updateDroneCam() {
-  droneCam.position.copy(fm.pos);
-  if (fm.manual) droneCam.quaternion.copy(fm.quat).multiply(tmpQ.setFromAxisAngle(X, THREE.MathUtils.degToRad(fm.camTilt)));
-  else droneCam.quaternion.setFromEuler(tmpE.set(THREE.MathUtils.degToRad(gimbal), fm.yaw, 0, 'YXZ'));
+  droneCam.position.copy(rp);
+  if (fm.manual) droneCam.quaternion.copy(rq).multiply(tmpQ.setFromAxisAngle(X, THREE.MathUtils.degToRad(fm.camTilt)));
+  else droneCam.quaternion.setFromEuler(tmpE.set(THREE.MathUtils.degToRad(gimbal), ry, bank, 'YXZ'));
+  if (shakeT > 0 && !still) { const k = shakeT * shakeT * 0.07, t = performance.now() / 1000; droneCam.quaternion.multiply(tmpQ.setFromEuler(tmpE.set(Math.sin(t * 61) * k, Math.sin(t * 47 + 1) * k, Math.sin(t * 53 + 2) * k * 1.6))); }
+  const f = fm.drone.vfov + (mission?.id === 'photo' || still ? 0 : fovK); if (Math.abs(droneCam.fov - f) > 0.02) { droneCam.fov = f; droneCam.updateProjectionMatrix(); }
 }
+/** The first second and a half: from just behind the drone into its camera. Any take-off skips it. */
+const chaseP = new THREE.Vector3(), chaseQ = new THREE.Quaternion(), chaseD = new THREE.Vector3();
+function intro(dt: number) {
+  introT += fm.phase === 'landed' ? dt : dt * 5; const u = THREE.MathUtils.clamp(introT / 1.7, 0, 1), k = u * u * u * (u * (u * 6 - 15) + 10), size = Math.max(0.5, fm.drone.radius * 3.2); hudCanvas.style.opacity = String(THREE.MathUtils.clamp((u - 0.7) / 0.3, 0, 1));
+  chaseD.set(Math.sin(ry) * 1.9 + Math.cos(ry) * 0.9, 1.05, Math.cos(ry) * 1.9 - Math.sin(ry) * 0.9).multiplyScalar(size * 1.5); const l = chaseD.length(), free = world.probe(fm.pos, tmpV.copy(chaseD).divideScalar(l), l); chaseP.copy(rp).addScaledVector(chaseD, Math.max(0.2, (free - 0.15) / l > 1 ? 1 : (free - 0.15) / l)); lookM.lookAt(chaseP, tmpV.copy(rp).addScaledVector(tmpD.set(-Math.sin(ry), 0, -Math.cos(ry)), size), THREE.Object3D.DEFAULT_UP); chaseQ.setFromRotationMatrix(lookM);
+  droneCam.position.lerpVectors(chaseP, rp, k); droneCam.quaternion.copy(chaseQ.slerp(tmpQ.copy(droneCam.quaternion), k)); if (droneMesh) droneMesh.visible = droneCam.position.distanceTo(rp) > fm.drone.radius * 2.2; if (u >= 1) hudCanvas.style.opacity = '';
+}
+const tmpD = new THREE.Vector3();
 function updateDroneMesh(dt: number) {
   if (!droneMesh) return;
-  droneMesh.position.copy(fm.pos); droneMesh.quaternion.copy(fm.quat);
+  droneMesh.position.copy(rp); droneMesh.quaternion.copy(rq);
   spinProps(droneMesh, fm.throttleOut, fm.armed, dt);
   tmpE.setFromQuaternion(fm.quat, 'YXZ'); aimGimbal(droneMesh, fm.manual ? fm.camTilt : gimbal, fm.manual ? 0 : tmpE.x);
   const gnd = world.groundBelow(fm.pos), hgt = fm.pos.y - gnd;
-  blob.position.set(fm.pos.x, gnd + 0.03, fm.pos.z); (blob.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(1 - hgt / 25, 0, 1);
+  blob.position.set(rp.x, gnd + 0.03, rp.z); (blob.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(1 - hgt / 25, 0, 1);
 }
 const lookQ = new THREE.Quaternion(), lookM = new THREE.Matrix4();
 function updateLosCam(dt: number) {
-  lookM.lookAt(losCam.position, fm.pos, THREE.Object3D.DEFAULT_UP); lookQ.setFromRotationMatrix(lookM);
+  lookM.lookAt(losCam.position, rp, THREE.Object3D.DEFAULT_UP); lookQ.setFromRotationMatrix(lookM);
   losCam.quaternion.slerp(lookQ, 1 - Math.exp(-dt * 5));
 }
 
@@ -514,7 +546,7 @@ function extras(cam: THREE.Camera): Extras {
     const k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1;
     target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) };
   }
-  return { objective: mission ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
+  return { objective: mission && !(mission.id === 'free' && airT > 4) ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
 }
 function hudState(): HudState {
   const e = new THREE.Euler().setFromQuaternion(droneCam.quaternion, 'YXZ');
@@ -547,9 +579,9 @@ function updateRemote() {
 let hudTick = 0;
 let fpsAvg = 60, frames = 0;
 const Y_AXIS = new THREE.Vector3(0, 1, 0), tmpV = new THREE.Vector3(), tmpQ2 = new THREE.Quaternion();
-function frame() {
+function frame(at?: number) {
   frames++;
-  const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+  const now = at && at > 0 ? at : performance.now(), raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
   if (raw > 0) fpsAvg = fpsAvg * 0.95 + (1 / raw) * 0.05;
   const xr = renderer.xr.isPresenting;
   if (xr) {
@@ -563,7 +595,10 @@ function frame() {
     const vp = xf && ref ? xf.getViewerPose(ref) : null;                                                // your head, for immersive 360
     if (vp) { const o = vp.transform.orientation, p = vp.transform.position; imm.headQ.set(o.x, o.y, o.z, o.w); imm.headP.set(p.x, p.y, p.z); imm.has = true; }
   }
-  input.update();
+  const desk = state === 'flight' && view === 'desk' ? getDeck() : null;
+  if (desk) { if (xr) desk.vr(dt, grips, input.xrGamepads); else desk.flat(dt, rawSticks); }
+  input.desk = desk ? desk.out : null; input.update(); if (desk && xr) desk.follow(dt, input.sticks); rawSticks = input.raw;
+  if (life && !(state === 'flight' && menuOpen)) { const c = world.bounds; life.update(dt, state === 'flight' ? rp : state === 'lobby' || state === 'briefing' && xr ? rig.position : tmpV.set((c.min.x + c.max.x) / 2, 30, (c.min.z + c.max.z) / 2), state === 'flight' ? rp : null, world.dark); }
 
   if (state === 'lobby' || (state === 'briefing' && xr)) { vrHome(dt); return; }
   if (state === 'boot' || state === 'hub') { if (state === 'hub') padHub(); if (!flat?.open) attract(dt); return; }
@@ -573,11 +608,11 @@ function frame() {
   }
   simulate(dt);
   if (state !== 'flight') return;          // simulate() may have sent us back to the hangar
-  if (xr && mission?.done) view = 'fpv';   // results read best on the goggles screen
-  updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); world.updateFence(fm.pos); world.followSun(fm.pos); watchFps(raw, xr);
+  if (xr && mission?.done && view !== 'desk') view = 'fpv';   // results read best on the goggles screen
+  if (droneMesh) droneMesh.visible = view === 'los'; updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); if (introT < 1.7 && view === 'fpv' && !xr) intro(dt); else if (hudCanvas.style.opacity) hudCanvas.style.opacity = ''; world.updateFence(fm.pos); world.followSun(rp); watchFps(raw, xr);
 
-  $('keys').hidden = xr || !!touch || menuOpen || fm.phase !== 'landed' || !!mission?.done || view === 'los';
-  if (touch) phoneUi(xr); menuBtn.hidden = !(state === 'flight' && !xr && !touch && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
+  $('keys').hidden = xr || !!touch || menuOpen || !!mission?.done || view === 'los' || view === 'desk'; $('keys').classList.toggle('gone', flown); menuBtn.classList.toggle('calm', airT > 2);      // the key list leaves the moment you take off, and stays away
+  if (touch) phoneUi(xr); menuBtn.hidden = !(state === 'flight' && !xr && (!touch || view === 'desk') && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
   if (xr) {
     if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
     const hudOn = ++hudTick % 2 === 0;
@@ -585,13 +620,18 @@ function frame() {
     if (view === 'imm') {
       // your head is the drone's camera: the rig sits at the drone, turned so your head direction is the view direction
       if (needRecenter) { recenterImmersive(); needRecenter = false; }
-      if (fm.manual) rig.quaternion.copy(fm.quat).multiply(tmpQ.setFromAxisAngle(X, THREE.MathUtils.degToRad(fm.camTilt))).multiply(tmpQ2.copy(imm.neutralQ).invert());   // 360 camera on an acro drone
+      if (fm.manual) rig.quaternion.copy(rq).multiply(tmpQ.setFromAxisAngle(X, THREE.MathUtils.degToRad(fm.camTilt))).multiply(tmpQ2.copy(imm.neutralQ).invert());   // 360 camera on an acro drone
       else rig.quaternion.setFromAxisAngle(Y_AXIS, imm.yawOff);                                                                                                           // level, head-driven view
-      rig.position.copy(fm.pos).sub(tmpV.copy(imm.neutralP).applyQuaternion(rig.quaternion));
+      rig.position.copy(rp).sub(tmpV.copy(imm.neutralP).applyQuaternion(rig.quaternion));
       rig.updateMatrixWorld(true); remote.visible = false; if (droneMesh) droneMesh.visible = false;
       immHud.scale.setScalar(settings.v.screen);
       if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; }
       renderer.render(world.scene, xrCam);
+    } else if (view === 'desk') {
+      rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); remote.visible = false; const D = getDeck();
+      if (needRecenter && imm.has) { tmpE.setFromQuaternion(imm.headQ, 'YXZ'); D.recenter(imm.headP.x, imm.headP.y, imm.headP.z, tmpE.y); needRecenter = false; }
+      renderFeed(goggles.rt); if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; } D.update(dt, deskInfo());
+      renderer.render(D.scene, xrCam);
     } else if (view === 'fpv') {
       rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); remote.visible = false;
       if (needRecenter) { goggles.recenter(renderer.xr.getCamera()); needRecenter = false; }
@@ -606,10 +646,14 @@ function frame() {
     }
   } else {
     const W = innerWidth, H = innerHeight;
-    if (view !== 'los') {
+    if (view === 'desk') {
+      const D = getDeck(); if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); } if (needRecenter) { D.recenter(0, 1.5, 0, 0); needRecenter = false; }
+      renderFeed(goggles.rt); if (++hudTick % 2 === 0) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; } D.update(dt, deskInfo()); hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+      D.cam.aspect = W / H; D.cam.fov = W / H < 1 ? 84 : 58; D.cam.updateProjectionMatrix(); renderer.render(D.scene, D.cam);
+    } else if (view !== 'los') {
       if (droneCam.aspect !== W / H) { droneCam.aspect = W / H; droneCam.updateProjectionMatrix(); }
-      if (droneMesh) droneMesh.visible = false;
-      renderer.render(world.scene, droneCam);
+      if (droneMesh && introT >= 1.7) droneMesh.visible = false;
+      draw(world.scene, droneCam, still ? 0 : THREE.MathUtils.clamp((fm.vel.length() - 9) / 16, 0, 1));
       if (touch) drawTouchHud(hudCtx, hudCanvas.width, hudCanvas.height, hudCanvas.width / W, hudState()); else drawHud(hudCtx, hudCanvas.width, hudCanvas.height, hudState());
     } else {
       if (losCam.aspect !== W / H) { losCam.aspect = W / H; losCam.updateProjectionMatrix(); }
@@ -652,9 +696,25 @@ function attract(dt: number) {
   drone.position.set(full || !wide ? 0 : heroSize * 0.55, heroSize * ((full ? wide ? 0.2 : 0.42 : 0.3) + Math.sin(heroT * 1.1) * 0.015), -dist).applyMatrix4(heroCam.matrixWorld);
   drone.quaternion.copy(heroCam.quaternion).multiply(tmpQ2.setFromEuler(tmpE.set(0.5, 0, Math.sin(heroT * 0.5) * 0.04, 'YXZ'))).multiply(tmpQ.setFromAxisAngle(Y_AXIS, 2.6 + (hub?.spin ?? 0)));
   spinProps(drone, 0.35, true, dt); world.followSun(heroCam.position);
-  renderer.render(world.scene, heroCam);
+  if (DESK_PAGE && state === 'boot') { deskPreview(dt); return; } draw(world.scene, heroCam, 0);
 }
 function stopAttract() { if (heroDrone) { world.scene.remove(heroDrone); heroDrone = null; } }
+/** High graphics on a screen goes through the camera look (glow, vignette, speed blur); everything else straight out. */
+function draw(scene: THREE.Scene, cam: THREE.Camera, speed: number) { if (!isTouch && !isQuest && qualityPreset(isQuest, isQuest3S).name === 'high') (post ??= new Post(renderer)).render(scene, cam, world.dark, speed); else renderer.render(scene, cam); }
+let rawSticks = input.sticks;
+function deskInfo() { return { alt: fm.pos.y - fm.home.y, vs: fm.vel.y, speed: fm.speedH(), heading: fm.heading(), battery: fm.battery, phase: fm.phase, mode: fm.mode.name, pos: rp, yaw: fm.manual ? new THREE.Euler().setFromQuaternion(rq, 'YXZ').y : ry, home: fm.home, ground: world.base(rp.x, rp.z), target: mission?.target() ?? null, lift: 0, fly: flown }; }
+/** vr.html before you start: the desk itself, with the lever moving, seen from the side. */
+const lookCam = new THREE.PerspectiveCamera(44, 16 / 9, 0.05, 60);
+function deskPreview(dt: number) {
+  const D = getDeck(), W = innerWidth, H = innerHeight, wide = W > 860; D.demo(still ? 0 : dt); if (heroDrone) heroDrone.visible = false; const keep = [droneCam.position.clone(), droneCam.quaternion.clone()] as const; droneCam.position.copy(heroCam.position); droneCam.quaternion.copy(heroCam.quaternion); if (frames % 2) renderFeed(goggles.rt); droneCam.position.copy(keep[0]); droneCam.quaternion.copy(keep[1]);
+  if (frames < 4) goggles.hudCanvas.getContext('2d')!.clearRect(0, 0, 1920, 1080); D.recenter(0, 1.5, 0, 0); const h = world.home; D.update(dt, { alt: 38 + D.lever * 22, vs: D.lever * 5, speed: 0, heading: 0, battery: 0.86, phase: 'flying', mode: 'Normal', pos: rp.set(h.x + Math.sin(heroT * 0.05) * 90, h.y + 60 + D.lever * 40, h.z - Math.cos(heroT * 0.05) * 90), yaw: heroT * 0.05, home: h, ground: world.base(h.x, h.z), target: null, lift: 0, fly: true });
+  const a = Math.sin(heroT * 0.16) * 0.16; lookCam.aspect = W / H; lookCam.position.set(wide ? -0.62 + a : a, 1.72, wide ? 0.66 : 1.0); lookCam.lookAt(wide ? -0.42 : 0, 0.98, -0.62); if (wide) lookCam.setViewOffset(W, H, -W * 0.2, 0, W, H); else lookCam.clearViewOffset(); lookCam.fov = wide ? 46 : 62; lookCam.updateProjectionMatrix(); renderer.render(D.scene, lookCam);
+}
+// the desk with a mouse or a finger
+canvas.addEventListener('pointerdown', e => { if (state === 'flight' && view === 'desk' && !menuOpen && deck?.pointer('down', e.pointerId, e.clientX, e.clientY)) { sound.start(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; } });
+canvas.addEventListener('pointermove', e => { if (state !== 'flight' || view !== 'desk' || !deck) { if (canvas.style.cursor) canvas.style.cursor = ''; return; } if (!deck.pointer('move', e.pointerId, e.clientX, e.clientY) && e.pointerType === 'mouse') canvas.style.cursor = deck.hover(e.clientX, e.clientY) ? 'grab' : ''; });
+for (const n of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(n, e => { deck?.pointer('up', e.pointerId, e.clientX, e.clientY); canvas.style.cursor = ''; });
+canvas.style.touchAction = 'none';
 /** Gamepad on the hangar screen: stick = mission, shoulder buttons = drone, A = launch. */
 function padHub() {
   if (input.source !== 'gamepad' || !hub?.open || hub.dialogOpen) return;
@@ -699,7 +759,7 @@ addEventListener('resize', resize);
 /* ---------- phone: buttons and sheets follow the flight ---------- */
 function phoneUi(xr: boolean) {
   const T = touch!, r = mission?.result ?? null, done = !!mission?.done, crashed = fm.phase === 'crashed', pad = input.source === 'gamepad';
-  T.show(!xr && !menuOpen && !done && !pad); keepAwake(!xr && !menuOpen && !done);
+  T.show(!xr && !menuOpen && !done && !pad && view !== 'desk'); keepAwake(!xr && !menuOpen && !done);
   if (xr) { T.sheet(null); return; }
   if (done && r) T.sheet({ title: r.title, sub: [r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, items: [{ label: 'Fly again', act: retryMission }, { label: 'Back to hangar', act: goHome }] });
   else if (menuOpen) T.sheet({ title: crashed ? 'You crashed' : 'Paused', bad: crashed, items: menuItems() });
@@ -711,4 +771,4 @@ function phoneUi(xr: boolean) {
 }
 
 // test hook: lets automated checks read and drive the sim
-(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), vr: () => vr, hub: () => hub, flat: () => flat, get route() { return route; } };
+(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), vr: () => vr, hub: () => hub, flat: () => flat, get route() { return route; }, get life() { return life; }, desk: () => deck, rp, grips, draw: () => post, setView: (v: View) => { view = v; needRecenter = true; if (v === 'desk') getDeck().live(); } };

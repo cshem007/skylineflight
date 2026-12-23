@@ -61,3 +61,16 @@ kbd { font: 600 12px var(--mono); padding: 4px 8px; border-radius: 6px; border: 
 
 summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; } details .controls { margin-top: 14px; max-height: 38vh; overflow: auto; } details .row { grid-template-columns: 88px minmax(0, 1fr); font-size: 13px; }
 .time, .top { text-shadow: 0 1px 8px rgba(0, 0, 0, .8); }
+
+/* scene changes: out of black, quickly */
+#fade { position: fixed; inset: 0; z-index: 30; background: #04070a; opacity: 0; pointer-events: none; } #fade.go { animation: fade .55s cubic-bezier(.2, .7, .2, 1); } @keyframes fade { from { opacity: 1; } to { opacity: 0; } }
+#menubtn { transition: opacity .4s; } #menubtn.calm { opacity: .38; } #menubtn:hover, #menubtn:focus-visible { opacity: 1; }
+/* the flight desk page */
+[data-page=desk] #menu { grid-template-columns: minmax(0, 480px); justify-content: start; background: linear-gradient(90deg, rgba(4, 7, 10, .94) 0%, rgba(4, 7, 10, .78) 32%, rgba(4, 7, 10, 0) 58%); } [data-page=desk] .panel { align-self: center; } [data-page=desk] h1 { font-size: clamp(36px, min(4.8vw, 9vh), 62px); }
+.how { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; } .how li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; font-size: 15px; line-height: 1.45; color: #c3d1dd; } .how b { color: #fff; } .how svg { width: 34px; height: 34px; color: var(--amber); } .how li:nth-child(2) svg { color: var(--cyan); } .how li:nth-child(3) svg { color: #5be38c; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 15px; } .links a { color: #9fe6ff; padding: 6px 0; }
+@media (max-width: 860px) { [data-page=desk] #menu { background: linear-gradient(0deg, rgba(4, 7, 10, .95) 45%, rgba(4, 7, 10, .25)); } [data-page=desk] .panel { align-self: end; } }
+@media (max-height: 560px) { .how { display: none; } }
+@media (prefers-reduced-motion: reduce) { #fade.go { animation: none; } }
+@media (min-width: 861px) { [data-page=desk] .panel { gap: 16px; } [data-page=desk] .links { margin: 0; } [data-page=desk] .note { margin: 0; } }
+@media (max-width: 860px), (max-height: 560px) { [data-page=desk] #menu .clock, [data-page=desk] #clock, [data-page=desk] #date { display: none; } }

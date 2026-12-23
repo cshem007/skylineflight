@@ -15,7 +15,7 @@ export interface SettingsValues {
   volume: number;         // 0..1
   quality: 'auto' | 'low' | 'medium' | 'high';
   fps: boolean;
-  view: 'fpv' | 'los' | 'imm';   // preferred flight view (the Line of sight mission forces its own)
+  view: 'fpv' | 'los' | 'imm' | 'desk';   // preferred flight view (the Line of sight mission forces its own)
   startMode: 'N' | 'S' | 'M';   // flight mode to start in (M = manual / acro, where the drone has it)
   remote: number;                // size of the screen on the VR remote
 }

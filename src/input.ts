@@ -27,6 +27,8 @@ export class Input {
   touch: TouchControls | null = null; private touchTaps = new Set<string>(); private padUsed = -1;
   tap(id: string) { this.touchTaps.add(id); }
   sticks: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
+  /** The flight desk: a lever or stick in your hand replaces the thumb stick; a grip that holds something does nothing else. */
+  desk: { sticks: Partial<Sticks>; press: Set<string>; mute: { left: boolean; right: boolean } } | null = null; raw: Sticks = this.sticks; private at = 0;
   source: InputSource = 'keyboard';
   private keys = new Set<string>();
   private taps = new Set<string>(); // keys pressed since last update (so quick taps are never lost)
@@ -83,6 +85,7 @@ export class Input {
       b.menu = !!L?.buttons[3]?.pressed || !!R?.buttons[3]?.pressed;   // thumbstick click
       b.tiltUp = !!R?.buttons[1]?.pressed && !L?.buttons[1]?.pressed;
       b.tiltDown = !!L?.buttons[1]?.pressed && !R?.buttons[1]?.pressed;
+      if (this.desk) { const m = this.desk.mute; if (m.left || m.right) b.recenter = false; if (m.right) b.tiltUp = false; if (m.left) b.tiltDown = false; }
     } else if (this.touch && !this.padWins(pad)) {
       const T = this.touch, l = T.left, r = T.right, h = (id: string) => T.held.has(id) || this.touchTaps.has(id); this.source = 'touch';
       s = settings.v.stickMode === 1
@@ -108,10 +111,10 @@ export class Input {
       s = { throttle: ax('KeyS', 'KeyW'), yaw: ax('KeyA', 'KeyD'), pitch: ax('ArrowDown', 'ArrowUp'), roll: ax('ArrowLeft', 'ArrowRight') };
       b = { arm: k('Enter') || k('Space'), rth: k('KeyH'), mode: k('KeyM'), view: k('KeyV'), recenter: k('KeyC'), tiltUp: k('KeyR'), tiltDown: k('KeyF'), menu: k('Escape') || k('KeyP') };
       // smooth keyboard so it feels less binary
-      const sm = (o: number, n: number) => o + (n - o) * 0.18;
-      s = { throttle: sm(this.sticks.throttle, s.throttle), yaw: sm(this.sticks.yaw, s.yaw), pitch: sm(this.sticks.pitch, s.pitch), roll: sm(this.sticks.roll, s.roll) };
+      const now = performance.now(), q = 1 - Math.exp(-Math.min(0.1, (now - this.at) / 1000) * 12); this.at = now; const sm = (o: number, n: number) => Math.abs(n - o) < 0.004 ? n : o + (n - o) * q;      // the same feel at 60 and at 144 frames
+      s = { throttle: sm(this.raw.throttle, s.throttle), yaw: sm(this.raw.yaw, s.yaw), pitch: sm(this.raw.pitch, s.pitch), roll: sm(this.raw.roll, s.roll) };
     }
-    this.sticks = s;
+    this.raw = s; if (this.desk) { s = { ...s, ...this.desk.sticks }; for (const p of this.desk.press) b[p as keyof Buttons] = true; } this.sticks = s;
     // a fresh key-down always counts as a press, even if no frame saw the previous release
     const t = (c: string) => this.taps.has(c);
     const tapped: Partial<Buttons> = this.source === 'keyboard' ? { arm: t('Enter') || t('Space'), rth: t('KeyH'), mode: t('KeyM'), view: t('KeyV'), recenter: t('KeyC'), menu: t('Escape') || t('KeyP') } : {};

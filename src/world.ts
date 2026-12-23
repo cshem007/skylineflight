@@ -65,7 +65,7 @@ export class World {
       const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
       loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
       gltf = await loader.parseAsync(custom.buffer.slice(0), '');
-    } else { onProgress(0.3, 'Building Meridian'); await new Promise(r => setTimeout(r, 30)); gltf = { scene: buildCity() }; }
+    } else { onProgress(0.3, 'Building Meridian'); await new Promise(r => setTimeout(r, 30)); gltf = { scene: buildCity(lite) }; }
     const city = gltf.scene;
     if (custom) {
       // imported model: scale to metres, then drop it so its lowest ground (2nd percentile of vertex heights) sits at y = 0
@@ -199,6 +199,7 @@ export class World {
 
   /** Real local time drives sun and sky. */
   weather: 'clear' | 'overcast' | 'fog' | 'rain' = 'clear';
+  dark = 0;                  // 0 day .. 1 night
   private rain?: THREE.LineSegments;
   setWeather(w: 'clear' | 'overcast' | 'fog' | 'rain') {
     this.weather = w; this.updateSky();
@@ -237,11 +238,11 @@ export class World {
       this.envTex = this.sky.bake({ sun: this.sunDir, top, hor, day, dusk, cloud: w === 'clear' ? 0.42 : w === 'overcast' ? 0.93 : 1, seed: d.getDate() * 3.7 + h * 0.04 });
       this.envLevel = 0.35 + 0.65 * day; this.onEnv();
     }
-    if (this.rich) this.scene.environment = this.envTex; this.scene.environmentIntensity = 0.8;
+    if (this.rich) this.scene.environment = this.envTex; this.scene.environmentIntensity = 0.8 + 0.45 * day;
     this.sun.intensity = (0.25 + 2.2 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
-    this.hemi.intensity = (0.25 + 0.75 * day) * (this.rich ? 0.75 : 1);
+    this.hemi.intensity = (0.42 + 1.35 * day) * (this.rich ? 0.8 : 1); this.hemi.groundColor.set(0x2a241c).lerp(new THREE.Color(0x8d8576), day);      // streets throw light back up: walls in shade are not black by day
     this.groundMat.color.setHex(0x2b2f34).lerp(new THREE.Color(0x70757a), day);
-    for (const m of this.night) m.emissiveIntensity = 1.15 * (1 - day) + 0.03;
+    for (const m of this.night) m.emissiveIntensity = 1.15 * (1 - day) + 0.03; this.dark = 1 - day;
   }
 
   private ray(x: number, z: number, fromY = 400): number | null {

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Skyline">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Flight desk · Skyline FPV</title>
+  <meta name="theme-color" content="#04070a">
+  <meta name="description" content="Fly a drone over a real city from a VR desk: grab a lever to climb, a stick to steer. For Meta Quest 3 and 3S.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+</head>
+<body data-page="desk">
+  <canvas id="gl" aria-label="Drone camera view"></canvas>
+  <canvas id="hud" aria-hidden="true"></canvas>
+
+  <main id="menu">
+    <header class="top">
+      <div class="brand"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>SKYLINE FPV</b><span>flight simulator</span></div>
+      <div class="time"><div id="clock">--:--:--</div><div id="date"></div></div>
+    </header>
+
+    <section class="panel">
+      <div class="eyebrow">Flight desk · <span id="device">PC</span></div>
+      <h1>Take the drone in your&nbsp;hands.</h1>
+      <ul class="how">
+        <li><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 27l18-11M22 12l6 8M12 13V4M8 8l4-4 4 4"/></svg><span><b>The lever lifts you.</b> Hold it with your left hand and pull up to climb. Push down to descend. Let go and the drone hovers.</span></li>
+        <li><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 28h16M17 28V14M13 14h8V6h-8zM4 17l-1 3 3 1M30 17l1 3-3 1"/></svg><span><b>The stick steers.</b> Tilt it with your right hand to move, twist it to turn.</span></li>
+        <li><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 26h24M9 26v-7h5v7M14 26V12h6v14M20 26v-9h5v9M17 7V3"/></svg><span><b>The city is on your desk.</b> A small live map shows how high you are above the roofs.</span></li>
+      </ul>
+      <div id="loading" class="loading">
+        <div class="bar"><i id="bar"></i></div>
+        <div id="loadmsg">Starting</div>
+      </div>
+      <div id="start" class="start" hidden>
+        <button id="fly" type="button">Try it on this screen</button>
+        <button id="vr" type="button" hidden>Enter VR</button>
+      </div>
+      <p class="note" id="novr" hidden>No headset found here. Open this page in the browser of your Quest 3 or 3S, or try the desk with a mouse, a finger or your controller.</p>
+      <p class="links"><a href="./">All drones and missions</a><a href="./plane.html">Fly a plane</a></p>
+      <div hidden><section id="log"></section><div id="controls"></div></div>
+    </section>
+  </main>
+  <div id="brief" hidden></div>
+  <div id="keys" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

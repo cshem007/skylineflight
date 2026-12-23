@@ -28,6 +28,17 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 | Camera tilt | R / F | LB / RB | grip L / R |
 | Pause menu (resume · respawn · restart · exit) | Esc / P | Start | left stick click |
 
+## Flight desk (`vr.html`)
+
+A control room around you, made for Quest controllers. Also works with a mouse, a finger, a gamepad or the keyboard.
+
+- **Lever, left hand.** Hold it with grip or trigger. Pull up to climb, push down to descend, let go to hover. From the ground, pulling it up takes off. You feel a click at every step and a stronger one at the middle.
+- **Stick, right hand.** Tilt to move, twist to turn.
+- **Four buttons** to push with a finger: take off / land, home, flight mode, menu.
+- **Live map** on the desk: real building heights around you, your drone at its real height, the way home and the next target.
+- The room never moves, only the picture on the screen. That keeps it comfortable. Press both grips away from the controls to put the desk in front of you again.
+- Every mission can be flown here: in the VR hangar choose View, Desk.
+
 ## On a phone
 
 Open the same link on a phone or tablet. Nothing to install.
@@ -49,6 +60,8 @@ Sit in a working light-aircraft cockpit: open **Fly a plane** from the hangar. T
 - **Controllers** (menu › Controller, also in the drone hangar): Xbox / PlayStation, RC radio in USB joystick mode (AETR or TAER order), or any other controller with step-by-step calibration. Live stick view, reverse per stick. Saved per controller in the browser and shared with the drones and the Drone Academy. Pad in the airplane: right stick = yoke, left stick = throttle and pedals, RT / LT throttle, LB / RB flaps, D-pad trim, A brakes, B parking brake, Y view, Start menu.
 - **Quest:** hold **grip** near the yoke, throttle, mixture, flaps or trim and move it by hand; **trigger** for switches. Sticks work as a fallback: right = yoke, left = throttle and pedals. A/B flaps, X parking brake, Y menu, left trigger brakes, right or left stick click recentres.
 - **Physics** (`src/plane/physics.ts`): forces are worked out separately for each half of the wing, the tail, propeller and wheels, 240 times a second. That is where stalls, spins, adverse yaw, ground effect and the pull to the left on take-off come from. The numbers aim at a typical 180 hp four-seat trainer; `tools/plane-check.ts` flies test manoeuvres and compares them with published handbook figures. The aircraft and its name are fictional. For entertainment only, not flight training.
+
+**Tilt steering (phone).** Menu, Steering, "Tilt the phone". Hold it like a wheel: tilt sideways to bank, top towards you for nose up. The way you hold it at the start flies straight; "Level" in flight sets it again. A thumb on the stick always wins.
 
 ## Worlds
 
@@ -124,6 +137,13 @@ What works now (Stage 1 groundwork, on a placeholder building until the real mod
 - **Building model slot:** `public/academy/building.json` → `"model"`. How to add the model and what the file needs: [`public/academy/README.md`](public/academy/README.md). Check a file with `node tools/academy/inspect.mjs model.glb`.
 
 Plan: `docs/academy-plan.md` (PR #1).
+
+## A living city and a smooth picture
+
+- `src/life.ts`: cars, vans and buses that keep distance and stop at red, people, birds that scatter from the drone, boats, an airship, a helicopter, an airliner, steam, moving leaves and water. Headlights at night.
+- The drone is simulated 120 times a second. The picture shows the exact point between two steps, so motion is even at 60, 72, 90 or 120 pictures a second.
+- `src/post.ts`: glow, vignette and speed blur. Only on High graphics on a computer screen, never in a headset or on a phone.
+- Key lists and hints disappear when you take off. In the airplane, H brings the list back.
 
 ## Settings
 
