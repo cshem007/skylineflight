@@ -1,3 +1,4 @@
+import { mode, modeName } from './modes';
 import { isTouch } from './touch';
 import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
@@ -55,7 +56,7 @@ export class Hub {
     this.el.id = 'hub'; this.el.hidden = true;
     this.el.innerHTML = `
 <header><div class="logo"><svg width="24" height="24" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>Skyline FPV</b></div><button type="button" class="citychip" data-a="city"></button>
-<nav><a href="./vr.html">Flight desk</a><a href="./plane.html">Fly a plane</a><button type="button" data-a="log" class="rankbtn"></button><button type="button" data-a="ctl">Controller</button><button type="button" data-a="settings">Settings</button><button type="button" data-a="full">Full screen</button><button type="button" data-a="vr" hidden>Enter VR</button></nav>
+<nav><button type="button" data-a="modes" class="modebtn">Mode: ${modeName}</button><a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}">Fly a plane</a><button type="button" data-a="log" class="rankbtn"></button><button type="button" data-a="ctl">Controller</button><button type="button" data-a="settings">Settings</button><button type="button" data-a="full">Full screen</button><button type="button" data-a="vr" hidden>Enter VR</button></nav>
 <time><b></b><span></span></time></header>
 <section class="missions" aria-label="Missions"></section>
 <div class="stage" title="Drag to turn the drone"></div>

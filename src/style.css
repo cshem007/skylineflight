@@ -74,3 +74,5 @@ summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visibl
 @media (prefers-reduced-motion: reduce) { #fade.go { animation: none; } }
 @media (min-width: 861px) { [data-page=desk] .panel { gap: 16px; } [data-page=desk] .links { margin: 0; } [data-page=desk] .note { margin: 0; } }
 @media (max-width: 860px), (max-height: 560px) { [data-page=desk] #menu .clock, [data-page=desk] #clock, [data-page=desk] #date { display: none; } }
+#modes { max-width: 560px; }
+.modebtn { color: #3fd0ff !important; }

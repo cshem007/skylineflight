@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Goggles } from './goggles';
+import { onBar, PilotArm, UPRIGHT, type Hold } from './hands';
 
 // The flight desk: a control room you stand or sit in, with things you take in your hand. A lever on the left lifts the drone,
 // a stick on the right steers it, four buttons you push with a finger, and a small hologram of the city with your drone above it.
@@ -10,7 +11,7 @@ import type { Goggles } from './goggles';
 export type DeskButton = 'arm' | 'rth' | 'mode' | 'menu';
 export interface DeskInfo { alt: number; vs: number; speed: number; heading: number; battery: number; phase: string; mode: string; pos: THREE.Vector3; yaw: number; home: THREE.Vector3; ground: number; target: THREE.Vector3 | null; lift: number; fly: boolean }
 interface Grid { x0: number; z0: number; w: number; h: number; cell: number; data: ArrayLike<number> }
-interface Hand { g: THREE.Group; fingers: THREE.Group[]; side: 'left' | 'right'; p: THREE.Vector3; q: THREE.Quaternion; hold: 'lever' | 'stick' | null; p0: THREE.Vector3; y0: number; yaw0: number; was: boolean; push: string | null; curl: number; on: boolean; near: string | null }
+interface Hand { arm: PilotArm; at: Hold; side: 'left' | 'right'; p: THREE.Vector3; q: THREE.Quaternion; hold: 'lever' | 'stick' | null; p0: THREE.Vector3; y0: number; yaw0: number; was: boolean; push: string | null; on: boolean; near: string | null }
 type Pad = Gamepad | undefined;
 
 const SANS = '"Space Grotesk", system-ui, sans-serif', MONO = '"JetBrains Mono", ui-monospace, monospace', EYE = 1.25, TOP = 0.72, clamp = THREE.MathUtils.clamp;
@@ -91,13 +92,7 @@ export class Deck {
     }
   }
   private setLabel(id: DeskButton, s: string) { const c = this.caps[id]; if (c.text === s) return; c.text = s; const g = c.label.g; g.clearRect(0, 0, 256, 64); g.font = `700 36px ${SANS}`; g.textAlign = 'center'; g.fillStyle = '#eaf2f7'; g.fillText(s, 128, 44, 250); c.label.t.needsUpdate = true; }
-  private makeHand(side: 'left' | 'right'): Hand {
-    const g = new THREE.Group(), s = side === 'left' ? 1 : -1, glove = std(0x20272d, 0.72), pad = std(0x3a454e, 0.6), ball = (p: THREE.Object3D, x: number, y: number, z: number, a: number, b: number, c: number, m: THREE.Material = glove) => { const o = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), m); o.scale.set(a, b, c); o.position.set(x, y, z); p.add(o); }, fingers: THREE.Group[] = [];
-    ball(g, 0, 0, 0.012, 0.041, 0.019, 0.048); ball(g, 0, 0.012, 0.012, 0.03, 0.012, 0.034, pad); ball(g, 0, 0.001, 0.072, 0.03, 0.024, 0.034); const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0035, 8, 28), glow(side === 'left' ? 0xffa51f : 0x3fd0ff, 0.9)); cuff.position.set(0, 0.001, 0.088); g.add(cuff);
-    for (let f = 0; f < 4; f++) { const k = new THREE.Group(), tipG = new THREE.Group(), L = [0.038, 0.043, 0.041, 0.034][side === 'left' ? 3 - f : f]; k.position.set(-0.029 + f * 0.0193, 0.002, -0.032); ball(k, 0, 0, -L / 2, 0.0098, 0.0098, L / 2 + 0.008); tipG.position.z = -L; ball(tipG, 0, 0, -L * 0.4, 0.0092, 0.0092, L * 0.4 + 0.007); k.add(tipG); g.add(k); fingers.push(k, tipG); }
-    const th = new THREE.Group(); th.position.set(s * 0.036, -0.004, 0.01); th.rotation.set(0, -s * 0.75, 0); ball(th, 0, 0, -0.024, 0.0112, 0.0112, 0.03); const tt = new THREE.Group(); tt.position.z = -0.046; ball(tt, 0, 0, -0.012, 0.0102, 0.0102, 0.019); th.add(tt); g.add(th); fingers.push(th, tt); g.visible = false; this.body.add(g);
-    return { g, fingers, side, p: new THREE.Vector3(), q: new THREE.Quaternion(), hold: null, p0: new THREE.Vector3(), y0: 0, yaw0: 0, was: false, push: null, curl: 0, on: false, near: null };
-  }
+  private makeHand(side: 'left' | 'right'): Hand { return { arm: new PilotArm(side, this.body), side, p: new THREE.Vector3(), q: new THREE.Quaternion(), hold: null, p0: new THREE.Vector3(), y0: 0, yaw0: 0, was: false, push: null, on: false, near: null, at: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() } }; }
 
   /* ---------- the hologram: real building heights around the drone, 1 : 1190 ---------- */
   private makeHolo() {
@@ -124,7 +119,7 @@ export class Deck {
   vr(dt: number, poses: { hand: string; obj: THREE.Object3D }[], pads: { left?: Gamepad; right?: Gamepad }) {
     this.t += dt; const o = this.out; o.sticks = {}; o.press.clear(); o.mute.left = o.mute.right = false;
     for (const h of this.hands) {
-      const src = poses.find(p => p.hand === h.side)?.obj, pad: Pad = pads[h.side]; h.on = !!src && !!pad; if (!h.on || !src) { h.hold = null; h.g.visible = false; continue; }
+      const src = poses.find(p => p.hand === h.side)?.obj, pad: Pad = pads[h.side]; h.on = !!src && !!pad; if (!h.on || !src) { h.hold = null; h.arm.hide(); continue; }
       this.body.worldToLocal(h.p.copy(src.position)); h.q.copy(src.quaternion).premultiply(this.qInv.copy(this.body.quaternion).invert()); const sq = !!pad!.buttons[1]?.pressed || !!pad!.buttons[0]?.pressed, down = sq && !h.was; h.was = sq;
       const palm = this.v.set(0, -0.012, -0.018).applyQuaternion(h.q).add(h.p), dl = palm.distanceTo(this.leverTip(this.a)), ds = palm.distanceTo(this.b.set(0, 0.12, 0).applyQuaternion(this.stickG.quaternion).add(STICK)), near = dl < 0.13 && dl < ds ? 'lever' : ds < 0.12 ? 'stick' : null, other = this.hands.find(q => q !== h)!;
       if (near && near !== h.near && !h.hold) this.buzz(h.side, 0.12, 12); h.near = near;
@@ -132,15 +127,17 @@ export class Deck {
       if (h.hold === 'lever') this.setLever(h.y0 + (h.p.y - h.p0.y) / (ARM * Math.sin(SWING)), h.side);
       if (h.hold === 'stick') { this.stickX = clamp((h.p.x - h.p0.x) / 0.085, -1, 1); this.stickY = clamp(-(h.p.z - h.p0.z) / 0.085, -1, 1); const d = Math.atan2(Math.sin(this.yawOf(h.q) - h.yaw0), Math.cos(this.yawOf(h.q) - h.yaw0)); this.twist = clamp(-d / 0.62, -1, 1); }
       // push buttons with the fingertips
-      const tip = this.v.set(0, -0.004, -0.085).applyQuaternion(h.q).add(h.p); let on: string | null = null; if (!h.hold) for (const b of BTN) if (Math.min(Math.hypot(tip.x - b.x, tip.z - BZ + 0.012), Math.hypot(h.p.x - b.x, h.p.z - BZ + 0.012)) < 0.036) { const y = Math.min(tip.y, h.p.y - 0.02) - (TOP + 0.036); if (y < 0.012 && y > -0.09) { this.caps[b.id].down = Math.max(this.caps[b.id].down, clamp((0.012 - y) / 0.02, 0, 1)); if (y < 0) on = b.id; } }
+      const tip = this.v.copy(h.arm.ready ? h.arm.tip : h.p); let on: string | null = null; if (!h.hold) for (const b of BTN) if (Math.min(Math.hypot(tip.x - b.x, tip.z - BZ + 0.012), Math.hypot(h.p.x - b.x, h.p.z - BZ + 0.012)) < 0.036) { const y = Math.min(tip.y, h.p.y - 0.02) - (TOP + 0.036); if (y < 0.012 && y > -0.09) { this.caps[b.id].down = Math.max(this.caps[b.id].down, clamp((0.012 - y) / 0.02, 0, 1)); if (y < 0) on = b.id; } }
       if (on && h.push !== on) this.push(on as DeskButton, h.side); if (on || tip.y > TOP + 0.07) h.push = on;
-      o.mute[h.side] = !!h.near || !!h.hold; h.g.visible = true; h.g.position.copy(h.p); h.g.quaternion.copy(h.q);
-      if (h.hold === 'lever') { this.leverTip(h.g.position); h.g.position.y += 0.024; h.g.position.z += 0.028; h.g.quaternion.setFromEuler(this.e.set(-this.lever * SWING * 0.6 - 0.15, 0, 0)); } else if (h.hold === 'stick') { const s = h.side === 'right' ? 1 : -1; h.g.position.set(s * 0.026, 0.115, 0.012).applyQuaternion(this.stickG.quaternion).add(STICK); h.g.quaternion.copy(this.stickG.quaternion).multiply(this.qInv.setFromEuler(this.e.set(0, -this.twist * 0.5, s * -1.45, 'YXZ'))); }
-      h.curl += ((h.hold ? 1 : h.near ? 0.32 : sq ? 0.8 : 0.16) - h.curl) * (1 - Math.exp(-dt * 16)); h.fingers.forEach((f, i) => { if (i < 8) f.rotation.x = -h.curl * (i % 2 ? 1.5 : 1.15); else if (i === 8) f.rotation.x = -h.curl * 0.6; else f.rotation.x = -h.curl * 0.7; });
+      o.mute[h.side] = !!h.near || !!h.hold; const sd = h.side === 'right' ? 1 : -1, over = !h.hold && Math.abs(h.p.x) < 0.24 && h.p.z < BZ + 0.24 && h.p.z > BZ - 0.12 && h.p.y < TOP + 0.24;
+      if (h.hold === 'lever') { this.leverTip(h.at.pos); h.at.pos.y += 0.013; h.at.pos.z += 0.008; h.at.quat.copy(onBar(h.side)).premultiply(this.qInv.setFromEuler(this.e.set(0.3 + this.lever * 0.12, 0, 0))); }
+      else if (h.hold === 'stick') { h.at.pos.set(sd * 0.008, 0.112, 0.004).applyQuaternion(this.stickG.quaternion).add(STICK); h.at.quat.copy(this.stickG.quaternion).multiply(this.qInv.setFromEuler(this.e.set(0, -this.twist * 0.6, 0))).multiply(UPRIGHT); }
+      if (this.head.y < 0.5) this.head.set(0, EYE, 0); h.arm.update(dt, { pos: h.p, quat: h.q, trig: pad!.buttons[0]?.value ?? 0, grip: pad!.buttons[1]?.value ?? 0, near: !!h.near, point: over, hold: h.hold ? h.at : null, shoulder: this.v.set(this.head.x + sd * 0.19, this.head.y - 0.25, this.head.z + 0.06) });
     }
     this.finish(dt);
   }
-  private a = new THREE.Vector3(); private b = new THREE.Vector3(); private e = new THREE.Euler(); private qInv = new THREE.Quaternion();
+  /** Where the head is, in desk space: the arms start below it. */
+  head = new THREE.Vector3(0, EYE, 0); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private e = new THREE.Euler(); private qInv = new THREE.Quaternion();
   private yawOf(q: THREE.Quaternion) { const v = this.a.set(0, 0, -1).applyQuaternion(q), w = this.b.set(1, 0, 0).applyQuaternion(q); return Math.abs(v.y) < 0.8 ? Math.atan2(-v.x, -v.z) : Math.atan2(-w.z, w.x); }
   /** Where the lever's handle is, in desk space. */
   private leverTip(o: THREE.Vector3) { return o.set(LEVER.x, LEVER.y + Math.sin(this.lever * SWING) * ARM, LEVER.z - Math.cos(this.lever * SWING) * ARM); }
@@ -165,7 +162,7 @@ export class Deck {
   private clicks: DeskButton[] = [];
   /** No headset: read mouse / touch. The keys keep working, and the lever and stick follow them. */
   flat(dt: number, s: { throttle: number; yaw: number; pitch: number; roll: number }) {
-    this.t += dt; this.out.sticks = {}; this.out.press.clear(); for (const c of this.clicks.splice(0)) this.push(c, 'right'); for (const h of this.hands) h.g.visible = false; this.finish(dt); const held = (w: string) => [...this.ptr.values()].some(p => p.what === w), q = 1 - Math.exp(-dt * 14);
+    this.t += dt; this.out.sticks = {}; this.out.press.clear(); for (const c of this.clicks.splice(0)) this.push(c, 'right'); for (const h of this.hands) h.arm.hide(); this.finish(dt); const held = (w: string) => [...this.ptr.values()].some(p => p.what === w), q = 1 - Math.exp(-dt * 14);
     if (!held('lever') && this.out.sticks.throttle === undefined && s.throttle) this.lever += (s.throttle - this.lever) * q; if (!held('stick') && (s.pitch || s.roll || s.yaw)) { this.stickX += (s.roll - this.stickX) * q; this.stickY += (s.pitch - this.stickY) * q; this.twist += (s.yaw - this.twist) * q; }
     if (!held('lever') && s.throttle) delete this.out.sticks.throttle; if (!held('stick') && (s.pitch || s.roll || s.yaw)) { delete this.out.sticks.pitch; delete this.out.sticks.roll; delete this.out.sticks.yaw; }
   }

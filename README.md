@@ -28,6 +28,20 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 | Camera tilt | R / F | LB / RB | grip L / R |
 | Pause menu (resume · respawn · restart · exit) | Esc / P | Start | left stick click |
 
+## Three modes
+
+| Mode | What you get | Page |
+| --- | --- | --- |
+| **Regular** | Drones and the airplane on a laptop or phone screen | `/` and `plane.html` |
+| **Quest regular** | Drones in the headset: VR hangar, goggles, 360 view, flight desk | `/?mode=quest` |
+| **Quest main** | The airplane from inside a real cabin, with your own arms | `plane.html?mode=quest` |
+
+The cards on every start page switch between them. A Quest browser gets the Quest modes by itself. Entering VR from the airplane always puts you in the same cabin.
+
+**In the cabin:** take the big POWER lever on the centre pedestal with your right hand. Forward gives power and climbs, back comes down. Hold the yoke with the left hand: pull, push and turn. Mixture, flaps, trim wheel, key and all switches work by hand. In Easy flying the lever also moves the nose a little, so it alone is enough to change height.
+
+**Arms** (`src/hands.ts`): rigged hands that close around what they hold, a sleeve with a bending elbow, and a watch with your local time. Hand models from [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), MIT licence, in `src/assets/hand-LICENSE.md`.
+
 ## Flight desk (`vr.html`)
 
 A control room around you, made for Quest controllers. Also works with a mouse, a finger, a gamepad or the keyboard.
@@ -166,7 +180,7 @@ Pushing to `main` builds and deploys to GitHub Pages (`.github/workflows/deploy.
 
 ## Assets
 
-The city is generated in code (`src/citygen.ts`), so it has no third-party assets.
+The city is generated in code (`src/citygen.ts`), so it has no third-party assets. The two hand models are third-party (MIT, see Three modes).
 
 ## Use your own world
 

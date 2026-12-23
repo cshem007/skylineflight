@@ -24,6 +24,7 @@ import { settings, qualityPreset, guard } from './settings';
 import { Life } from './life';
 import { Deck } from './deck';
 import { Post } from './post';
+import { asked, modeCards, openModes } from './modes';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -168,6 +169,8 @@ function onLaunch(c: LaunchConfig) {
   prepareFlight();
 }
 let briefT = 0, vrBrief: Brief | null = null;
+{ const n = document.createElement('div'); n.id = 'modes'; n.innerHTML = modeCards(); document.querySelector('#menu .panel h1')?.after(n); }
+addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-a=modes]')) openModes(); });
 const fadeEl = document.createElement('div'); fadeEl.id = 'fade'; document.body.appendChild(fadeEl);
 /** Out of black: every change of scene on a screen. */
 function fadeIn() { if (renderer.xr.isPresenting) return; fadeEl.classList.remove('go'); void fadeEl.offsetWidth; fadeEl.classList.add('go'); }
@@ -333,7 +336,7 @@ rig.add(remote);
   bar(1, 'Ready');
   $('loading').hidden = true; $('start').hidden = false; resize();
   if (isQuest || DESK_PAGE) picker.mountButton(document.querySelector('#menu .panel') as HTMLElement);
-  if (isQuest && !DESK_PAGE) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW, cap?.name); else if (DESK_PAGE) showBoot(); else goHome();
+  if (!isQuest && !DESK_PAGE && asked === 'quest') { showBoot(); if (vrSupported) { $('vr').classList.add('primary'); $('fly').classList.remove('primary'); $('start').prepend($('vr')); } else $('novr').hidden = false; } else if (isQuest && !DESK_PAGE) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW, cap?.name); else if (DESK_PAGE) showBoot(); else goHome();
   renderer.setAnimationLoop(frame);
 })();
 
@@ -596,7 +599,7 @@ function frame(at?: number) {
     if (vp) { const o = vp.transform.orientation, p = vp.transform.position; imm.headQ.set(o.x, o.y, o.z, o.w); imm.headP.set(p.x, p.y, p.z); imm.has = true; }
   }
   const desk = state === 'flight' && view === 'desk' ? getDeck() : null;
-  if (desk) { if (xr) desk.vr(dt, grips, input.xrGamepads); else desk.flat(dt, rawSticks); }
+  if (desk) { if (xr && imm.has) desk.body.worldToLocal(desk.head.copy(imm.headP)); if (xr) desk.vr(dt, grips, input.xrGamepads); else desk.flat(dt, rawSticks); }
   input.desk = desk ? desk.out : null; input.update(); if (desk && xr) desk.follow(dt, input.sticks); rawSticks = input.raw;
   if (life && !(state === 'flight' && menuOpen)) { const c = world.bounds; life.update(dt, state === 'flight' ? rp : state === 'lobby' || state === 'briefing' && xr ? rig.position : tmpV.set((c.min.x + c.max.x) / 2, 30, (c.min.z + c.max.z) / 2), state === 'flight' ? rp : null, world.dark); }
 
