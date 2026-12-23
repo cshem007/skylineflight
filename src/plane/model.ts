@@ -1,51 +1,51 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildInstruments, type Panel } from './instruments';
+import { buildInstruments } from './instruments';
 import type { Airplane } from './physics';
 
 // The Skylark 180, one model for inside and outside. Metres, origin at the centre of gravity, nose = -z, right wing = +x.
 export const EYE = new THREE.Vector3(-0.27, 0.57, 0.12);
-export type ControlId = 'yoke' | 'throttle' | 'mixture' | 'flaps' | 'trim' | 'park' | 'master' | 'mags' | 'beacon' | 'landing' | 'strobe' | 'panel' | 'qnh' | 'bug';
+export type ControlId = 'yoke' | 'throttle' | 'mixture' | 'flaps' | 'trim' | 'park' | 'master' | 'mags' | 'beacon' | 'landing' | 'strobe' | 'panel' | 'qnh' | 'bug' | 'gear' | 'fire1' | 'fire2';
 export interface Control { id: ControlId; name: string; obj: THREE.Object3D; hit: THREE.Mesh; kind: 'drag' | 'switch' | 'grab'; /** Where a hand closes around it, in the space of `obj`. */ grip?: { bar: boolean; at: V } }
 /** Hand travel of the power and mixture levers from idle to full, metres. */
 export const LEVER_TRAVEL = 0.19;
-type V = [number, number, number];
+export type V = [number, number, number];
 const FONT = '"Space Grotesk", system-ui, sans-serif', D = Math.PI / 180;
 
 /** Skin between cross sections. Each section is a closed or open row of [x, y] at depth z. */
-function loft(sec: { z: number; p: [number, number][] }[], caps = false) {
+export function loft(sec: { z: number; p: [number, number][] }[], caps = false) {
   const n = sec[0].p.length, pos: number[] = [], uv: number[] = [], ix: number[] = [];
   for (const s of sec) for (const [x, y] of s.p) { pos.push(x, y, s.z); uv.push((s.z + 2.3) / 8.6, (y + 0.7) / 1.7); }
   for (let i = 0; i < sec.length - 1; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j, b = a + n; ix.push(a, b, a + 1, a + 1, b, b + 1); }
   if (caps) for (const k of [0, sec.length - 1]) { const o = pos.length / 3; let cx = 0, cy = 0; for (const [x, y] of sec[k].p) { cx += x / n; cy += y / n; pos.push(x, y, sec[k].z); uv.push(0.02, 0.9); } pos.push(cx, cy, sec[k].z); uv.push(0.02, 0.9); for (let j = 0; j < n - 1; j++) k ? ix.push(o + j, o + n, o + j + 1) : ix.push(o + j + 1, o + n, o + j); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
 }
-const oval = (w: number, y0: number, y1: number, e = 3, n = 36): [number, number][] => Array.from({ length: n + 1 }, (_, i) => { const a = i / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), q = 2 / e; return [Math.sign(c) * Math.abs(c) ** q * w, (y0 + y1) / 2 + Math.sign(s) * Math.abs(s) ** q * (y1 - y0) / 2]; });
+export const oval = (w: number, y0: number, y1: number, e = 3, n = 36): [number, number][] => Array.from({ length: n + 1 }, (_, i) => { const a = i / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), q = 2 / e; return [Math.sign(c) * Math.abs(c) ** q * w, (y0 + y1) / 2 + Math.sign(s) * Math.abs(s) ** q * (y1 - y0) / 2]; });
 /** Wing piece from chord fraction f0 to f1, over spanwise stations. t = thickness ratio. axis x = wing, y = fin. */
-function aero(st: { s: number; le: number; ch: number; up: number }[], f0: number, f1: number, t: number, fin = false, o: V = [0, 0, 0]) {
+export function aero(st: { s: number; le: number; ch: number; up: number }[], f0: number, f1: number, t: number, fin = false, o: V = [0, 0, 0]) {
   const N = 9, sec: V[][] = st.map(q => { const pt = (f: number, sg: number): V => { const th = 5 * t * q.ch * (0.2969 * Math.sqrt(f) - 0.126 * f - 0.3516 * f * f + 0.2843 * f ** 3 - 0.1015 * f ** 4), cam = fin ? 0 : q.ch * 0.025 * 4 * f * (1 - f); return fin ? [sg * th - o[0], q.s - o[1], q.le + f * q.ch - o[2]] : [q.s - o[0], q.up + cam + sg * th - o[1], q.le + f * q.ch - o[2]]; }; const r: V[] = []; for (let i = 0; i <= N; i++) { const k = i / N; r.push(pt(f1 + (f0 - f1) * (1 - (1 - k) ** 1.6), 1)); } for (let i = 0; i <= N; i++) { const k = i / N; r.push(pt(f0 + (f1 - f0) * k ** 1.6, -1)); } r.push(r[0]); return r; });
   const pos: number[] = [], uv: number[] = [], ix: number[] = [], n = sec[0].length; for (const r of sec) for (const p of r) { pos.push(...p); uv.push(0.02, 0.9); }
   for (let i = 0; i < sec.length - 1; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j, b = a + n; ix.push(a, a + 1, b, a + 1, b + 1, b); }
   for (const k of [0, sec.length - 1]) for (let j = 0; j < N; j++) { const a = k * n + j, b = k * n + n - 2 - j; ix.push(a, a + 1, b, a + 1, b - 1, b); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
 }
-const at = <T extends THREE.BufferGeometry>(g: T, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => { if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return g.translate(x, y, z); };
-const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => at(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
+export const at = <T extends THREE.BufferGeometry>(g: T, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => { if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return g.translate(x, y, z); };
+export const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => at(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
 /** Box with soft edges. */
-function soft(w: number, h: number, d: number, r: number, x = 0, y = 0, z = 0, rx = 0) { const s = new THREE.Shape(), a = w / 2 - r, b = h / 2 - r; s.absarc(a, b, r, 0, Math.PI / 2); s.absarc(-a, b, r, Math.PI / 2, Math.PI); s.absarc(-a, -b, r, Math.PI, Math.PI * 1.5); s.absarc(a, -b, r, Math.PI * 1.5, Math.PI * 2); const v = Math.min(r, d / 2) * 0.6; const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * v, bevelSize: v, bevelThickness: v, bevelOffset: -v, bevelSegments: 3, curveSegments: 5 }); g.translate(0, 0, -d / 2 + v); return at(g, x, y, z, rx); }
-const cyl = (r0: number, r1: number, l: number, x: number, y: number, z: number, axis: 'x' | 'y' | 'z' = 'y', n = 20) => at(new THREE.CylinderGeometry(r0, r1, l, n), x, y, z, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? Math.PI / 2 : 0);
+export function soft(w: number, h: number, d: number, r: number, x = 0, y = 0, z = 0, rx = 0) { const s = new THREE.Shape(), a = w / 2 - r, b = h / 2 - r; s.absarc(a, b, r, 0, Math.PI / 2); s.absarc(-a, b, r, Math.PI / 2, Math.PI); s.absarc(-a, -b, r, Math.PI, Math.PI * 1.5); s.absarc(a, -b, r, Math.PI * 1.5, Math.PI * 2); const v = Math.min(r, d / 2) * 0.6; const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * v, bevelSize: v, bevelThickness: v, bevelOffset: -v, bevelSegments: 3, curveSegments: 5 }); g.translate(0, 0, -d / 2 + v); return at(g, x, y, z, rx); }
+export const cyl = (r0: number, r1: number, l: number, x: number, y: number, z: number, axis: 'x' | 'y' | 'z' = 'y', n = 20) => at(new THREE.CylinderGeometry(r0, r1, l, n), x, y, z, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? Math.PI / 2 : 0);
 /** Tube between two points. */
-function rod(a: V, b: V, w: number, d = w, n = 10) { const p = new THREE.Vector3(...a), q = new THREE.Vector3(...b), l = p.distanceTo(q), g = new THREE.CylinderGeometry(w, w, l, n); g.scale(1, 1, d / w); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize())); const m = p.add(q).multiplyScalar(0.5); return g.translate(m.x, m.y, m.z); }
-const tube = (pts: V[], r: number, seg = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, 10);
-const quad4 = (a: V, b: V, c: V, d: V) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2)); g.computeVertexNormals(); return g; };
+export function rod(a: V, b: V, w: number, d = w, n = 10) { const p = new THREE.Vector3(...a), q = new THREE.Vector3(...b), l = p.distanceTo(q), g = new THREE.CylinderGeometry(w, w, l, n); g.scale(1, 1, d / w); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize())); const m = p.add(q).multiplyScalar(0.5); return g.translate(m.x, m.y, m.z); }
+export const tube = (pts: V[], r: number, seg = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, 10);
+export const quad4 = (a: V, b: V, c: V, d: V) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2)); g.computeVertexNormals(); return g; };
 
-function canvasTex(w: number, h: number, f: (g: CanvasRenderingContext2D) => void, repeat = 0) { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); } return t; }
-const grain = (base: [number, number, number], amt: number) => (g: CanvasRenderingContext2D) => { const im = g.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const n = (Math.random() - 0.5) * amt; im.data.set([base[0] + n, base[1] + n, base[2] + n, 255], i * 4); } g.putImageData(im, 0, 0); };
+export function canvasTex(w: number, h: number, f: (g: CanvasRenderingContext2D) => void, repeat = 0) { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); } return t; }
+export const grain = (base: [number, number, number], amt: number) => (g: CanvasRenderingContext2D) => { const im = g.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const n = (Math.random() - 0.5) * amt; im.data.set([base[0] + n, base[1] + n, base[2] + n, 255], i * 4); } g.putImageData(im, 0, 0); };
 
 export interface Skylark {
   /** Seen from outside: somebody sits in the left seat and the windows reflect. */
   outside(v: boolean): void;
-  root: THREE.Group; day: { k: number }; panel: Panel; controls: Control[]; screen: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture }; coach: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture; mesh: THREE.Mesh };
+  root: THREE.Group; day: { k: number }; panel: { light(k: number): void }; controls: Control[]; /** Where the pilot's eyes are, and the middle of the yoke. */ eye: THREE.Vector3; wheel: { x: number; y: number }; screen: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture }; coach: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture; mesh: THREE.Mesh };
   lights: { beacon: boolean; landing: boolean; strobe: boolean; panel: boolean }; spot: THREE.SpotLight; hide: THREE.Object3D[];
   update(a: Airplane, dt: number, env: { qnh: number; bug: number }): void;
 }
@@ -180,7 +180,7 @@ export function buildSkylark(): Skylark {
   const fill = new THREE.PointLight(0xfff0dc, 0.5, 2.6, 1.4); fill.position.set(-0.05, 0.8, 0.0); root.add(fill);          // sky light bouncing around the cabin; the panel lamp at night
   let t = 0;
   return {
-    root, day, outside(v) { pilot.visible = v; glass.opacity = v ? 0.34 : 0.09; glass.color.setHex(v ? 0x54707f : 0xbfd6e4); }, panel: inst, controls, screen: { cv: sc, tex: st }, coach: { cv: cc, tex: ct, mesh: coach }, lights, spot, hide: [blur],
+    root, day, eye: EYE, wheel: { x: EYE.x, y: 0.045 }, outside(v) { pilot.visible = v; glass.opacity = v ? 0.34 : 0.09; glass.color.setHex(v ? 0x54707f : 0xbfd6e4); }, panel: inst, controls, screen: { cv: sc, tex: st }, coach: { cv: cc, tex: ct, mesh: coach }, lights, spot, hide: [blur],
     update(a, dt, env) {
       t += dt; const c = a.ctl; inst.update(a, dt, env); const el = THREE.MathUtils.clamp(c.el, -1, 1);
       for (const y of yokes) { y.position.z = PZ + 0.015 + el * 0.075; y.getObjectByName('wheel')!.rotation.z = -c.ai * 1.25; }

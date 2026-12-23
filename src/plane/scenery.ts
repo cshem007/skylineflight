@@ -3,11 +3,13 @@ import { leafMaterial, treeGeometry } from '../foliage';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildCity } from '../citygen';
 import { Sky } from '../sky';
+import { FIELD, RWY } from './field';
+import { van } from '../kit';
 import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from '../capital';
 
 // 40 x 40 km of country: an airfield in the middle, Meridian to the north, the sea to the west, mountains to the east.
-export const SIZE = 40000, FIELD = 24, CITY = new THREE.Vector3(1500, 14, -7000);
-export const RWY = { half: 600, w: 15, hdg: 0 };           // runway 36 / 18, centred on the origin
+export { FIELD, RWY };
+export const SIZE = 40000, CITY = new THREE.Vector3(1500, 14, -7000);
 const N = 320, CELL = SIZE / N;
 export type Time = 'day' | 'evening' | 'night';
 
@@ -154,10 +156,18 @@ export class Scenery {
     const h = landAt(x, z), cx = x - CITY.x, cz = z - CITY.z; if (cap) { const n = cap.topN, i = Math.floor(cx / 10 + n / 2), j = Math.floor(cz / 10 + n / 2); if (i >= 0 && j >= 0 && i < n && j < n) return Math.max(h, CITY.y + cap.tops[j * n + i]); } else if (Math.abs(cx) < 396 && Math.abs(cz) < 396) return Math.max(h, CITY.y + this.tops[Math.floor(cz / 4 + 100) * 200 + Math.floor(cx / 4 + 100)]);
     if (cx * cx + cz * cz < 3.3e6) for (const b of this.blocks) if (Math.abs(x - b[0]) < b[2] && Math.abs(z - b[1]) < b[3]) return b[4]; if (x > 219 && x < 245 && z > -128 && z < 124) return FIELD + (z < 4 ? 11 : z > 58 && z < 66 && x < 230 ? 20 : z > 92 ? 6 : 0); return h;
   };
-  paved = (x: number, z: number) => (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [592, 200, -200, -592].some(q => Math.abs(z - q) < 6)));
+  paved = (x: number, z: number) => (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [RWY.half - 8, 200, -200, 8 - RWY.half].some(q => Math.abs(z - q) < 6)));
+  /** Shadows for a 26 m wide aircraft. */
+  big() { const c = this.sun.shadow.camera; c.left = c.bottom = -20; c.right = c.top = 20; c.far = 120; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.04; }
+  private crew: THREE.Group | null = null; private blue!: THREE.MeshBasicMaterial;
+  /** Fire engines beside the runway, waiting for you. */
+  rescue(on: boolean) {
+    if (on && !this.crew) { this.crew = new THREE.Group(); const l: [number, number][] = []; for (const z of [RWY.half - 420, RWY.half - 700, RWY.half - 1000, 0]) l.push([36, z], [-36, z + 40]); const m = new THREE.InstancedMesh(van(8), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), l.length), k = new THREE.Matrix4(), b = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8), this.blue = new THREE.MeshBasicMaterial({ color: 0x3a7bff, toneMapped: false }), l.length); l.forEach(([x, z], i) => { k.makeRotationY(x > 0 ? 0 : Math.PI).scale(new THREE.Vector3(1.35, 1.35, 1.35)).setPosition(x, FIELD + 0.03, z); m.setMatrixAt(i, k); m.setColorAt(i, new THREE.Color(0xc21d14)); b.setMatrixAt(i, k.makeTranslation(x, FIELD + 3.3, z)); }); m.computeBoundingSphere(); b.computeBoundingSphere(); this.crew.add(m, b); this.scene.add(this.crew); }
+    if (this.crew) this.crew.visible = on;
+  }
   private m4 = new THREE.Matrix4(); private e3 = new THREE.Vector3(); private qq = new THREE.Quaternion(); private cloudT = 0;
   update(plane: THREE.Vector3, cam: THREE.Vector3, wind: THREE.Vector3, t: number) {
-    this.sky.mesh.position.copy(cam); this.sun.target.position.copy(plane); this.sun.position.copy(plane).addScaledVector(this.dir, 40); this.sun.target.updateMatrixWorld();
+    this.sky.mesh.position.copy(cam); this.sun.target.position.copy(plane); this.sun.position.copy(plane).addScaledVector(this.dir, 40); this.sun.target.updateMatrixWorld(); if (this.crew?.visible) this.blue.color.setHex(t % 0.6 < 0.3 ? 0x3a7bff : 0x0a1a40);
     const w = wind.length(), s = this.sock.children[0]; s.rotation.y = Math.atan2(wind.x, wind.z) + Math.sin(t * 1.7) * 0.08 * w / 5; s.rotation.x = Math.max(0.05, 1.25 - w / 7.7 * 1.2) + Math.sin(t * 3.1) * 0.05;
     const L = RWY.half - 300, d = Math.hypot(plane.x + 34, plane.z - L), ang = Math.atan2(plane.y - FIELD - 1, d) * 57.3; this.papi.forEach((m, i) => { const white = ang > [2.5, 2.83, 3.17, 3.5][3 - i]; m.color.setHex(plane.z < L ? 0x222222 : white ? 0xffffff : 0xff2010); this.papiFar[i].color.copy(m.color); this.papiFar[i].visible = plane.z >= L; });
     if (this.clouds && t - this.cloudT > 0.1) { this.cloudT = t; this.puff.forEach((c, i) => { this.e3.subVectors(cam, c.p); this.qq.setFromEuler(new THREE.Euler(0, Math.atan2(this.e3.x, this.e3.z), 0)); this.clouds!.setMatrixAt(i, this.m4.compose(c.p, this.qq, this.e3.set(c.s, c.s, 1))); }); this.clouds.instanceMatrix.needsUpdate = true; }

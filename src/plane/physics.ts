@@ -28,8 +28,8 @@ export class Airplane {
   flap = 0; rpm = 0; fuel = 160; running = false;           // flap degrees (moving), fuel litres
   alpha = 0; beta = 0; tas = 0; ias = 0; nz = 1; ny = 0; sepL = 0; sepR = 0; onGround = false; load = [0, 0, 0];
   crashed: string | null = null; touchdown: { fpm: number; ias: number; pos: Vector3; bank: number } | null = null;
-  oilT = 40; oilP = 0; private aPrev = 0; private adot = 0; private gust = new Vector3(); private air = 0; private spin = [0, 0, 0]; squeal = 0;
-  private f = new Vector3(); private t1 = new Vector3(); private t2 = new Vector3(); private inv = new Quaternion(); private dq = new Quaternion();
+  oilT = 40; oilP = 0; protected aPrev = 0; protected adot = 0; protected gust = new Vector3(); protected air = 0; protected spin = [0, 0, 0]; squeal = 0;
+  protected f = new Vector3(); protected t1 = new Vector3(); protected t2 = new Vector3(); protected inv = new Quaternion(); protected dq = new Quaternion();
 
   reset(x: number, y: number, z: number, hdg: number, speed = 0, pitch = 0) {
     this.pos.set(x, y, z); this.quat.setFromAxisAngle(this.t1.set(0, 1, 0), -hdg).multiply(this.dq.setFromAxisAngle(this.t2.set(1, 0, 0), pitch));
@@ -38,13 +38,20 @@ export class Airplane {
   /** Air density ratio at height y (standard atmosphere). */
   static sigma(y: number) { return Math.pow(1 - 2.25577e-5 * Math.max(0, y), 4.2559); }
   get euler() { const f = this.t1.set(0, 0, -1).applyQuaternion(this.quat), r = this.t2.set(1, 0, 0).applyQuaternion(this.quat); const up = this.f.set(0, 1, 0).applyQuaternion(this.quat).y; return { pitch: Math.asin(clamp(f.y, -1, 1)), roll: Math.atan2(-r.y, up), hdg: (Math.atan2(f.x, -f.z) + Math.PI * 2) % (Math.PI * 2) }; }
+  /** Angle of attack where the stall horn starts. */
+  get hornAt() { return 0.235 - this.flap / 30 * 0.045; }
   get stalled() { return Math.max(this.sepL, this.sepR); }
 
   private sep(a: number) { const a0 = (18.2 - lerpT(F_A, this.flap)) * D2R; return 1 / (1 + Math.exp(-(Math.abs(a) - (a > 0 ? a0 : 15 * D2R)) / (0.9 * D2R))); }
 
+  protected integrate(h: number, Mx: number, My: number, Mz: number, X: number, Y: number, Z: number, m: number, ix: number, iy: number, iz: number) {
+    this.p += (Mx - (iz - iy) * this.q * this.r) / ix * h; this.q += (My - (ix - iz) * this.p * this.r) / iy * h; this.r += (Mz - (iy - ix) * this.p * this.q) / iz * h;
+    const fw = this.f.set(Y, -Z, -X).applyQuaternion(this.quat); this.vel.addScaledVector(fw, h / m); this.vel.y -= G * h; this.pos.addScaledVector(this.vel, h);
+    const om = this.dq.set(this.q * h / 2, -this.r * h / 2, -this.p * h / 2, 1); this.quat.multiply(om).normalize();
+  }
   update(dt: number, env: Env) { const n = Math.max(1, Math.ceil(dt * 240)); for (let i = 0; i < n && !this.crashed; i++) this.step(dt / n, env); }
 
-  private step(h: number, env: Env) {
+  protected step(h: number, env: Env) {
     const c = this.ctl, sg = Airplane.sigma(this.pos.y), rho = 1.225 * sg, gh = env.ground(this.pos.x, this.pos.z), agl = this.pos.y - gh;
     // ---- engine and propeller ----
     const n = this.rpm / 60, best = 0.55 + 0.45 * sg, rich = c.mixture / best, mixK = c.mixture < 0.12 ? 0 : clamp(1 - 2.2 * (rich - 1) ** 2 * (rich < 1 ? 1.6 : 0.4), 0, 1);
@@ -105,9 +112,7 @@ export class Airplane {
     for (const [x, y, z, name] of HARD) { const px = this.t2.set(y, -z, -x).applyQuaternion(this.quat).add(this.pos); const deep = env.ground(px.x, px.z) - px.y; if (deep > 0) { if (name === 'tail' && deep < 0.4) { const kx = gu + this.q * z - this.r * y, ky = gv + this.r * x - this.p * z, kz = gw + this.p * y - this.q * x, vn = kx * ux + ky * uy + kz * uz; if (vn > -3) { const N = clamp(70000 * deep - 5000 * vn, 0, 30000); X += ux * N; Z += uz * N; My += z * ux * N - x * uz * N; this.squeal = 1; continue; } }   // a light touch only scrapes
        this.crashed = this.crashed ?? (name === 'propeller' ? 'The propeller hit the ground.' : name === 'cabin' || name === 'belly' ? 'You flew into the ground or a building.' : `The ${name} hit something.`); } }
     // ---- integrate ----
-    this.p += (Mx - (IZ - IY) * this.q * this.r) / IX * h; this.q += (My - (IX - IZ) * this.p * this.r) / IY * h; this.r += (Mz - (IY - IX) * this.p * this.q) / IZ * h;
-    const fw = this.f.set(Y, -Z, -X).applyQuaternion(this.quat); this.vel.addScaledVector(fw, h / MASS); this.vel.y -= G * h; this.pos.addScaledVector(this.vel, h);
-    const om = this.dq.set(this.q * h / 2, -this.r * h / 2, -this.p * h / 2, 1); this.quat.multiply(om).normalize();
+    this.integrate(h, Mx, My, Mz, X, Y, Z, MASS, IX, IY, IZ);
     // ---- what the pilot feels and reads ----
     this.alpha = al; this.beta = be; this.tas = V; this.ias = Math.sqrt(Math.max(0, 2 * (0.5 * rho * Math.max(0, u) ** 2) / 1.225)); const ks = Math.min(1, h * 6);
     this.nz += (nzA - gZ / (MASS * G) - this.nz) * ks; this.ny += (nyA + gY / (MASS * G) - this.ny) * ks;
@@ -116,4 +121,4 @@ export class Airplane {
   }
 }
 let spare = 0, has = false;
-function gauss() { if (has) { has = false; return spare; } const a = Math.sqrt(-2 * Math.log(1 - Math.random())), b = 6.283185 * Math.random(); spare = a * Math.sin(b); has = true; return a * Math.cos(b); }
+export function gauss() { if (has) { has = false; return spare; } const a = Math.sqrt(-2 * Math.log(1 - Math.random())), b = 6.283185 * Math.random(); spare = a * Math.sin(b); has = true; return a * Math.cos(b); }
