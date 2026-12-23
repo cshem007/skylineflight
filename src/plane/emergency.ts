@@ -11,10 +11,11 @@ export const JET_STARTS: { id: JetStart; name: string; text: string; em?: boolea
   { id: 'runway', name: 'Take off', text: 'Full of people, lined up on runway 36. The coach talks you through it.' }, { id: 'final', name: 'Land it', text: 'Six miles out, wheels up, runway ahead.' }, { id: 'air', name: 'Fast over the city', text: 'Already flying at 280 knots. Top speed is 330.' },
   { id: 'surprise', name: 'Surprise me', text: 'Something will break. You find out in the air.', em: true }, { id: 'birds', name: 'Birds in the engine', text: 'Just after take-off one engine burns. Shut it down, go around, land.', em: true }, { id: 'glide', name: 'Both engines dead', text: 'You are a 32 tonne glider now. One try.', em: true },
   { id: 'gear', name: 'Nose wheel stuck', text: 'Land on two legs and keep the nose up.', em: true }, { id: 'belly', name: 'No wheels at all', text: 'Slide to a stop on the belly.', em: true }, { id: 'flaps', name: 'Flaps stuck', text: 'Same runway, much more speed.', em: true }, { id: 'pressure', name: 'Cabin air lost', text: 'At 20,000 ft the masks drop. Get down fast, then land.', em: true }];
+/** The true stories are on their own page (stories.html). */
+const story = (id: string, t: string) => `<a href="./stories.html#${id}">${t}</a>`;
 const LESSON: Record<CaseId, string> = {
-  birds: 'Kegworth, 1989: a crew shut down the good engine by mistake. That is why pilots check twice which handle they pull.', glide: 'New York, 2009: birds stopped both engines and the crew landed on the Hudson river. All 155 people lived.',
-  gear: 'Los Angeles, 2005: a jet landed with its nose wheel turned sideways. Nobody was hurt.', belly: 'Warsaw, 2011: a Boeing 767 landed without wheels. All 231 people walked away.',
-  flaps: 'Flaps let the wing carry the same weight at less speed. No flaps means about 25 knots more, and a much longer stop.', pressure: 'At 20,000 ft you can think clearly for a few minutes only. So: mask first, then down, then talk.' };
+  birds: story('kegworth', 'Read the true story: the good engine, 1989'), glide: story('azores', 'Read the true story: the longest glide, 2001'), gear: story('jetblue', 'Read the true story: sideways wheels, 2005'), belly: story('lot', 'Read the true story: a Boeing on its belly, 2011'), pressure: story('helios', 'Read the true story: one horn, two meanings, 2005'),
+  flaps: 'Flaps let the wing carry the same weight at less speed. No flaps means about 25 knots more, and a much longer stop.' };
 const clamp = THREE.MathUtils.clamp, R2D = 57.29578, em = (s: string) => `<em>${s}</em> `, wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
 type Key = (pc: string, vr: string) => string;
 

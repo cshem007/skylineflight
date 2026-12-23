@@ -37,3 +37,5 @@
 /* phone: five buttons on top, so the words go under them; and the Fly button has its own column */
 @media (orientation: landscape) { .touch body.jet #coach { top: calc(max(10px, env(safe-area-inset-top)) + 56px); } } .touch body.jet #touch .tops button { padding: 0 10px; font-size: 14px; }
 .touch #menu .go { bottom: 0; align-self: end; padding: 10px 0; background: rgba(4,7,10,.92); } .touch .crafts button { padding: 9px 12px; font-size: 16px !important; } .touch .crafts span { font-size: 12px; }
+
+#menu .more { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; font-size: 16px; }
