@@ -1,3 +1,4 @@
+import { isTouch } from './touch';
 import qrcode from 'qrcode-generator';
 import { planLink, planToFile, planFromText, type Plan, type PlanWp } from './plan';
 
@@ -61,7 +62,7 @@ export class FlatPlanner {
   constructor(private host: PlannerHost) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     this.el.id = 'fp';
-    this.el.innerHTML = `<div class="map"><canvas></canvas><div class="stat"></div><div class="hint"><b>Click</b> the map to add a waypoint · <b>drag</b> a pin to move it · <b>drag</b> empty ground to pan · <b>scroll</b> to zoom · <b>Del</b> removes · <b>Ctrl Z</b> undo</div><div class="toast"></div></div>
+    this.el.innerHTML = `<div class="map"><canvas></canvas><div class="stat"></div><div class="hint">${isTouch ? '<b>Tap</b> to add a point · <b>drag</b> a pin to move it · <b>two fingers</b> zoom' : '<b>Click</b> the map to add a waypoint · <b>drag</b> a pin to move it · <b>drag</b> empty ground to pan · <b>scroll</b> to zoom · <b>Del</b> removes · <b>Ctrl Z</b> undo'}</div><div class="toast"></div></div>
 <aside><h2>Route map</h2><div class="sub">Pick the mission My route to fly it. To fly it on the Quest, open the link or QR code there.</div>
 <div class="list"></div><div class="link"><input readonly><div class="qr"></div></div>
 <div class="btns"><button data-a="link">Share link</button><button data-a="save">Save file</button><label>Load file<input type="file" accept=".json,.skyplan,application/json" hidden></label><button data-a="undo">Undo</button><button data-a="clear" class="danger">Clear</button><button data-a="paste">Paste link</button><button data-a="done" class="go">Done</button></div></aside>`;
@@ -76,7 +77,7 @@ export class FlatPlanner {
       p ? this.load(p) : this.toast('That file is not a Skyline flight plan');
     });
     const c = this.cv;
-    c.addEventListener('pointerdown', e => this.down(e)); c.addEventListener('pointermove', e => this.move(e)); c.addEventListener('pointerup', e => this.up(e));
+    c.addEventListener('pointerdown', e => this.down(e)); c.addEventListener('pointermove', e => this.move(e)); c.addEventListener('pointerup', e => this.up(e)); c.addEventListener('pointercancel', e => { this.fingers.delete(e.pointerId); this.drag = null; });
     c.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(-e.deltaY * 0.0015), [mx, mz] = this.toWorld(e.offsetX, e.offsetY); this.k = Math.min(8, Math.max(0.2, this.k * f)); const [nx, nz] = this.toWorld(e.offsetX, e.offsetY); this.ox += mx - nx; this.oz += mz - nz; this.draw(); }, { passive: false });
     addEventListener('keydown', e => {
       if (!this.open) return; const t = e.target as HTMLElement;
@@ -170,22 +171,32 @@ export class FlatPlanner {
     return { x: Math.round(x), z: Math.round(z), alt: Math.min(ALT_MAX, Math.max(15, Math.ceil((gnd + 10) / 5) * 5)), spd: prev?.spd ?? this.host.defaultSpeed(), act: 0 };
   }
   private pinAt(px: number, py: number) {
-    for (let i = this.wps.length - 1; i >= 0; i--) { const [sx, sy] = this.toScreen(this.wps[i].x, this.wps[i].z); if (Math.hypot(sx - px, sy - py) < 16) return i; }
+    for (let i = this.wps.length - 1; i >= 0; i--) { const [sx, sy] = this.toScreen(this.wps[i].x, this.wps[i].z); if (Math.hypot(sx - px, sy - py) < (isTouch ? 24 : 16)) return i; }
     return -1;
   }
+  private fingers = new Map<number, [number, number]>();
   private down(e: PointerEvent) {
+    this.fingers.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (this.fingers.size > 1) { if (this.drag?.mode === 'pin') { const d = this.drag; if (d.moved) this.changed(); else this.undo.pop(); } this.drag = null; this.cv.setPointerCapture(e.pointerId); return; }      // second finger: zoom, not a new point
     this.cv.setPointerCapture(e.pointerId); const i = this.pinAt(e.offsetX, e.offsetY);
     if (i >= 0) { this.sel = i; this.drag = { mode: 'pin', i, sx: e.offsetX, sy: e.offsetY, ox: 0, oz: 0, moved: false }; this.push(); this.renderList(); this.draw(); }
     else this.drag = { mode: 'pan', i: -1, sx: e.offsetX, sy: e.offsetY, ox: this.ox, oz: this.oz, moved: false };
   }
   private move(e: PointerEvent) {
+    const f = this.fingers.get(e.pointerId);
+    if (f && this.fingers.size === 2) {
+      const o = [...this.fingers].find(([id]) => id !== e.pointerId)![1], c0 = [(f[0] + o[0]) / 2, (f[1] + o[1]) / 2], [wx, wz] = this.toWorld(c0[0], c0[1]), d0 = Math.hypot(f[0] - o[0], f[1] - o[1]), d1 = Math.hypot(e.offsetX - o[0], e.offsetY - o[1]);
+      this.k = Math.min(8, Math.max(0.2, this.k * d1 / Math.max(20, d0))); const [nx, nz] = this.toWorld((e.offsetX + o[0]) / 2, (e.offsetY + o[1]) / 2); this.ox += wx - nx; this.oz += wz - nz; this.fingers.set(e.pointerId, [e.offsetX, e.offsetY]); this.draw(); return;
+    }
+    if (f) this.fingers.set(e.pointerId, [e.offsetX, e.offsetY]);
     const d = this.drag; if (!d) return;
-    if (Math.hypot(e.offsetX - d.sx, e.offsetY - d.sy) > 4) d.moved = true; if (!d.moved) return;
+    if (Math.hypot(e.offsetX - d.sx, e.offsetY - d.sy) > (isTouch ? 9 : 4)) d.moved = true; if (!d.moved) return;
     if (d.mode === 'pan') { this.ox = d.ox - (e.offsetX - d.sx) / this.k; this.oz = d.oz - (e.offsetY - d.sy) / this.k; }
     else { const [x, z] = this.toWorld(e.offsetX, e.offsetY), w = this.wps[d.i]; w.x = Math.round(x); w.z = Math.round(z); }
     this.draw();
   }
   private up(e: PointerEvent) {
+    this.fingers.delete(e.pointerId);
     const d = this.drag; this.drag = null; if (!d) return;
     if (d.mode === 'pin') { if (d.moved) this.changed(); else this.undo.pop(); return; }
     if (!d.moved) {   // a click on empty ground adds a waypoint (after the selected one)
@@ -201,7 +212,7 @@ export class FlatPlanner {
 <div><small>height m</small><input type="number" min="5" max="${ALT_MAX}" value="${Math.round(w.alt)}" data-f="alt"></div>
 <div><small>speed m/s</small><input type="number" min="1" max="30" step="0.5" value="${w.spd}" data-f="spd"></div>
 <div><small>action</small><select data-f="act">${ACTIONS.map((a, k) => `<option value="${k}"${k === w.act ? ' selected' : ''}>${a}</option>`).join('')}</select></div>
-<button data-del title="Delete">✕</button></div>`).join('') || '<div style="padding:18px;color:#8fa3b5">No waypoints yet. Click the map to add one.</div>';
+<button data-del title="Delete">✕</button></div>`).join('') || '<div style="padding:18px;color:#8fa3b5">No waypoints yet. ' + (isTouch ? 'Tap' : 'Click') + ' the map to add one.</div>';
     this.list.querySelectorAll<HTMLElement>('.row').forEach(r => {
       const i = +r.dataset.i!;
       r.addEventListener('click', ev => { const t = ev.target as HTMLElement; if (t.closest('[data-del]')) { this.push(); this.wps.splice(i, 1); this.sel = Math.min(this.sel, this.wps.length - 1); this.changed(); return; } if (this.sel !== i) { this.sel = i; this.list.querySelectorAll('.row').forEach((x, k) => x.classList.toggle('sel', k === i)); this.draw(); } });

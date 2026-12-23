@@ -6,7 +6,8 @@ import { World, ALT_LIMIT } from './world';
 import { DRONES } from './drones';
 import { FlightModel } from './flight';
 import { Input } from './input';
-import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu } from './hud';
+import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu, drawTouchHud } from './hud';
+import { goFullscreen, isTouch, keepAwake, TouchControls } from './touch';
 import { Goggles } from './goggles';
 import { FlatPlanner, ACTIONS } from './planner2d';
 import { Hub, logbookHtml } from './hub';
@@ -63,7 +64,8 @@ const immHud = new THREE.Mesh(visorGeo, new THREE.MeshBasicMaterial({ map: goggl
 immHud.renderOrder = 999; immHud.visible = false; xrCam.add(immHud);
 
 const world = new World();
-const input = new Input(); input.override = padOverride; const ctlUi = new ControllerUI('drone');
+const touch = isTouch ? new TouchControls({ left: 'stick', leftHint: 'Up, down, turn', rightHint: 'Move', top: [{ id: 'mode', label: 'Normal', aria: 'Flight mode' }, { id: 'view', label: 'View', aria: 'Drone camera or line of sight' }, { id: 'tiltUp', label: '▲', aria: 'Camera up' }, { id: 'tiltDown', label: '▼', aria: 'Camera down' }], mid: [{ id: 'arm', label: 'Take off' }, { id: 'rth', label: 'Home', aria: 'Return to home' }] }) : null;
+const input = new Input(); input.override = padOverride; input.touch = touch; if (touch) touch.onTap = id => input.tap(id); const ctlUi = new ControllerUI('drone');
 const sound = new MotorSound();
 let vr: VrHub | null = null;
 let state: AppState = 'boot';
@@ -91,7 +93,7 @@ blob.rotation.x = -Math.PI / 2;
 
 /* ---------- device detection ---------- */
 const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), isQuest3S = /Quest 3S/i.test(navigator.userAgent);
-const deviceName = isQuest ? (/Quest 3S/i.test(navigator.userAgent) ? 'Meta Quest 3S' : 'Meta Quest 3') : 'PC';
+const deviceName = isQuest ? (/Quest 3S/i.test(navigator.userAgent) ? 'Meta Quest 3S' : 'Meta Quest 3') : isTouch ? 'Phone' : 'PC';
 let vrSupported = false;
 const startKey = () => isQuest || input.source === 'quest' || input.source === 'gamepad' ? 'A' : 'Enter';
 const padLike = () => isQuest || input.source === 'quest' || input.source === 'gamepad';
@@ -116,15 +118,16 @@ settings.onChange(() => { applyQuality(); resize(); if (world && world.weather !
 
 /* ---------- boot screen ---------- */
 function controlRows(): [string, string][] {
-  const src = isQuest || input.source === 'quest' ? 'quest' : input.source === 'gamepad' || [...(navigator.getGamepads?.() ?? [])].some(Boolean) ? 'gamepad' : 'keyboard';
+  const src = input.source === 'touch' || isTouch && input.source !== 'gamepad' ? 'touch' : isQuest || input.source === 'quest' ? 'quest' : input.source === 'gamepad' || [...(navigator.getGamepads?.() ?? [])].some(Boolean) ? 'gamepad' : 'keyboard';
   return ({
     keyboard: [['W / S', 'throttle (climb / descend)'], ['A / D', 'yaw'], ['↑ ↓ ← →', 'pitch / roll'], ['Enter', 'take off · land · reset'], ['H', 'return to home'], ['M', 'flight mode'], ['V', 'FPV ↔ line of sight'], ['R / F', 'camera tilt'], ['Esc / P', 'menu']],
     gamepad: [['Left stick', 'throttle · yaw (Mode 2)'], ['Right stick', 'pitch · roll'], ['A', 'take off · land · reset'], ['B', 'return to home'], ['X', 'flight mode'], ['Y', 'FPV ↔ line of sight'], ['LB / RB', 'camera tilt'], ['Start', 'menu']],
+    touch: [['Left thumb', 'climb, descend, turn'], ['Right thumb', 'fly forward, back, sideways'], ['Take off, Land', 'the big button'], ['Home', 'fly back by itself'], ['Mode', 'Normal, Sport, Manual'], ['▲ ▼', 'camera tilt']],
     quest: [['Left stick', 'throttle · yaw (Mode 2)'], ['Right stick', 'pitch · roll'], ['A', 'take off · land · reset'], ['B', 'return to home'], ['X', 'flight mode'], ['Y', 'FPV ↔ line of sight'], ['Grip L / R', 'camera tilt · both = recenter']]
   } as Record<string, [string, string][]>)[src];
 }
 function controlsHelp() {
-  const rows = controlRows(), name = isQuest ? 'Quest controllers' : rows[0][0] === 'Left stick' ? 'Gamepad' : 'Keyboard';
+  const rows = controlRows(), name = rows[0][0] === 'Left thumb' ? 'Touch' : isQuest ? 'Quest controllers' : rows[0][0] === 'Left stick' ? 'Gamepad' : 'Keyboard';
   $('controls').innerHTML = `<div class="ctitle">Controls · ${name}</div>` + rows.map(([k, v]) => `<div class="row"><kbd>${k}</kbd><span>${v}</span></div>`).join('');
 }
 function tickClock() {
@@ -133,14 +136,14 @@ function tickClock() {
   $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 setInterval(tickClock, 1000); tickClock();
-addEventListener('gamepadconnected', () => { controlsHelp(); });
+addEventListener('gamepadconnected', () => { controlsHelp(); }); document.addEventListener('visibilitychange', () => { if (isTouch && document.hidden && state === 'flight' && !mission?.done && !menuOpen) { menuOpen = true; menuSel = 0; } });      // a call or another app pauses the flight
 addEventListener('gamepaddisconnected', controlsHelp);
 
 /* ---------- state changes ---------- */
 /** Home: the VR panel inside the headset, the flat hangar screen everywhere else. */
 function goHome() {
   endFlight(); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
-  menuOpen = false; menuBtn.hidden = true; hudEl.style.pointerEvents = 'none'; remote.visible = false;
+  menuOpen = false; menuBtn.hidden = true; touch?.show(false); touch?.sheet(null); keepAwake(false); hudEl.style.pointerEvents = 'none'; remote.visible = false;
   if (renderer.xr.isPresenting && vr) { state = 'lobby'; hub!.hide(); flat?.close(); stopAttract(); if (droneMesh) droneMesh.visible = false; immHud.visible = false; vr.enter(); }
   else { state = 'hub'; vr?.leave(); hub!.show(); }
 }
@@ -263,8 +266,8 @@ rig.add(remote);
   const linked = customW ? undefined : planFromHash()?.world;      // a shared route opens in its own city
   if (linked && (linked === worldId(null) || CAPITALS.some(c => c.id === linked))) setCapital(linked === worldId(null) ? '' : linked);
   const cap = customW ? null : chosenCapital(); $('loading').dataset.city = cap?.name ?? '';
-  world.initSky(renderer, isQuest);
-  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined, cap, isQuest); }
+  world.initSky(renderer, isQuest || isTouch);
+  try { await world.load((p, m) => bar(p * 0.85, m), customW ?? undefined, cap, isQuest || isTouch); }
   catch (e) {
     if (cap) { console.error('city failed', e); setCapital(''); alert(`${cap.name} could not be loaded (${(e as Error).message}). Back to Meridian.`); location.reload(); return; }
     if (!customW) throw e;
@@ -295,7 +298,7 @@ rig.add(remote);
   const picker = new CityPicker(cap?.id ?? (customW ? 'own' : ''), async id => { if (customW) await clearCustomWorld(); setCapital(id); location.reload(); });
   hub = new Hub({
     state: pickState, onChange: () => { savePick(); swapHero(); },
-    launch: () => { sound.start(); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
+    launch: () => { sound.start(); goFullscreen(); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
     mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
   });
@@ -478,7 +481,7 @@ function simulate(dt: number) {
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 || fm.cellV < 3.3 ? 'critical' : fm.battery < 0.2 || fm.cellV < 3.5 ? 'low' : null) : null);
 
   const key = startKey();
-  banner = mission?.done ? null : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
+  banner = mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
   sound.update(fm.throttleOut, fm.armed, Math.min(1, fm.drone.mass / 1), tmp.copy(fm.vel).sub(fm.wind).length(), fm.washing);
 }
 function addWarn(w: string) { if (!warnings.includes(w)) warnings.push(w); }
@@ -521,7 +524,7 @@ function hudState(): HudState {
     hs: fm.speedH(), vs: fm.vel.y, alt: fm.pos.y - fm.home.y, agl: Math.max(0, fm.pos.y - world.groundBelow(fm.pos) - fm.drone.radius), home,
     heading: fm.heading(), battery: fm.battery, flightTime: fm.flightTime, mode: fm.mode.id, modeName: fm.mode.name, manual: fm.manual,
     phase: fm.phase, roll: fm.manual ? e.z : fm.tiltR, pitch: fm.manual ? e.x * pxPerRad / 600 : 0, drone: fm.drone.name,
-    input: isQuest ? 'Quest controllers' : input.source === 'gamepad' ? 'Gamepad' : 'Keyboard',
+    input: input.source === 'touch' ? 'Touch' : isQuest ? 'Quest controllers' : input.source === 'gamepad' ? 'Gamepad' : 'Keyboard',
     warnings, banner, wind: fm.wind.length(), signal: THREE.MathUtils.clamp(1 - home / 1500, 0.2, 1), camTilt: fm.manual ? fm.camTilt : gimbal,
     extras: extras(droneCam), menu: menuModel(), voltage: fm.voltage, cellV: fm.cellV, fps: settings.v.fps ? fpsAvg : null
   };
@@ -573,8 +576,8 @@ function frame() {
   if (xr && mission?.done) view = 'fpv';   // results read best on the goggles screen
   updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); world.updateFence(fm.pos); world.followSun(fm.pos); watchFps(raw, xr);
 
-  $('keys').hidden = xr || menuOpen || fm.phase !== 'landed' || !!mission?.done || view === 'los';
-  menuBtn.hidden = !(state === 'flight' && !xr && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
+  $('keys').hidden = xr || !!touch || menuOpen || fm.phase !== 'landed' || !!mission?.done || view === 'los';
+  if (touch) phoneUi(xr); menuBtn.hidden = !(state === 'flight' && !xr && !touch && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
   if (xr) {
     if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
     const hudOn = ++hudTick % 2 === 0;
@@ -607,12 +610,12 @@ function frame() {
       if (droneCam.aspect !== W / H) { droneCam.aspect = W / H; droneCam.updateProjectionMatrix(); }
       if (droneMesh) droneMesh.visible = false;
       renderer.render(world.scene, droneCam);
-      drawHud(hudCtx, hudCanvas.width, hudCanvas.height, hudState());
+      if (touch) drawTouchHud(hudCtx, hudCanvas.width, hudCanvas.height, hudCanvas.width / W, hudState()); else drawHud(hudCtx, hudCanvas.width, hudCanvas.height, hudState());
     } else {
       if (losCam.aspect !== W / H) { losCam.aspect = W / H; losCam.updateProjectionMatrix(); }
       if (droneMesh) droneMesh.visible = true;
       renderer.render(world.scene, losCam);
-      const rk = settings.v.remote / 1.3, pw = Math.min(W * Math.min(0.62, 0.34 * rk * 0.8), 520 * rk), ph = pw * 9 / 16, px = (W - pw) / 2, py = 28;   // Settings › Remote screen
+      const rk = settings.v.remote / 1.3, tall = H > W, pw = touch ? tall ? W * 0.62 : Math.min(W * 0.3, H * 0.28 * 16 / 9) : Math.min(W * Math.min(0.62, 0.34 * rk * 0.8), 520 * rk), ph = pw * 9 / 16, px = (W - pw) / 2, py = touch ? tall ? H * 0.46 + 14 > H - ph - 190 ? 300 : H - ph - 190 : 72 : 28;   // Settings › Remote screen
       if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
       if (droneMesh) droneMesh.visible = false;
       renderer.setScissorTest(true); renderer.setScissor(px, py, pw, ph); renderer.setViewport(px, py, pw, ph);
@@ -626,7 +629,7 @@ function frame() {
         marker: { x: sx * W * dpr, y: sy * H * dpr, on }, pip: { x: px * dpr, y: (H - py - ph) * dpr, w: pw * dpr, h: ph * dpr },
         mode: `${fm.mode.id} · ${fm.mode.name.toUpperCase()}`, warnings: warnings.filter(w => !w.startsWith('CAN') && !w.startsWith('VLOS')), banner, range: VISUAL_RANGE[fm.drone.id] ?? 250,
         extras: extras(losCam), menu: menuModel()
-      });
+      }, touch ? hudCanvas.width / W : 0);
     }
   }
 }
@@ -692,6 +695,20 @@ function resize() {
   const dpr = Math.min(devicePixelRatio, 2); hudCanvas.width = Math.round(w * dpr); hudCanvas.height = Math.round(h * dpr);
 }
 addEventListener('resize', resize);
+
+/* ---------- phone: buttons and sheets follow the flight ---------- */
+function phoneUi(xr: boolean) {
+  const T = touch!, r = mission?.result ?? null, done = !!mission?.done, crashed = fm.phase === 'crashed', pad = input.source === 'gamepad';
+  T.show(!xr && !menuOpen && !done && !pad); keepAwake(!xr && !menuOpen && !done);
+  if (xr) { T.sheet(null); return; }
+  if (done && r) T.sheet({ title: r.title, sub: [r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, items: [{ label: 'Fly again', act: retryMission }, { label: 'Back to hangar', act: goHome }] });
+  else if (menuOpen) T.sheet({ title: crashed ? 'You crashed' : 'Paused', bad: crashed, items: menuItems() });
+  else T.sheet(null);
+  const auto = fm.phase === 'landing' || fm.phase === 'rth', land = fm.phase === 'landed';
+  T.btn('arm', land ? 'Take off' : crashed || fm.manual ? null : fm.phase === 'landing' ? 'Stop landing' : 'Land'); T.btn('rth', land || crashed || fm.manual || mission?.id === 'last10' ? null : fm.phase === 'rth' ? 'Stop' : 'Home', auto);
+  const m1 = settings.v.stickMode === 1; T.hint('left', m1 ? 'Forward, turn' : 'Up, down, turn'); T.hint('right', m1 ? 'Up, sideways' : 'Move');
+  T.btn('mode', fm.mode.name, fm.manual); T.btn('view', mission?.forceView ? null : view === 'los' ? 'Camera' : 'Outside'); T.el.classList.toggle('calm', fm.flightTime > 12);
+}
 
 // test hook: lets automated checks read and drive the sim
 (window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), vr: () => vr, hub: () => hub, flat: () => flat, get route() { return route; } };

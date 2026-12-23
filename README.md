@@ -28,6 +28,17 @@ Open the GitHub Pages link in the Quest browser or on a PC. The app detects the 
 | Camera tilt | R / F | LB / RB | grip L / R |
 | Pause menu (resume · respawn · restart · exit) | Esc / P | Start | left stick click |
 
+## On a phone
+
+Open the same link on a phone or tablet. Nothing to install.
+
+- **Drones:** left thumb climbs, descends and turns; right thumb moves. The sticks appear where your thumbs land. Buttons: Take off / Land, Home, flight mode, view, camera tilt, pause.
+- **Airplane:** left slider is the throttle and stays where you leave it; right thumb is the yoke. Flaps, brake and view are buttons. Cockpit switches work with a tap.
+- Sideways gives the wider view, upright works too. On Android the flight goes full screen by itself. On an iPhone use Share, Add to Home Screen, and start it from that icon.
+- Starts on Medium graphics and lowers them if the phone cannot keep up. A call or another app pauses the flight. The screen stays on while you fly.
+- A Bluetooth controller takes over when you move it; touch the screen to get the thumb sticks back.
+- Code: `src/touch.ts` (sticks, buttons, sheets), `src/touch.css`, `drawTouchHud` in `src/hud.ts`. The Drone Academy has no touch controls yet.
+
 ## Skyline Pilot (airplane, `plane.html`)
 
 Sit in a working light-aircraft cockpit: open **Fly a plane** from the hangar. The drone simulator is untouched by it.

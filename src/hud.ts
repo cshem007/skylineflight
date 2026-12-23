@@ -181,7 +181,8 @@ export interface LosState {
 }
 
 /** Line-of-sight overlay (PC): sight status, drone marker, frame around the remote's screen. */
-export function drawLosHud(g: CanvasRenderingContext2D, W: number, H: number, s: LosState) {
+export function drawLosHud(g: CanvasRenderingContext2D, W: number, H: number, s: LosState, phone = 0) {
+  if (phone) { drawTouchLos(g, W, H, phone, s); return; }
   const u = H / 1080; g.clearRect(0, 0, W, H); g.save(); g.scale(u, u);
   const w = W / u, h = 1080, cx = w / 2;
   const T = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
@@ -309,5 +310,54 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
   if (e?.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * e.flash})`; g.fillRect(0, 0, w, h); }
 
   if (s.menu) drawMenu(g, w, h, s.menu, 1.5);
+  g.restore();
+}
+
+/* ---------- phone: few numbers, readable at arm's length, clear of the thumbs. Units are CSS pixels. ---------- */
+const OUT = 'rgba(0,0,0,.85)';
+function phoneText(g: CanvasRenderingContext2D) {
+  return (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.shadowColor = OUT; g.shadowBlur = 5; g.fillText(t, x, y); g.shadowBlur = 0; };
+}
+function phonePill(g: CanvasRenderingContext2D, t: string, cx: number, y: number, bg: string, ink: string, w: number) {
+  let z = 14; g.font = `600 ${z}px ${SANS}`; let tw = g.measureText(t).width; if (tw > w - 40) { z = Math.max(11, z * (w - 40) / tw); g.font = `600 ${z}px ${SANS}`; tw = g.measureText(t).width; }
+  g.shadowBlur = 0; g.fillStyle = bg; g.beginPath(); g.roundRect(cx - tw / 2 - 12, y, tw + 24, 26, 8); g.fill(); g.fillStyle = ink; g.textAlign = 'center'; g.fillText(t, cx, y + 18);
+}
+/** Four numbers in a row under the top buttons, then objective, warnings and messages. Returns the free y below them. */
+function phoneTop(g: CanvasRenderingContext2D, w: number, h: number, n: [string, string, string?][], e: Extras | undefined, warnings: string[], banner: string | null) {
+  const T = phoneText(g), tall = h > w, cx = w / 2, y0 = tall ? 70 : 10, sp = tall ? w / (n.length + 0.4) : Math.min(82, (w - 400) / n.length), mid = tall ? cx : Math.min(cx - 46, w - 354 - sp * 1.5);
+  n.forEach(([k, v, c], i) => { const x = mid + (i - (n.length - 1) / 2) * sp; T(v, x, y0 + 20, 19, c ?? '#fff', 'center'); T(k, x, y0 + 35, 11, 'rgba(255,255,255,.9)', 'center', 500, SANS); });
+  let y = y0 + 48; const o = e?.objective;
+  if (o && !e?.result) { phonePill(g, `${o.title.charAt(0)}${o.title.slice(1).toLowerCase()}: ${o.detail}`, cx, y, 'rgba(4,8,12,.72)', '#ffd27a', w); if (o.progress !== undefined) { g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(cx - 90, y + 29, 180, 3); g.fillStyle = '#3FD0FF'; g.fillRect(cx - 90, y + 29, 180 * Math.min(1, Math.max(0, o.progress)), 3); } y += 36; }
+  for (const q of warnings.slice(0, 2)) { phonePill(g, q.charAt(0) + q.slice(1).toLowerCase(), cx, y, q === 'LOW BATTERY' || q === 'CRASHED' ? '#ff5a4e' : '#ffb020', '#05080c', w); y += 31; }
+  if (banner) { phonePill(g, banner, cx, y, 'rgba(4,8,12,.8)', '#fff', w); y += 31; } return y;
+}
+function phoneTarget(g: CanvasRenderingContext2D, w: number, h: number, e: Extras | undefined) {
+  const t = e?.target; if (!t || e?.result) return; const T = phoneText(g), x = t.x * w, y = t.y * h; g.strokeStyle = g.fillStyle = '#FFB020'; g.lineWidth = 2.5;
+  if (t.on) { g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 12, y); g.lineTo(x, y + 12); g.lineTo(x - 12, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + 30, 13, '#FFB020', 'center'); }
+  else { const ex = Math.min(w - 34, Math.max(34, x)), ey = Math.min(h * (h > w ? 0.6 : 0.5), Math.max(h > w ? 190 : 110, y)), a = Math.atan2(y - h / 2, x - w / 2); g.save(); g.translate(ex, ey); g.rotate(a); g.shadowColor = OUT; g.shadowBlur = 5; g.beginPath(); g.moveTo(16, 0); g.lineTo(-9, -11); g.lineTo(-9, 11); g.fill(); g.restore(); T(`${Math.round(t.dist)} m`, ex, ey + 30, 13, '#FFB020', 'center'); }
+}
+export function drawTouchHud(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: HudState) {
+  g.clearRect(0, 0, W, H); g.save(); g.scale(dpr, dpr); const w = W / dpr, h = H / dpr, cx = w / 2, cy = h / 2;
+  g.shadowColor = OUT; g.shadowBlur = 4; g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5;
+  g.save(); g.translate(cx, cy); g.rotate(s.roll); g.translate(0, s.pitch * h * 600 / 1080); g.beginPath(); g.moveTo(-92, 0); g.lineTo(-30, 0); g.moveTo(30, 0); g.lineTo(92, 0); g.stroke(); g.restore();
+  g.beginPath(); g.arc(cx, cy, 7, 0, 7); g.stroke(); g.shadowBlur = 0;
+  phoneTarget(g, w, h, s.extras);
+  const n: [string, string, string?][] = [['km/h', String(Math.round(s.hs * 3.6))], ['m high', String(Math.round(s.alt) || 0), s.warnings.includes('ALTITUDE LIMIT') ? '#FFB020' : undefined], ['m to home', String(Math.round(s.home))], ['battery', `${Math.round(s.battery * 100)}%`, s.battery > 0.3 ? '#7CF0A6' : s.battery > 0.15 ? '#FFB020' : '#FF8A80']];
+  phoneTop(g, w, h, n, s.extras, s.warnings, s.banner);
+  if (s.extras?.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * s.extras.flash})`; g.fillRect(0, 0, w, h); }
+  g.restore();
+}
+function drawTouchLos(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: LosState) {
+  g.clearRect(0, 0, W, H); g.save(); g.scale(dpr, dpr); const w = W / dpr, h = H / dpr, T = phoneText(g), ok = s.visible, col = ok ? '#5BE38C' : '#FF5A4E';
+  if (s.pip) { const p = s.pip; g.strokeStyle = '#0E1013'; g.lineWidth = 5; g.beginPath(); g.roundRect(p.x / dpr - 2, p.y / dpr - 2, p.w / dpr + 4, p.h / dpr + 4, 6); g.stroke(); }
+  if (s.marker) {
+    const x = s.marker.x / dpr, y = s.marker.y / dpr; g.strokeStyle = g.fillStyle = col; g.lineWidth = 2;
+    if (s.marker.on) { g.beginPath(); g.arc(x, y, 16, 0, 7); g.stroke(); T(`${Math.round(s.dist)} m`, x + 21, y + 5, 13); }
+    else { const ex = Math.min(w - 30, Math.max(30, x)), ey = Math.min(h * 0.5, Math.max(110, y)); g.save(); g.translate(ex, ey); g.rotate(Math.atan2(y - h / 2, x - w / 2)); g.beginPath(); g.moveTo(14, 0); g.lineTo(-9, -10); g.lineTo(-9, 10); g.fill(); g.restore(); }
+  }
+  phoneTarget(g, w, h, s.extras);
+  const warn = ok ? s.warnings : [`YOU CANNOT SEE THE DRONE: ${s.reason} · ${s.lostFor.toFixed(0)} S`, ...s.warnings];
+  phoneTop(g, w, h, [['km/h', String(Math.round(s.hs * 3.6))], ['m high', String(Math.round(s.alt) || 0)], ['m away', String(Math.round(s.dist)), s.dist > s.range * 0.8 ? '#FFB020' : ok ? '#7CF0A6' : '#FF8A80'], ['battery', `${Math.round(s.battery * 100)}%`, s.battery > 0.3 ? '#7CF0A6' : '#FF8A80']], s.extras, warn, s.banner);
+  if (s.extras?.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * s.extras.flash})`; g.fillRect(0, 0, w, h); }
   g.restore();
 }

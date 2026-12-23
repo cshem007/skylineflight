@@ -1,0 +1,67 @@
+/* phones and tablets */
+.touch, .touch body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.touch button, .touch a, .touch summary { touch-action: manipulation; } .touch input { -webkit-user-select: text; user-select: text; }
+.touch kbd { display: none; }
+#touch { --l: max(14px, env(safe-area-inset-left)); --r: max(14px, env(safe-area-inset-right)); --t: max(10px, env(safe-area-inset-top)); --b: max(12px, env(safe-area-inset-bottom)); position: fixed; inset: 0; z-index: 3; pointer-events: none; touch-action: none; }
+#touch .zone { position: absolute; bottom: 0; width: 38%; height: 68%; pointer-events: auto; touch-action: none; } #touch .zone.left { left: 0; } #touch .zone.right { right: 0; }
+#touch .ring { position: absolute; top: calc(100% - var(--b) - 84px); width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; border: 2px solid rgba(255,255,255,.38); background: rgba(4,8,12,.2); display: grid; place-items: center; }
+#touch .left .ring { left: calc(var(--l) + 88px); } #touch .right .ring { left: calc(100% - var(--r) - 88px); }
+#touch .knob { width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,.3); border: 2px solid rgba(255,255,255,.75); }
+#touch .ring span { position: absolute; top: -24px; white-space: nowrap; font: 600 12px var(--display); color: #fff; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
+#touch .on .ring { border-color: var(--cyan); } #touch .on .knob { background: rgba(63,208,255,.55); border-color: #fff; } #touch .on .ring span, #touch.calm .ring span { visibility: hidden; }
+#touch button { pointer-events: auto; touch-action: none; min-width: 48px; height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3); background: rgba(6,12,18,.72); color: #fff; font: 600 14px var(--display); white-space: nowrap; }
+#touch button.down { background: #14506a; border-color: var(--cyan); } #touch button.lit { border-color: var(--amber); color: var(--amber); }
+#touch .pause { position: absolute; left: var(--l); top: var(--t); padding: 0; display: grid; place-items: center; }
+#touch .tops { position: absolute; right: var(--r); top: var(--t); display: flex; gap: 8px; }
+#touch .mids { position: absolute; left: 50%; bottom: var(--b); transform: translateX(-50%); display: flex; gap: 8px; } #touch .mids button { padding: 0 16px; }
+#touch .main, #touch [data-b=arm] { background: var(--amber); border-color: var(--amber); color: #1a1000; font-size: 16px; } #touch [data-b=arm].down { background: #ffd27a; }
+/* airplane throttle: stays where you leave it */
+#touch .thr { position: absolute; left: var(--l); bottom: var(--b); width: 84px; height: min(230px, 56vh); pointer-events: auto; touch-action: none; border-radius: 16px; border: 1px solid rgba(255,255,255,.3); background: rgba(6,12,18,.6); overflow: hidden; }
+#touch .thr i { position: absolute; inset: auto 0 0; height: calc(var(--v, 0) * 100%); background: rgba(255,176,32,.38); } #touch .thr b { position: absolute; left: 10px; right: 10px; bottom: calc(var(--v, 0) * (100% - 40px) + 6px); height: 28px; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
+#touch .thr.on b { background: var(--amber); } #touch .thr span { position: absolute; inset: 0; bottom: calc(var(--v, 0) * (100% - 40px) + 6px); top: auto; height: 28px; display: grid; place-content: center; grid-auto-flow: column; align-items: baseline; font: 700 15px var(--mono); color: #05080c; } #touch .thr small { font-size: 11px; }
+/* pause, crash, results */
+#sheet { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: rgba(2,4,6,.62); overflow: auto; }
+#sheet .card { width: min(440px, 100%); display: grid; gap: 16px; padding: 20px; border-radius: 18px; border: 1px solid var(--line); background: #0a1219; } #sheet h2 { margin: 0; font-size: 24px; } #sheet .bad { color: #ff8a80; } #sheet p { margin: 6px 0 0; font-size: 15px; color: #c8d6e2; }
+#sheet dl { margin: 12px 0 0; } #sheet dl div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid rgba(28,51,68,.7); font-size: 15px; } #sheet dt { color: #b8c8d6; } #sheet dd { margin: 0; font: 600 15px var(--mono); text-align: right; }
+#sheet .acts { display: grid; gap: 8px; align-content: center; } #sheet button { min-height: 50px; border-radius: 12px; border: 1px solid var(--line); background: #12222e; color: #fff; font: 600 16px var(--display); } #sheet button.first { background: var(--cyan); border-color: var(--cyan); color: #04131c; } #sheet button:active { transform: scale(.98); }
+@media (orientation: landscape) and (max-height: 500px) { #sheet .card:has(dl) { width: min(700px, 100%); grid-template-columns: 1.2fr 1fr; gap: 24px; } #sheet .card { padding: 16px 20px; } #sheet .acts { gap: 7px; } #sheet button { min-height: 46px; } }
+@media (orientation: portrait) { #touch .zone { width: 50%; height: 46%; } #touch .zone .ring { top: calc(100% - var(--b) - 92px); } #touch .mids { bottom: calc(var(--b) + 204px); } #touch .thr { height: 210px; } }
+
+/* hangar on a phone */
+.touch #hub .launch kbd { display: none; } .touch #hub footer:not(:has(.warn)) { display: none; }
+.touch #hub .seg button { min-height: 40px; font-size: 14px; } .touch #hubdlg .seg button { min-height: 42px; font-size: 14px; } .touch #hubdlg .dh button, .touch #cities header button { width: 46px; height: 46px; } .touch #hub nav button, .touch #hub nav a, .touch #hub .citychip { height: 44px; }
+.touch #hubdlg { max-height: calc(100dvh - 24px); }
+@media (orientation: portrait) and (max-width: 700px) {
+  .touch #hub { padding: max(12px, env(safe-area-inset-top)) 16px 96px; grid-template: "top" max-content "stage" 26vh "drone" max-content "miss" max-content "setup" max-content "foot" max-content / minmax(0, 1fr); }
+  .touch #hub time { display: none; } .touch #hub .citychip { margin-left: auto; } .touch #hub nav { width: 100%; justify-content: space-between; gap: 0; } .touch #hub nav button, .touch #hub nav a { padding: 0 8px; font-size: 14px; }
+  .touch #hub .setup { animation: none !important; } .touch #hub .launch { position: fixed; z-index: 2; left: 16px; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); height: 58px; box-shadow: 0 0 0 16px rgba(4,7,10,.0), 0 -10px 40px 20px rgba(4,7,10,.85); }
+  .touch #hub { background: linear-gradient(180deg, rgba(4,7,10,.82) 0, rgba(4,7,10,.5) 90px, transparent 170px), linear-gradient(0deg, rgba(4,7,10,.92) 35%, transparent 60%); } .touch #hub .missions, .touch #hub .setup { margin: 0 -16px; padding: 10px 16px; background: rgba(4,8,12,.86); } .touch #hub .rankbtn span { display: none; }
+  .touch #hub .missions button { min-height: 46px; } .touch #hub h1 { font-size: 34px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .touch #hub { overflow: hidden; pointer-events: none; padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); gap: 6px 14px; grid-template: "top top top" max-content "miss stage setup" minmax(0, 1fr) "miss drone setup" max-content / minmax(0, 29%) minmax(0, 1fr) minmax(0, 33%); background: linear-gradient(90deg, rgba(4,7,10,.9), rgba(4,7,10,.45) 30%, transparent 42%, transparent 58%, rgba(4,7,10,.5) 68%, rgba(4,7,10,.92)), linear-gradient(0deg, rgba(4,7,10,.9), transparent 45%); }
+  .touch #hub header { gap: 8px; flex-wrap: nowrap; } .touch #hub time, .touch #hub [data-a=ctl], .touch #hub .rankbtn span { display: none; } .touch #hub .logo { font-size: 15px; } .touch #hub nav { order: 0; margin-left: auto; flex-wrap: nowrap; } .touch #hub nav button, .touch #hub nav a { padding: 0 10px; font-size: 14px; white-space: nowrap; }
+  .touch #hub .missions { align-self: stretch; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; } .touch #hub .missions button { padding: 9px 10px; font-size: 15px; min-height: 42px; } .touch #hub .missions [aria-pressed=true] { font-size: 17px; } .touch #hub .mt { font-size: 13px; line-height: 1.35; }
+  .touch #hub .setup { align-self: stretch; overflow: hidden; gap: 6px; } .touch #hub .map { flex: none; } .touch #hub .map canvas { display: none; } .touch #hub .map span { min-height: 42px; align-items: center; padding: 0 12px; }
+  .touch #hub .opts { flex: 1; min-height: 0; overflow: auto; gap: 2px; align-content: start; grid-auto-rows: max-content; pointer-events: auto; } .touch #hub .map b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .touch #hub .map i { white-space: nowrap; } .touch #hub .opts label { font-size: 12px; } .touch #hub .opts .seg { margin-bottom: 4px; } .touch #hub .opts .seg button { min-height: 38px; }
+  .touch #hub .launch { flex: none; height: 50px; font-size: 19px; }
+  .touch #hub h1 { font-size: 26px; } .touch #hub .who p { display: none; } .touch #hub .who ul { font-size: 12px; gap: 14px; margin-top: 4px; } .touch #hub li b { font-size: 14px; } .touch #hub .drone { gap: 10px; }
+}
+@media (orientation: landscape) and (max-height: 370px) { .touch #hub .opts label { display: none; } .touch #hub .opts .seg button { min-height: 36px; padding: 0 4px; font-size: 13px; } .touch #hub .map span { min-height: 36px; } }
+/* the title card before the flight, the loading page and the route map */
+@media (max-height: 500px) { .touch #menu { gap: 10px 24px; } .touch #menu .lede, .touch #menu .side { display: none; } .touch #brief h1 { font-size: 34px; } .touch #brief p { font-size: 15px; } }
+.touch #fp .hint { font-size: 12px; } .touch #fp .sub, .touch #fp [data-a=save], .touch #fp [data-a=paste], .touch #fp .btns label { display: none; } .touch #fp .btns { grid-template-columns: repeat(3, 1fr); padding: 8px 12px max(10px, env(safe-area-inset-bottom)); } .touch #fp .btns .go { grid-column: 1 / -1; } .touch #fp h2 { padding: 10px 16px 6px; } .touch #fp input, .touch #fp select { font-size: 16px; min-height: 40px; } .touch #fp .row button { min-width: 36px; min-height: 44px; }
+.touch #menu .controls .row { grid-template-columns: 130px minmax(0, 1fr); } .touch .controls kbd { display: block; }
+
+/* airplane */
+.touch #coach { top: max(10px, env(safe-area-inset-top)); font-size: 15px; padding: 8px 14px; line-height: 1.35; max-width: min(430px, calc(100vw - 480px)); } .touch #help, .touch #menubtn { display: none !important; }
+.touch #read { left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 14px; padding: 7px 14px; font-size: 15px; white-space: nowrap; } .touch #read span { font-size: 11px; }
+.touch body.plane #touch .mids { bottom: calc(var(--b) + 48px); }
+.touch .seg button { min-height: 42px; }
+@media (orientation: portrait) and (max-width: 700px) { .touch body.plane #menu { padding-bottom: 100px; animation: none; } .touch body.plane #menu .go { animation: none !important; position: fixed; z-index: 2; left: 16px; right: 16px; width: auto; bottom: max(14px, env(safe-area-inset-bottom)); flex-wrap: nowrap; } .touch body.plane #menu .go button { padding: 0 14px; } .touch body.plane #menu .go .fly { flex: 1; box-shadow: 0 -6px 30px 16px rgba(4,7,10,.8); } }
+@media (orientation: portrait) { .touch #coach { top: calc(max(10px, env(safe-area-inset-top)) + 58px); max-width: calc(100vw - 28px); width: max-content; } .touch body.plane #touch .mids { bottom: calc(var(--b) + 268px); } .touch #read { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); } }
+@media (orientation: landscape) and (max-height: 500px) {
+  .touch body.plane #menu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-content: safe center; gap: 8px 28px; padding: 10px max(18px, env(safe-area-inset-right)) 10px max(18px, env(safe-area-inset-left)); background: rgba(4,7,10,.78); } .touch body.plane #menu > * { width: auto; }
+  .touch body.plane #menu > h1 { grid-column: 1; font-size: 26px; } .touch body.plane #menu > p:not(.res):not(:last-child) { display: none; } .touch body.plane #menu > .res { grid-column: 1; grid-row: 2; font-size: 14px; line-height: 1.4; margin: 0; } .touch body.plane #menu .starts { grid-column: 1; } .touch body.plane #menu .starts span { font-size: 12px; } .touch body.plane #menu .starts [aria-pressed=false] span, .touch body.plane #menu:has(.res) .starts span { display: none; } .touch body.plane #menu .starts button { font-size: 16px !important; padding: 6px 12px; min-height: 44px; align-content: center; }
+  .touch body.plane #menu .opts { grid-column: 2; grid-row: 1 / 4; align-self: center; gap: 6px 12px; font-size: 13px; } .touch body.plane #menu .opts .seg button { font-size: 13px !important; min-height: 40px; padding: 0 4px; } .touch body.plane #menu .go { grid-column: 2; grid-row: 4; gap: 8px; } .touch body.plane #menu .go button { height: 48px; padding: 0 20px; } .touch body.plane #menu > p:last-child { grid-column: 1; }
+}

@@ -1,0 +1,2 @@
+{ "name": "Skyline FPV", "short_name": "Skyline", "description": "Fly drones and a light aircraft over real cities.", "start_url": "./index.html", "scope": "./", "display": "fullscreen", "display_override": ["fullscreen", "standalone"], "orientation": "any", "background_color": "#04070a", "theme_color": "#04070a",
+  "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }, { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

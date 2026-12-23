@@ -1,3 +1,4 @@
+import { isTouch } from './touch';
 // Player settings, saved in this browser. Every option is a small list of choices so it
 // can be stepped with ‹ › buttons in VR as easily as on PC.
 
@@ -64,7 +65,7 @@ const LEVELS = ['high', 'medium', 'low'] as const;
 
 /** Resolved graphics preset for this device. */
 export function qualityPreset(isQuest: boolean, quest3s: boolean) {
-  const q = settings.v.quality === 'auto' ? LEVELS[Math.min(2, (quest3s ? 2 : isQuest ? 1 : 0) + guard.drop)] : settings.v.quality;
+  const q = settings.v.quality === 'auto' ? LEVELS[Math.min(2, (quest3s ? 2 : isQuest || isTouch ? 1 : 0) + guard.drop)] : settings.v.quality;
   return {
     name: q,
     feed: q === 'low' ? [1280, 720] : q === 'medium' ? [1600, 900] : [1920, 1080],

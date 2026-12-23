@@ -1,11 +1,12 @@
 import { settings } from './settings';
+import { vibrate, type TouchControls } from './touch';
 
 // Unified sticks (Mode 2 by default, Mode 1 from settings) from keyboard, PC gamepad, or Quest controllers.
 // Sticks are -1..1. throttle: up = +1. pitch: forward = +1. roll: right = +1. yaw: right = +1.
 
 export interface Sticks { throttle: number; yaw: number; pitch: number; roll: number; }
 export interface Buttons { arm: boolean; rth: boolean; mode: boolean; view: boolean; recenter: boolean; tiltUp: boolean; tiltDown: boolean; menu: boolean; }
-export type InputSource = 'keyboard' | 'gamepad' | 'quest';
+export type InputSource = 'keyboard' | 'gamepad' | 'quest' | 'touch';
 /** Pose of a Quest controller in the room frame (gravity aligned), plus its trigger. Filled in by the frame loop. */
 
 const DEAD = 0.06;
@@ -22,6 +23,9 @@ export type InputOverride = (raw: { key: (code: string) => boolean; pad: Gamepad
 
 export class Input {
   override: InputOverride | null = null;
+  /** Thumb sticks on a phone. A controller takes over as soon as you use it, and gives back when you touch the glass. */
+  touch: TouchControls | null = null; private touchTaps = new Set<string>(); private padUsed = -1;
+  tap(id: string) { this.touchTaps.add(id); }
   sticks: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
   source: InputSource = 'keyboard';
   private keys = new Set<string>();
@@ -37,6 +41,7 @@ export class Input {
 
   /** Controller vibration: Quest controllers or a PC gamepad. strength 0..1 */
   buzz(strength: number, ms: number) {
+    if (this.source === 'touch') vibrate(ms * Math.max(0.3, strength));
     for (const g of [this.xrGamepads.left, this.xrGamepads.right]) {
       const h = (g as unknown as { hapticActuators?: { pulse(v: number, d: number): void }[] } | undefined)?.hapticActuators?.[0];
       try { h?.pulse(strength, ms); } catch { /* not supported */ }
@@ -78,6 +83,12 @@ export class Input {
       b.menu = !!L?.buttons[3]?.pressed || !!R?.buttons[3]?.pressed;   // thumbstick click
       b.tiltUp = !!R?.buttons[1]?.pressed && !L?.buttons[1]?.pressed;
       b.tiltDown = !!L?.buttons[1]?.pressed && !R?.buttons[1]?.pressed;
+    } else if (this.touch && !this.padWins(pad)) {
+      const T = this.touch, l = T.left, r = T.right, h = (id: string) => T.held.has(id) || this.touchTaps.has(id); this.source = 'touch';
+      s = settings.v.stickMode === 1
+        ? { yaw: shape(l.x), pitch: shape(l.y), roll: shape(r.x), throttle: shape(r.y, 0.15) }
+        : { yaw: shape(l.x), throttle: shape(l.y, 0.15), roll: shape(r.x), pitch: shape(r.y) };
+      b = { arm: h('arm'), rth: h('rth'), mode: h('mode'), view: h('view'), recenter: false, tiltUp: h('tiltUp'), tiltDown: h('tiltDown'), menu: h('menu') };
     } else if (this.override && (ov = this.override({ key: k, pad, prev: this.sticks }))) {
       this.source = ov.source; s = ov.sticks; if (pad) this.pad = pad;
       if (ov.buttons) b = ov.buttons;
@@ -108,6 +119,11 @@ export class Input {
     if (this.source === 'keyboard') this.nav = (t('ArrowDown') || t('KeyS') ? 1 : 0) - (t('ArrowUp') || t('KeyW') ? 1 : 0);
     else { const v = Math.abs(s.pitch) > Math.abs(s.throttle) ? s.pitch : s.throttle, d = v > 0.6 ? -1 : v < -0.6 ? 1 : 0; this.nav = d && !this.navHeld ? d : 0; this.navHeld = !!d; }
     this.prev = b;
-    this.taps.clear();
+    this.taps.clear(); this.touchTaps.clear();
+  }
+  /** Some phones report a phantom gamepad (a fingerprint reader, for one), so a pad only counts once it has been used. */
+  private padWins(p: Gamepad | null) {
+    if (p && (p.buttons.some(b => b.pressed) || p.axes.slice(0, 4).filter(a => Math.abs(a) > 0.35 && Math.abs(a) < 1.01).length > 0 && p.mapping === 'standard')) this.padUsed = performance.now();
+    return !!p && this.padUsed > this.touch!.last && this.padUsed >= 0;
   }
 }

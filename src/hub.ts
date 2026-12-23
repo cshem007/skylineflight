@@ -1,3 +1,4 @@
+import { isTouch } from './touch';
 import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
@@ -127,6 +128,7 @@ export class Hub {
       const on = i === s.missionIdx, md = log.medals[m.id], best = bestOf(m.id, d.id);
       return `<button type="button" data-m="${i}" aria-pressed="${on}"><span class="mn">${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</span>${best ? `<span class="best">${best}</span>` : ''}${on ? `<span class="mt">${m.text}</span>` : ''}</button>`;
     }).join('');
+    if (isTouch) { const l = this.$('.missions'), b = l.querySelector<HTMLElement>('[aria-pressed=true]'); if (b && l.scrollHeight > l.clientHeight) l.scrollTop = b.offsetTop - l.offsetTop - l.clientHeight / 2 + b.offsetHeight / 2; }
     const top = Math.max(...d.modes.map(m => m.vmax));
     this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${LINE[d.id] ?? d.cls}</p><ul><li><b>${Math.round(top * 3.6)}</b> km/h</li><li><b>${d.flightTimeMin}</b> min</li><li><b>${Math.round(d.mass * 1000)}</b> g</li></ul>`;
     this.setup();
