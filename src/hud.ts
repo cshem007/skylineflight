@@ -114,7 +114,7 @@ export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: Hu
   // warnings + banner
   s.warnings.forEach((wn, i) => {
     g.shadowBlur = 0; g.font = `700 24px ${MONO}`; const tw = g.measureText(wn).width + 40;
-    g.fillStyle = wn === 'LOW BATTERY' || wn === 'CRASHED' ? 'rgba(255,90,78,.9)' : 'rgba(255,176,32,.92)';
+    g.fillStyle = wn === 'LOW BATTERY' || wn === 'CRASHED' || wn.startsWith('HIT A') ? 'rgba(255,90,78,.9)' : 'rgba(255,176,32,.92)';
     g.beginPath(); g.roundRect(cx - tw / 2, 150 + i * 48, tw, 38, 8); g.fill(); T(wn, cx, 178 + i * 48, 24, '#05080C', 'center');
   });
   g.shadowBlur = 6;
@@ -328,7 +328,7 @@ function phoneTop(g: CanvasRenderingContext2D, w: number, h: number, n: [string,
   n.forEach(([k, v, c], i) => { const x = mid + (i - (n.length - 1) / 2) * sp; T(v, x, y0 + 20, 19, c ?? '#fff', 'center'); T(k, x, y0 + 35, 11, 'rgba(255,255,255,.9)', 'center', 500, SANS); });
   let y = y0 + 48; const o = e?.objective;
   if (o && !e?.result) { phonePill(g, `${o.title.charAt(0)}${o.title.slice(1).toLowerCase()}: ${o.detail}`, cx, y, 'rgba(4,8,12,.72)', '#ffd27a', w); if (o.progress !== undefined) { g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(cx - 90, y + 29, 180, 3); g.fillStyle = '#3FD0FF'; g.fillRect(cx - 90, y + 29, 180 * Math.min(1, Math.max(0, o.progress)), 3); } y += 36; }
-  for (const q of warnings.slice(0, 2)) { phonePill(g, q.charAt(0) + q.slice(1).toLowerCase(), cx, y, q === 'LOW BATTERY' || q === 'CRASHED' ? '#ff5a4e' : '#ffb020', '#05080c', w); y += 31; }
+  for (const q of warnings.slice(0, 2)) { phonePill(g, q.charAt(0) + q.slice(1).toLowerCase(), cx, y, q === 'LOW BATTERY' || q === 'CRASHED' || q.startsWith('HIT A') ? '#ff5a4e' : '#ffb020', '#05080c', w); y += 31; }
   if (banner) { phonePill(g, banner, cx, y, 'rgba(4,8,12,.8)', '#fff', w); y += 31; } return y;
 }
 function phoneTarget(g: CanvasRenderingContext2D, w: number, h: number, e: Extras | undefined) {

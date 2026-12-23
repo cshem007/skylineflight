@@ -133,7 +133,9 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 - **Assisted modes (C / N / S):** GPS hold, stick = target velocity, braking when you let go, tilt follows acceleration, gimbal keeps the horizon level, wind drift.
 - **Manual mode (M, Avata 2 and Neo):** rate (acro) mode. Centre stick = hover thrust, quadratic drag tuned to each drone's top speed, full wind.
 - **Obstacle braking** on Mini 4 Pro and Mavic 3 Pro in C / N (off in Sport, as on the real drones).
-- **Battery** drains with throttle; low-battery warning at 20 %, automatic return to home at 15 %.
+- **Moving things are solid** (`Life.touch`): cars, buses, people, boats, birds, the helicopter and its rotor, the airship. A soft touch pushes the drone away, a hard one ends the flight and says what you hit. You can land on a standing car. Leaves, steam and the glowing rings of the race gates are not solid; the posts of the gates are. For the aircraft, trees, houses and the fire engines are solid too.
+- **Crash:** the motors stop and the drone tumbles down at 14 m/s at most, the same at every frame rate.
+- **Battery** drains with throttle; hovering lasts as long as the maker states; low-battery warning at 20 %, automatic return to home at 15 %.
 - **Crashes** from hard impacts; reset puts you back on the home pad.
 - **Geofence** at the edge of the city (a red wall), and the 120 m altitude ceiling.
 - **Real local time** drives sun and sky. Time and date are on every screen.
@@ -159,7 +161,7 @@ Plan: `docs/academy-plan.md` (PR #1).
 
 ## A living city and a smooth picture
 
-- `src/life.ts`: cars, vans and buses that keep distance and stop at red, people, birds that scatter from the drone, boats, an airship, a helicopter, an airliner, steam, moving leaves and water. Headlights at night.
+- `src/life.ts`: cars, vans and buses that keep distance, give way at junctions and stop at red; people who stay on pavements and footpaths, wait at the kerb and cross on the stripes while cars brake for them; birds that scatter from the drone, boats, an airship, a helicopter, an airliner, steam, moving leaves and water. Headlights at night.
 - The drone is simulated 120 times a second. The picture shows the exact point between two steps, so motion is even at 60, 72, 90 or 120 pictures a second.
 - `src/post.ts`: glow, vignette and speed blur. Only on High graphics on a computer screen, never in a headset or on a phone.
 - Key lists and hints disappear when you take off. In the airplane, H brings the list back.

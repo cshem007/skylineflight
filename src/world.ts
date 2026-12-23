@@ -219,7 +219,7 @@ export class World {
   /** Rain streaks fall around the given point (camera). */
   updateWeather(dt: number, at: THREE.Vector3) {
     if (!this.rain || !this.rain.visible) return;
-    const pos = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute, a = pos.array as Float32Array, fall = 14 * dt;
+    const pos = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute, a = pos.array as Float32Array, fall = 9 * dt;
     for (let i = 0; i < a.length; i += 6) { a[i + 1] -= fall; a[i + 4] -= fall; if (a[i + 4] < -15) { a[i + 1] += 30; a[i + 4] += 30; } }
     pos.needsUpdate = true; this.rain.position.set(at.x, at.y - 5, at.z);
   }

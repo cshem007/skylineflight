@@ -4,7 +4,8 @@ import { streetGrid } from './citygen';
 import { bus, DARK, GLASS, Kit, person, sedan, van, WHITE, type RGB } from './kit';
 
 // Everything that moves in a city: traffic that stops at red lights, people, birds, boats, an airship, a helicopter, steam, trees in the wind.
-// Nothing here has physics: you can fly through it, and it costs a handful of draw calls. Cars and people live in a circle around
+// People have their own ways (pavements and footpaths, never the carriageway), wait at the kerb and cross when it is clear; cars brake
+// for them and for each other. touch() makes all of it solid for the drone. Cars and people live in a circle around
 // the camera and are recycled when they fall behind, so about a hundred cars look like a full city.
 
 const rnd = Math.random, rr = (a: number, b: number) => a + rnd() * (b - a), clamp = THREE.MathUtils.clamp;
@@ -28,15 +29,16 @@ const phases = (g: THREE.BufferGeometry, n: number) => { g.setAttribute('aPhase'
 const dotTex = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 0, 32, 32, 32); q.addColorStop(0, 'rgba(255,255,255,.8)'); q.addColorStop(0.45, 'rgba(255,255,255,.3)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); };
 
 /* ---------- streets ---------- */
-interface Seg { p: Float32Array; cum: Float32Array; len: number; off: number; walk: number; loop: boolean; at: ({ s: number; i: number }[] | undefined)[]; nogo: boolean }      // p = x, y, z …
-interface Car { seg: number; s: number; d: 1 | -1; x: number; y: number; z: number; h: number; v: number; vmax: number; kind: number; i: number; size: number; dead: boolean; turn: number; L: number }
-interface Walker { seg: number; s: number; d: 1 | -1; side: number; v: number; x: number; y: number; z: number; h: number; jit: number }
+interface Seg { p: Float32Array; cum: Float32Array; len: number; off: number; walk: number; loop: boolean; at: ({ s: number; i: number }[] | undefined)[]; nogo: boolean; /** on foot: 1 = this point is on a carriageway, so the walker is crossing */ x?: Uint8Array; next?: ({ s: number; i: number }[] | undefined)[] }      // p = x, y, z …
+interface Car { seg: number; s: number; d: 1 | -1; x: number; y: number; z: number; h: number; v: number; vmax: number; kind: number; i: number; size: number; dead: boolean; turn: number; L: number; hold: number; want: number; jam: boolean }
+export interface Hit { nx: number; ny: number; nz: number; pen: number; vx: number; vy: number; vz: number; what: string }
+interface Walker { seg: number; s: number; d: 1 | -1; side: number; v: number; x: number; y: number; z: number; h: number; jit: number; crossing: boolean; wait: number }
 const LEFT = ['london', 'tokyo', 'nairobi', 'thimphu'];      // these cities drive on the left
 const PAINT = [0xc9ced2, 0xe8e8e6, 0x15181b, 0x3b4046, 0x7a1b18, 0x1d3f68, 0x2c4a38, 0x8a8f94, 0xb9770f].map(h => { const c = new THREE.Color(h); return c; }), CLOTH = [0x7a2b2b, 0x24507a, 0xd8d2c4, 0x2c2f33, 0x4d6b45, 0xb98a2e, 0x6b4a7a, 0x9aa3aa].map(h => new THREE.Color(h)), BUS = [0xb3221c, 0x1b6a8c, 0xd9d9d4].map(h => new THREE.Color(h));
 
 export class Life {
   group = new THREE.Group();
-  private time = { value: 0 }; private segs: Seg[] = []; private roads: number[] = []; private paths: number[] = []; private near: number[] = []; private nearAt = new THREE.Vector3(1e9, 0, 0);
+  private time = { value: 0 }; private segs: Seg[] = []; private roads: number[] = []; private paths: number[] = []; private near: number[] = []; private nearFoot: number[] = []; private xing: Walker[] = []; private zebra: number[] = []; private nearAt = new THREE.Vector3(1e9, 0, 0);
   private cars: Car[] = []; private carM: THREE.InstancedMesh[] = []; private lampM: THREE.InstancedMesh[] = []; private beamM: THREE.InstancedMesh | null = null; private lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
   private folk: Walker[] = []; private folkM: THREE.InstancedMesh | null = null;
   private flocks: { c: THREE.Vector3; a: number; r: number; n: number; y: number; sp: number }[] = []; private birdM: THREE.InstancedMesh | null = null; private birds: { p: THREE.Vector3; v: THREE.Vector3; o: THREE.Vector3; f: number }[] = [];
@@ -54,13 +56,16 @@ export class Life {
     if (this.roads.length) {
       const seg = lite ? 6 : 14, geos = [sedan(seg), van(seg), bus()], share = [0.76, 0.17, 0.07];
       geos.forEach((g, k) => { const n = Math.max(2, Math.round(nCar * share[k])), m = new THREE.InstancedMesh(phases(g, n), std, n); this.prep(m, 'cars', true); this.carM.push(m); const b = new THREE.InstancedMesh(this.lampGeo(k), this.lampMat, n); b.instanceMatrix = m.instanceMatrix; this.prep(b, 'carlights'); this.lampM.push(b);
-        for (let i = 0; i < n; i++) { this.cars.push({ seg: 0, s: 0, d: 1, x: 0, y: -900, z: 0, h: 0, v: 5, vmax: k === 2 ? rr(8, 10) : rr(9.5, 14), kind: k, i, size: 0, dead: true, turn: 0, L: k === 2 ? 11.6 : k ? 5.4 : 4.4 }); m.setColorAt(i, k === 2 ? BUS[i % 3] : PAINT[Math.floor(rnd() * PAINT.length)]); } });
+        for (let i = 0; i < n; i++) { this.cars.push({ seg: 0, s: 0, d: 1, x: 0, y: -900, z: 0, h: 0, v: 5, vmax: k === 2 ? rr(8, 10) : rr(9.5, 14), kind: k, i, size: 0, dead: true, turn: 0, hold: 0, want: 9, jam: false, L: k === 2 ? 11.6 : k ? 5.4 : 4.4 }); m.setColorAt(i, k === 2 ? BUS[i % 3] : PAINT[Math.floor(rnd() * PAINT.length)]); } });
       const bg = new THREE.PlaneGeometry(5, 14).rotateX(-Math.PI / 2).translate(0, 0.07, 9.4), bm = new THREE.MeshBasicMaterial({ map: this.beamTex(), color: 0xffe9c4, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }); this.beamM = new THREE.InstancedMesh(bg, bm, nCar); this.prep(this.beamM, 'beams'); this.beamM.renderOrder = 2;
     }
-    if (this.paths.length) { const m = this.folkM = new THREE.InstancedMesh(phases(person(lite ? 4 : 8), nFolk), material(this.time, 'walk', { roughness: 0.9 }), nFolk); this.prep(m, 'people', !lite); for (let i = 0; i < nFolk; i++) { this.folk.push({ seg: 0, s: 0, d: 1, side: 1, v: rr(1.05, 1.6), x: 1e9, y: 0, z: 0, h: 0, jit: rr(-0.55, 0.55) }); m.setColorAt(i, CLOTH[Math.floor(rnd() * CLOTH.length)]); } }
+    if (this.paths.length) { const m = this.folkM = new THREE.InstancedMesh(phases(person(lite ? 4 : 8), nFolk), material(this.time, 'walk', { roughness: 0.9 }), nFolk); this.prep(m, 'people', !lite); for (let i = 0; i < nFolk; i++) { this.folk.push({ seg: 0, s: 0, d: 1, side: 1, v: rr(1.05, 1.6), x: 1e9, y: 0, z: 0, h: 0, jit: rr(-0.5, 0.5), crossing: false, wait: 0 }); m.setColorAt(i, CLOTH[Math.floor(rnd() * CLOTH.length)]); } }
     // birds
     const nb = lite ? 28 : 64, bm = this.birdM = new THREE.InstancedMesh(phases(bird(), nb), material(this.time, 'flap', { roughness: 0.9 }), nb); this.prep(bm, 'birds'); const b0 = world.bounds.getCenter(new THREE.Vector3());
-    for (let f = 0; f < (lite ? 2 : 4); f++) this.flocks.push({ c: new THREE.Vector3(b0.x + rr(-160, 160), 0, b0.z + rr(-160, 160)), a: rnd() * 6, r: rr(50, 110), n: 0, y: rr(26, 60), sp: rr(0.07, 0.12) * (f % 2 ? 1 : -1) });
+    for (let f = 0; f < (lite ? 2 : 4); f++) {      // of a few random circles, the one with the lowest roofs; then above those roofs
+      let best = 1e9, F = { x: b0.x, z: b0.z, r: 60 }; for (let q = 0; q < 24; q++) { const x = b0.x + rr(-200, 200), z = b0.z + rr(-200, 200), r = rr(45, 110); let m = 0; for (let a = 0; a < 6.28; a += 0.12) for (const d of [-12, 0, 12]) { const g = world.groundAt(x + Math.cos(a) * (r + d), z + Math.sin(a) * (r + d)); m = Math.max(m, (Number.isNaN(g) ? 0 : g) - world.base(x, z)); } if (m < best) { best = m; F = { x, z, r }; } }
+      this.flocks.push({ c: new THREE.Vector3(F.x, 0, F.z), a: rnd() * 6, r: F.r, n: 0, y: Math.max(rr(26, 45), best + 15), sp: rr(0.07, 0.12) * (f % 2 ? 1 : -1) });
+    }
     for (let i = 0; i < nb; i++) { const f = i % this.flocks.length; this.birds.push({ p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3(0, 0, 1), o: new THREE.Vector3(rr(-9, 9), rr(-3, 3), rr(-9, 9)), f }); }
     if (cap) this.harbour(lite ? 4 : 9);
     if (this.grid) { this.trafficLights(); }
@@ -83,45 +88,90 @@ export class Life {
     for (const c of lines) for (let b = 0; b + 1 < lines.length; b++) { this.add([[c, 0, lines[b]], [c, 0, lines[b] + P / 2], [c, 0, lines[b + 1]]], 18, { road: true, off: 2.3 }); this.add([[lines[b], 0, c], [lines[b] + P / 2, 0, c], [lines[b + 1], 0, c]], 18, { road: true, off: 2.3 }); }
     this.join((i, s) => `${Math.round(s.p[i * 3])},${Math.round(s.p[i * 3 + 2])}`);
     const v: number[][] = []; for (let z = -viaduct.half + 4; z <= viaduct.half - 4; z += 24) v.push([viaduct.x, viaduct.y, z]); this.add(v, 13, { road: true, off: 3 });
-    for (let a = 0; a + 1 < lines.length; a++) for (let b = 0; b + 1 < lines.length; b++) { const x = lines[a] + P / 2, z = lines[b] + P / 2, h = 40.6; this.add([[x - h, curb, z - h], [x + h, curb, z - h], [x + h, curb, z + h], [x - h, curb, z + h], [x - h, curb, z - h]], 0, { loop: true }); }
+    for (let a = 0; a + 1 < lines.length; a++) for (let b = 0; b + 1 < lines.length; b++) { const x = lines[a] + P / 2, z = lines[b] + P / 2, h = 39.45; this.add([[x - h, curb, z - h], [x + h, curb, z - h], [x + h, curb, z + h], [x - h, curb, z + h], [x - h, curb, z - h]], 0, { loop: true }); }
   }
   private realStreets() {
-    const cap = this.world.capital!, d = cap.data.s, half = cap.half - 30, br: { p: number[][]; w: number }[] = [];
+    const cap = this.world.capital!, d = cap.data.s, half = cap.half - 30, br: { p: number[][]; w: number }[] = [], ways: { p: number[][]; o: number }[] = [], lanes: { p: number[][]; w: number }[] = [];
     for (const o = { i: 0 }; o.i < (d.bridges?.length ?? 0);) { const n = d.bridges[o.i++], w = d.bridges[o.i++] / 20, k = d.bridges[o.i++], p: number[][] = []; for (let i = 0; i < n; i++) p.push([d.bridges[o.i++] / 10, d.bridges[o.i++] / 10, d.bridges[o.i++] / 10]); if (!k) br.push({ p, w }); }
     const deck = (x: number, z: number) => { let y = NaN, best = 1e9; for (const b of br) for (let i = 0; i + 1 < b.p.length; i++) { const [ax, az, ay] = b.p[i], [bx, bz, by] = b.p[i + 1]; if (x < Math.min(ax, bx) - 9 || x > Math.max(ax, bx) + 9 || z < Math.min(az, bz) - 9 || z > Math.max(az, bz) + 9) continue; const l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, t = clamp(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2, 0, 1), q = Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z); if (q < b.w + 0.5 && q < best) { best = q; y = ay + (by - ay) * t + 0.1; } } return y; };
     for (const o = { i: 0 }; o.i < d.roads.length;) {
-      const n = d.roads[o.i++], w = d.roads[o.i++] / 10, k = d.roads[o.i++], raw: number[][] = []; let x = 0, z = 0; for (let i = 0; i < n; i++) { x += d.roads[o.i++]; z += d.roads[o.i++]; raw.push([x / 10, z / 10]); } if (k !== 0 || w < 5) continue;
-      let run: number[][] = []; const flush = () => { if (run.length > 1) this.add(run, w, { road: true, walk: w >= 6 ? w / 2 + 1.3 : 0 }); run = []; };
-      for (let i = 0; i < n; i++) { const [ax, az] = raw[i]; if (Math.abs(ax) > half || Math.abs(az) > half) { flush(); continue; } const at = (X: number, Z: number) => { const y = deck(X, Z); if (Number.isNaN(y) && cap.wet(X, Z)) { flush(); return; } run.push([X, Number.isNaN(y) ? cap.base(X, Z) + 0.03 : y, Z]); }; at(ax, az); if (i + 1 < n) { const [bx, bz] = raw[i + 1], m = Math.floor(Math.hypot(bx - ax, bz - az) / 9); if (Math.abs(bx) <= half && Math.abs(bz) <= half) for (let q = 1; q <= m; q++) at(ax + (bx - ax) * q / (m + 1), az + (bz - az) * q / (m + 1)); } } flush();
+      const n = d.roads[o.i++], w = d.roads[o.i++] / 10, k = d.roads[o.i++], raw: number[][] = []; let x = 0, z = 0; for (let i = 0; i < n; i++) { x += d.roads[o.i++]; z += d.roads[o.i++]; raw.push([x / 10, z / 10]); } if (k === 0 && w >= 6) ways.push({ p: raw, o: w / 2 + 1.35 }); else if (k === 1) ways.push({ p: raw, o: 0 }); if (k === 0) lanes.push({ p: raw, w }); if (k !== 0 || w < 5) continue;
+      let run: number[][] = []; const flush = () => { if (run.length > 1) this.add(run, w, { road: true }); run = []; };
+      for (let i = 0; i < n; i++) { const [ax, az] = raw[i]; if (Math.abs(ax) > half || Math.abs(az) > half) { flush(); continue; } const at = (X: number, Z: number) => { const y = deck(X, Z); if (Number.isNaN(y) && cap.wet(X, Z)) { flush(); return; } const q = [X, Number.isNaN(y) ? cap.base(X, Z) + 0.03 : y, Z]; if (run.length) { const a = run[run.length - 1], l = Math.hypot(q[0] - a[0], q[2] - a[2]) || 1, o = w / 4 + 0.7, nx = -(q[2] - a[2]) / l * o, nz = (q[0] - a[0]) / l * o; if ([-1, 0, 1].some(e => this.walled([a[0] + nx * e, a[1], a[2] + nz * e], [q[0] + nx * e, q[1], q[2] + nz * e]))) { flush(); } } run.push(q); }; at(ax, az); if (i + 1 < n) { const [bx, bz] = raw[i + 1], m = Math.floor(Math.hypot(bx - ax, bz - az) / 9); if (Math.abs(bx) <= half && Math.abs(bz) <= half) for (let q = 1; q <= m; q++) at(ax + (bx - ax) * q / (m + 1), az + (bz - az) * q / (m + 1)); } } flush();
     }
     this.join((i, s) => `${Math.round(s.p[i * 3])},${Math.round(s.p[i * 3 + 2])}`);
+    this.pavements(ways, lanes, deck, half);
+  }
+  /** Is there a wall between two points at chest height? The height map answers most of it, a ray the rest. */
+  private a = new THREE.Vector3(); private b = new THREE.Vector3();
+  private walled(p: number[], q: number[]) { const w = this.world, g = Math.max(w.groundAt(p[0], p[2]) - p[1], w.groundAt(q[0], q[2]) - q[1]); if (!(g > 1.2)) return false; this.a.set(p[0], p[1] + 1.1, p[2]); this.b.set(q[0], q[1] + 1.1, q[2]).sub(this.a); const l = this.b.length(); return l > 0.01 && w.probe(this.a, this.b.multiplyScalar(1 / l), l) < l; }
+  /** Ways for people: both pavements of every street and every footpath, cut where they would run on a carriageway, through a wall or into water.
+   *  A short piece of carriageway between two pavements becomes a crossing. */
+  private pavements(ways: { p: number[][]; o: number }[], lanes: { p: number[][]; w: number }[], deck: (x: number, z: number) => number, half: number) {
+    const cap = this.world.capital!, n = Math.ceil(half * 2) + 2, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!; g.setTransform(1, 0, 0, 1, n / 2, n / 2); g.lineJoin = 'round'; for (const r of lanes) { g.lineWidth = r.w + 0.9; g.beginPath(); r.p.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](x, z)); g.stroke(); }
+    const px = g.getImageData(0, 0, n, n).data, road = new Uint8Array(n * n); for (let i = 0; i < road.length; i++) road[i] = px[i * 4 + 3] > 90 ? 1 : 0; const onRoad = (x: number, z: number) => road[Math.floor(z + n / 2) * n + Math.floor(x + n / 2)] === 1;
+    for (const w of ways) for (const sd of w.o ? [-1, 1] : [1]) {
+      let run: number[][] = [], fl: number[] = [], gap: number[][] = [], bad = false; const flush = () => { if (run.length > 3) { const id = this.add(run, 0, {}); if (id >= 0) { const s = this.segs[id]; s.x = Uint8Array.from(fl); s.next = [undefined, undefined]; this.paths.push(id); } } run = []; fl = []; gap = []; bad = false; };
+      const step = (x: number, z: number) => {
+        if (Math.abs(x) > half || Math.abs(z) > half) { flush(); return; } const last = gap[gap.length - 1] ?? run[run.length - 1]; if (last && Math.hypot(last[0] - x, last[2] - z) < 0.7) return;
+        const y = deck(x, z), p = [x, Number.isNaN(y) ? cap.base(x, z) + 0.03 : y, z]; if (Number.isNaN(y) && cap.wet(x, z) || last && this.walled(last, p)) { flush(); return; }
+        if (onRoad(x, z)) { if (run.length) { gap.push(p); bad ||= gap.length > 15; } return; }
+        if (gap.length) { if (bad) flush(); else { const a = run[run.length - 1]; if (Number.isNaN(y)) this.zebra.push(a[0], a[1], a[2], p[0], p[1], p[2]); for (const q of gap) { run.push(q); fl.push(1); } gap = []; } } run.push(p); fl.push(0);
+      };
+      for (let i = 0; i + 1 < w.p.length; i++) { const [ax, az] = w.p[i], [bx, bz] = w.p[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.3 || Math.min(Math.abs(ax), Math.abs(bx)) > half + 5 || Math.min(Math.abs(az), Math.abs(bz)) > half + 5) continue; const nx = -(bz - az) / l * w.o * sd, nz = (bx - ax) / l * w.o * sd, m = Math.max(1, Math.round(l / 2)); for (let q = i ? 0 : 0; q <= m; q++) step(ax + (bx - ax) * q / m + nx, az + (bz - az) * q / m + nz); } flush();
+    }
+    // where a way ends, people turn into another one that passes within a few steps
+    const cell = new Map<number, { s: number; i: number }[]>(), key = (x: number, z: number) => Math.floor(x / 5 + 1000) * 4096 + Math.floor(z / 5 + 1000); for (const s of this.paths) { const g = this.segs[s]; for (let i = 0; i < g.cum.length; i++) if (!g.x![i]) { const k = key(g.p[i * 3], g.p[i * 3 + 2]), l = cell.get(k); if (l) l.push({ s, i }); else cell.set(k, [{ s, i }]); } }
+    for (const s of this.paths) { const g = this.segs[s]; [0, g.cum.length - 1].forEach((v, e) => { const x = g.p[v * 3], y = g.p[v * 3 + 1], z = g.p[v * 3 + 2], best = new Map<number, { s: number; i: number; d: number }>(); for (let a = -5; a <= 5; a += 5) for (let b = -5; b <= 5; b += 5) for (const q of cell.get(key(x + a, z + b)) ?? []) { if (q.s === s) continue; const h = this.segs[q.s].p, X = h[q.i * 3], Z = h[q.i * 3 + 2], d = Math.hypot(X - x, Z - z); if (d > 5 || Math.abs(h[q.i * 3 + 1] - y) > 1.5 || onRoad((x + X) / 2, (z + Z) / 2) || (best.get(q.s)?.d ?? 9) <= d || this.walled([x, y, z], [X, h[q.i * 3 + 1], Z])) continue; best.set(q.s, { ...q, d }); } if (best.size) g.next![e] = [...best.values()]; }); }
+    this.stripes();
+  }
+  /** White stripes where people cross. */
+  private stripes() {
+    const z = this.zebra, v: number[] = [], ix: number[] = []; for (let i = 0; i < z.length; i += 6) { const dx = z[i + 3] - z[i], dz = z[i + 5] - z[i + 2], l = Math.hypot(dx, dz); if (l < 4 || l > 24) continue; const ux = dx / l, uz = dz / l; for (let t = 1.1; t < l - 1; t += 1.1) { const o = v.length / 3, y = z[i + 1] + (z[i + 4] - z[i + 1]) * t / l + 0.045; for (const [a, b] of [[-0.26, -1.25], [0.26, -1.25], [0.26, 1.25], [-0.26, 1.25]]) v.push(z[i] + ux * (t + a) - uz * b, y, z[i + 2] + uz * (t + a) + ux * b); ix.push(o, o + 2, o + 1, o, o + 3, o + 2); } }
+    if (!ix.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xcfcdc4, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); m.name = 'crossings'; m.receiveShadow = this.big; this.group.add(m);
   }
   /** Point and direction on a street at distance s. */
   private o = { x: 0, y: 0, z: 0, dx: 0, dz: 1, i: 0 };
   private on(g: Seg, s: number) { s = clamp(s, 0, g.len); let lo = 0, hi = g.cum.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (g.cum[m] <= s) lo = m; else hi = m - 1; } const i = lo * 3, l = g.cum[lo + 1] - g.cum[lo] || 1, t = (s - g.cum[lo]) / l, o = this.o, p = g.p; o.dx = (p[i + 3] - p[i]) / l; o.dz = (p[i + 5] - p[i + 2]) / l; o.x = p[i] + (p[i + 3] - p[i]) * t; o.y = p[i + 1] + (p[i + 4] - p[i + 1]) * t; o.z = p[i + 2] + (p[i + 5] - p[i + 2]) * t; o.i = lo; return o; }
   /** Streets within reach of the camera; rebuilt only after it has moved a good way. */
-  private scan(f: THREE.Vector3) { if (this.nearAt.distanceToSquared(f) < 60 * 60 && this.near.length) return; this.nearAt.copy(f); this.near = this.roads.concat(this.paths.filter(i => !this.roads.includes(i))).filter(i => { const p = this.segs[i].p, n = p.length, m = Math.floor(n / 6) * 3; return [0, m, n - 3].some(k => (p[k] - f.x) ** 2 + (p[k + 2] - f.z) ** 2 < 470 * 470); }); }
-  private pickSeg(road: boolean) { for (let k = 0; k < 12; k++) { const i = this.near[Math.floor(rnd() * this.near.length)], g = this.segs[i]; if (g && (road ? !g.loop : g.loop || g.walk > 0)) return i; } return -1; }
+  private scan(f: THREE.Vector3) { if (this.nearAt.distanceToSquared(f) < 60 * 60 && this.near.length + this.nearFoot.length) return; this.nearAt.copy(f); const by = (r: number) => (i: number) => { const p = this.segs[i].p, n = p.length, m = Math.floor(n / 6) * 3; return [0, m, n - 3].some(k => (p[k] - f.x) ** 2 + (p[k + 2] - f.z) ** 2 < r * r); }; this.near = this.roads.filter(by(470)); this.nearFoot = this.paths.filter(by(260)); }
+  private pickSeg(road: boolean) { const l = road ? this.near : this.nearFoot; if (!l.length) return -1; let b = -1; for (let k = 0; k < 2; k++) { const i = l[Math.floor(rnd() * l.length)]; if (b < 0 || this.segs[i].len > this.segs[b].len) b = i; } return b; }      // two draws, the longer one: short ends get fewer
 
   /* ---------- traffic ---------- */
   private spawnCar(c: Car, f: THREE.Vector3, first: boolean) {
     const id = this.pickSeg(true); if (id < 0) return; const g = this.segs[id]; if (c.kind === 2 && g.off < 1.9) return; const s = rnd() * g.len, d = rnd() < 0.5 ? 1 : -1, o = this.on(g, s), q = Math.hypot(o.x - f.x, o.z - f.z); if (q > 440 || !first && q < 130) return;
     const x = o.x - o.dz * d * g.off * this.side, z = o.z + o.dx * d * g.off * this.side; for (const e of this.cars) if (!e.dead && Math.abs(e.x - x) + Math.abs(e.z - z) < 13) return;
-    Object.assign(c, { seg: id, s, d, x, y: o.y, z, h: Math.atan2(o.dx * d, o.dz * d), v: c.vmax * 0.6, size: 0, dead: false, turn: 0 });
+    Object.assign(c, { seg: id, s, d, x, y: o.y, z, h: Math.atan2(o.dx * d, o.dz * d), v: c.vmax * 0.6, size: 0, dead: false, turn: 0, hold: 0, want: 9, jam: false });
   }
   /** Which way has green? 0 = north-south, 1 = clearing, 2 = east-west, 3 = clearing. */
   private phase() { const t = this.time.value % 26; return t < 10 ? 0 : t < 13 ? 1 : t < 23 ? 2 : 3; }
+  private turnNo = 0;
   private traffic(dt: number, f: THREE.Vector3, night: number) {
-    const ph = this.phase(), n = this.cars.length, cars = this.cars, lines = this.grid ? streetGrid.lines : null, P = lines ? lines[1] - lines[0] : 1; let bi = 0;
+    const ph = this.phase(), n = this.cars.length, cars = this.cars, lines = this.grid ? streetGrid.lines : null, P = lines ? lines[1] - lines[0] : 1; let bi = 0, at = -1; this.turnNo++;
     for (const c of cars) {
       if (c.dead) { if (rnd() < 0.3) this.spawnCar(c, f, this.time.value < 1.2); if (c.dead) { this.put(this.carM[c.kind], c.i, 0, -900, 0, 0, 0); continue; } }
       const g = this.segs[c.seg], fx = Math.sin(c.h), fz = Math.cos(c.h); let want = c.vmax * (g.off < 1.8 ? 0.6 : 1);
       // the point on the lane a little ahead: the car steers towards it, which rounds the corners by itself
       const look = 3.2 + c.v * 0.42 + c.L * 0.2, o = this.on(g, c.s + look * c.d), past = Math.max(0, c.d > 0 ? c.s + look - g.len : look - c.s), tx = o.x - o.dz * c.d * g.off * this.side + o.dx * c.d * past, tz = o.z + o.dx * c.d * g.off * this.side + o.dz * c.d * past;
       let dh = Math.atan2(tx - c.x, tz - c.z) - c.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); want = Math.min(want, Math.max(3.6, c.vmax * (1 - Math.abs(dh) * 1.5)));
-      for (let k = 0; k < n; k++) { const e = cars[k]; if (e === c || e.dead) continue; const dx = e.x - c.x, dz = e.z - c.z; if (dx > 32 || dx < -32 || dz > 32 || dz < -32 || Math.abs(e.y - c.y) > 4) continue; const along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx); if (along > 0 && across < 1.9 && Math.sin(e.h) * fx + Math.cos(e.h) * fz > 0.2) want = Math.min(want, Math.max(0, (along - (c.L + e.L) / 2 - 2.2) * 0.9)); }
+      const me = ++at; let jam = c.jam, seen = c.want;
+      // looking round costs the most: each driver does it every third picture, at least 20 times a second
+      if (dt > 1 / 58 || (me + this.turnNo) % 3 === 0) { const own = want; want = 99; jam = false;
+      for (let k = 0; k < n; k++) {
+        const e = cars[k]; if (e === c || e.dead) continue; const dx = e.x - c.x, dz = e.z - c.z; if (dx > 32 || dx < -32 || dz > 32 || dz < -32 || Math.abs(e.y - c.y) > 4) continue;
+        const ex = Math.sin(e.h), ez = Math.cos(e.h), same = ex * fx + ez * fz, along = dx * fx + dz * fz, over = (dx * fz - dz * fx), sum = (c.L + e.L) / 2; if (along < -sum) continue;
+        if (along > 0 && Math.abs(over) < 1.9 && same > 0.2) { want = Math.min(want, Math.max(0, (along - sum - 2.2) * 0.9)); continue; }      // the one in front
+        // its nose, middle and tail: is any of them in my lane right now?
+        let near = 99; for (const q of [-1, 0, 1]) { const a = along + same * e.L / 2 * q, o = over + (ex * fz - ez * fx) * e.L / 2 * q; if (a > c.L / 2 - 1.2 && Math.abs(o) < (same < -0.85 ? 1.6 : 1.95)) near = Math.min(near, a); }
+        if (near < 24) { want = Math.min(want, Math.max(0, (near - c.L / 2 - 2) * 0.9)); if (k < me && same < 0.7 && near < c.L / 2 + 4) jam = true; continue; }
+        // will we meet? the first in the list has priority, anything that stands still has it too
+        if (k > me && e.v > 0.8 || same < -0.95) continue; const va = same * e.v - c.v, vo = (ex * fz - ez * fx) * e.v; for (let t = 0.4; t < 2.6; t += 0.4) if (Math.abs(over + vo * t) < 2.1 && Math.abs(along + va * t) < sum + 0.8) { want = Math.min(want, along > 0 ? Math.max(0, (along - sum - 1) * 0.5) : c.v * 0.5); break; }
+      }
+      c.want = seen = want; c.jam = jam; want = own; }
+      want = Math.min(want, seen);
+      for (const w of this.xing) { const dx = w.x - c.x, dz = w.z - c.z, along = dx * fx + dz * fz; if (along > 0 && along < 34 && Math.abs(dx * fz - dz * fx) < 3 && Math.abs(w.y - c.y) < 2.5) want = Math.min(want, Math.max(0, (along - c.L / 2 - 2.4) * 0.8)); }
       if (lines && c.y < 3) { const ns = Math.abs(fz) > 0.9, ew = Math.abs(fx) > 0.9; if (ns || ew) { const v = ns ? c.z : c.x, dir = Math.sign(ns ? fz : fx), nx = lines[0] + (dir > 0 ? Math.ceil((v - lines[0] + 11) / P) : Math.floor((v - lines[0] - 11) / P)) * P, stop = (nx - v) * dir - 11.5 - c.L / 2; if (ph !== (ns ? 0 : 2) && stop > -1.5 && stop < 30) want = Math.min(want, Math.max(0, stop * 0.75)); } }
-      c.v += clamp(want - c.v, -9 * dt, 2.8 * dt); if (c.v < 0.05) c.v = 0; const step = c.v * dt;
+      c.v += clamp(want - c.v, -9 * dt, 2.8 * dt); if (c.v < 0.05) c.v = 0; c.hold = c.v < 0.4 && jam ? c.hold + dt : c.v > 3 ? 0 : c.hold; if (c.hold > 6 && c.L > 0) { c.L = -c.L; c.hold = 0; } const step = c.v * dt;
       c.h += clamp(dh * 4.2 * dt, -c.v * dt / 4.4, c.v * dt / 4.4); c.x += Math.sin(c.h) * step; c.z += Math.cos(c.h) * step; const i0 = this.on(g, c.s).i + (c.d > 0 ? 1 : 0); c.s += step * c.d; const i1 = this.on(g, c.s).i + (c.d > 0 ? 1 : 0); c.y += (this.o.y - c.y) * Math.min(1, dt * 8);
       const end = c.d > 0 ? c.s >= g.len : c.s <= 0, node = end ? (c.d > 0 ? g.cum.length - 1 : 0) : i1 !== i0 ? (c.d > 0 ? i0 : i0) : -1, ways = node >= 0 ? g.at[node] : undefined;
       if (ways && (end || rnd() < 0.3)) {
@@ -149,14 +199,41 @@ export class Life {
   }
 
   /* ---------- people ---------- */
-  private people(dt: number, f: THREE.Vector3) {
-    const m = this.folkM; if (!m) return; this.folk.forEach((w, i) => {
-      if ((w.x - f.x) ** 2 + (w.z - f.z) ** 2 > 210 * 210) { const id = this.pickSeg(false); if (id < 0) { this.put(m, i, 0, -900, 0, 0, 0); return; } const g = this.segs[id], s = rnd() * g.len, o = this.on(g, s); if ((o.x - f.x) ** 2 + (o.z - f.z) ** 2 > 200 * 200) { this.put(m, i, 0, -900, 0, 0, 0); return; } w.seg = id; w.s = s; w.d = rnd() < 0.5 ? 1 : -1; w.side = rnd() < 0.5 ? 1 : -1; w.x = NaN; }
-      const g = this.segs[w.seg]; w.s += w.v * dt * w.d; if (g.loop) w.s = (w.s + g.len) % g.len; else if (w.s < 0 || w.s > g.len) { w.d = w.d > 0 ? -1 : 1; w.s = clamp(w.s, 0, g.len); }
-      const o = this.on(g, w.s), off = g.loop ? w.jit : (g.walk + w.jit * 0.6) * w.side, x = o.x - o.dz * off, z = o.z + o.dx * off, h = Math.atan2(o.dx * w.d, o.dz * w.d); if (Number.isNaN(w.x)) { w.x = x; w.z = z; w.h = h; }
-      const e = 1 - Math.exp(-dt * 3); w.x += (x - w.x) * e; w.z += (z - w.z) * e; w.h += Math.atan2(Math.sin(h - w.h), Math.cos(h - w.h)) * e; this.put(m, i, w.x, o.y + (g.loop ? 0 : 0.02), w.z, w.h, 0.93 + (i * 7 % 13) / 90);
-    }); m.instanceMatrix.needsUpdate = true;
+  /** Nobody steps in front of a moving car: is the way clear for the next few seconds? */
+  private clear(x: number, y: number, z: number) { for (const c of this.cars) { if (c.dead || c.v < 0.5 || Math.abs(c.y - y) > 2.5) continue; const dx = x - c.x, dz = z - c.z, along = dx * Math.sin(c.h) + dz * Math.cos(c.h); if (along > -c.L / 2 - 1 && along < 7 + c.v * 1.9 && Math.abs(dx * Math.cos(c.h) - dz * Math.sin(c.h)) < 7) return false; } return true; }
+  private people(dt: number, f: THREE.Vector3, drone: THREE.Vector3 | null) {
+    const m = this.folkM; if (!m) return; const ph = m.geometry.getAttribute('aPhase') as THREE.InstancedBufferAttribute; let still = false; this.xing.length = 0;
+    this.folk.forEach((w, i) => {
+      if (!((w.x - f.x) ** 2 + (w.z - f.z) ** 2 < 210 * 210)) { const id = this.pickSeg(false), g = this.segs[id], s = g ? rnd() * g.len : 0, o = g && this.on(g, s); if (!o || (o.x - f.x) ** 2 + (o.z - f.z) ** 2 > 200 * 200 || g.x && (g.x[o.i] || g.x[o.i + 1])) { w.x = 1e9; this.put(m, i, 0, -900, 0, 0, 0); return; } w.seg = id; w.s = s; w.d = rnd() < 0.5 ? 1 : -1; w.crossing = false; w.wait = 0; w.x = NaN; }
+      const g = this.segs[w.seg], over = (s: number) => { if (!g.x) return false; const o = this.on(g, s); return g.x[o.i] + g.x[o.i + 1] > 0; }; let go = w.v;
+      if (w.crossing) { go = w.v * 1.35; if (!over(w.s)) w.crossing = false; } else if (over(w.s + 0.5 * w.d)) { const o = this.on(g, w.s + 5 * w.d), X = o.x, Y = o.y, Z = o.z; if (w.wait > 0.4 + (i % 5) * 0.3 && this.clear(X, Y, Z)) { w.crossing = true; w.wait = 0; } else { go = 0; w.wait += dt; if (w.wait > 25) { w.d = w.d > 0 ? -1 : 1; w.wait = 0; } } }
+      if (drone && !w.crossing && Math.abs(w.x - drone.x) + Math.abs(w.z - drone.z) < 3.5 && drone.y - w.y < 3.2) go = 0;      // a drone at head height: people stop
+      if (!go) { ph.setX(i, -this.time.value * 6.4); still = true; }
+      w.s += go * dt * w.d; if (g.loop) w.s = (w.s + g.len) % g.len; else if (w.s < 0 || w.s > g.len) { const l = g.next?.[w.d > 0 ? 1 : 0], q = l && rnd() < 0.85 ? l[Math.floor(rnd() * l.length)] : null; if (q) { w.seg = q.s; w.s = this.segs[q.s].cum[q.i]; const L = this.segs[q.s].len; w.d = w.s < 3 ? 1 : w.s > L - 3 ? -1 : rnd() < 0.5 ? 1 : -1; } else { w.d = w.d > 0 ? -1 : 1; w.s = clamp(w.s, 0, g.len); } }
+      const o = this.on(this.segs[w.seg], w.s), off = w.jit * 0.6, x = o.x - o.dz * off, z = o.z + o.dx * off, h = Math.atan2(o.dx * w.d, o.dz * w.d); if (Number.isNaN(w.x)) { w.x = x; w.z = z; w.h = h; }
+      const e = 1 - Math.exp(-dt * 4); w.x += (x - w.x) * e; w.z += (z - w.z) * e; w.y = o.y; w.h += Math.atan2(Math.sin(h - w.h), Math.cos(h - w.h)) * e; if (w.crossing) this.xing.push(w); this.put(m, i, w.x, o.y + (g.loop ? 0 : 0.02), w.z, w.h, 0.93 + (i * 7 % 13) / 90);
+    }); m.instanceMatrix.needsUpdate = true; if (still) ph.needsUpdate = true;
   }
+
+  /* ---------- solid for the drone ---------- */
+  /** The deepest contact between a ball and anything that moves here, or null. */
+  touch(p: THREE.Vector3, r: number): Hit | null {
+    if (!this.group.visible) return null; let best: Hit | null = null; const put = (nx: number, ny: number, nz: number, pen: number, vx: number, vy: number, vz: number, what: string) => { if (pen > 0 && (!best || pen > best.pen)) best = { nx, ny, nz, pen, vx, vy, vz, what }; };
+    // a box that stands at (x, y, z), turned by h, half width / half length / height
+    const box = (x: number, y: number, z: number, h: number, w: number, l: number, t: number, v: number, what: string) => { const dx = p.x - x, dy = p.y - y, dz = p.z - z, R = l + r; if (dx > R || dx < -R || dz > R || dz < -R || dy < -r || dy > t + r) return; const s = Math.sin(h), c = Math.cos(h), a = dx * c - dz * s, b = dx * s + dz * c, qa = clamp(a, -w, w), qb = clamp(b, -l, l), qy = clamp(dy, 0, t); let ea = a - qa, eb = b - qb, ey = dy - qy, d = Math.hypot(ea, eb, ey), pen = r - d;
+      if (d < 1e-4) { const fa = w - Math.abs(a), fb = l - Math.abs(b), fy = t - dy, m = Math.min(fa, fb, fy); ea = eb = ey = 0; if (m === fy) ey = 1; else if (m === fa) ea = Math.sign(a) || 1; else eb = Math.sign(b) || 1; d = 1; pen = m + r; } put((ea * c + eb * s) / d, ey / d, (-ea * s + eb * c) / d, pen, s * v, 0, c * v, what); };
+    const ball = (x: number, y: number, z: number, R: number, vx: number, vy: number, vz: number, what: string) => { const dx = p.x - x, dy = p.y - y, dz = p.z - z, k = R + r; if (dx > k || dx < -k || dy > k || dy < -k || dz > k || dz < -k) return; const d = Math.hypot(dx, dy, dz) || 1e-4; put(dx / d, dy / d, dz / d, k - d, vx, vy, vz, what); };
+    for (const c of this.cars) if (!c.dead && c.size > 0.5) box(c.x, c.y + 0.1, c.z, c.h, [0.92, 1, 1.27][c.kind], c.L / 2, [1.4, 2.15, 3][c.kind], c.v, c.kind === 2 ? 'bus' : 'car');
+    for (const w of this.folk) if (w.x < 1e8) { const t = clamp(p.y - w.y, 0.25, 1.55); ball(w.x, w.y + t, w.z, 0.25, 0, 0, 0, 'person'); }
+    for (const b of this.boats) { box(b.x, b.y - 0.2, b.z, b.h, 2.2, 8.8, 1.8, b.v, 'boat'); box(b.x - Math.sin(b.h) * 1.5, b.y + 1.4, b.z - Math.cos(b.h) * 1.5, b.h, 1.7, 5.3, 1.4, b.v, 'boat'); }
+    for (const b of this.birds) ball(b.p.x, b.p.y, b.p.z, 0.22, b.v.x, b.v.y, b.v.z, 'bird');
+    const h = this.heli.position, S = this.ship.position; ball(h.x, h.y + 1.6, h.z, 2.2, 0, 0, 0, 'helicopter'); if (Math.abs(p.y - h.y - 3.3) < 0.25 + r && Math.hypot(p.x - h.x, p.z - h.z) < 5.9) put(0, p.y > h.y + 3.3 ? 1 : -1, 0, 0.25 + r - Math.abs(p.y - h.y - 3.3), 0, 0, 0, 'rotor');
+    if (Math.abs(p.x - S.x) < 26 && Math.abs(p.z - S.z) < 26) { const s = Math.sin(this.ship.rotation.y), c = Math.cos(this.ship.rotation.y), b = clamp((p.x - S.x) * s + (p.z - S.z) * c, -22, 22), R = 6.4 * Math.sqrt(Math.max(0.02, 1 - (b / 23.4) ** 2)); ball(S.x + s * b, S.y, S.z + c * b, R, 0, 0, 0, 'airship'); box(S.x + s * 3, S.y - 9.2, S.z + c * 3, this.ship.rotation.y, 1.3, 4.3, 2.8, 0, 'airship'); }
+    return best;
+  }
+  /** Free distance ahead, for drones that brake for obstacles. */
+  private rp = new THREE.Vector3();
+  ahead(p: THREE.Vector3, dir: THREE.Vector3, max: number) { for (let d = 0.8; d < max; d += 0.9) if (this.touch(this.rp.copy(p).addScaledVector(dir, d), 0.7)) return Math.max(0, d - 0.7); return Infinity; }
 
   /* ---------- birds: loose flocks that scatter when you come close ---------- */
   private flap(dt: number, drone: THREE.Vector3 | null) {
@@ -176,9 +253,9 @@ export class Life {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.06, 7, -7, 0.06, -34, 7, 0.06, -34], 3)); g.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 0.5, 1, 1, 1, 0, 1, 1, 1, 0], 4)); g.setIndex([0, 1, 2]); this.wake = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xbfd0d4, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.4 }), c); this.prep(this.wake, 'wakes');
   }
   private sail(dt: number, day: number) {
-    const m = this.boatM; if (!m) return; const cap = this.world.capital!, free = (b: { x: number; z: number }, h: number, l: number) => cap.wet(b.x + Math.sin(h) * l, b.z + Math.cos(h) * l) && Math.abs(b.x) < 760 && Math.abs(b.z) < 760;
+    const m = this.boatM; if (!m) return; const cap = this.world.capital!, free = (b: { x: number; z: number }, h: number, l: number) => cap.wet(b.x + Math.sin(h) * l, b.z + Math.cos(h) * l) && !this.boats.some(e => e !== b && Math.hypot(e.x - b.x - Math.sin(h) * l, e.z - b.z - Math.cos(h) * l) < 16) && Math.abs(b.x) < 760 && Math.abs(b.z) < 760;
     this.boats.forEach((b, i) => { let turn = 0; if (!free(b, b.h, 42)) { const l = [0.35, 0.8, 1.4, 2.2].find(a => free(b, b.h + a, 42)) ?? 9, r = [0.35, 0.8, 1.4, 2.2].find(a => free(b, b.h - a, 42)) ?? 9; turn = l < r ? 1 : -1; } else { const l = free(b, b.h + 0.6, 22), r = free(b, b.h - 0.6, 22); turn = l === r ? 0 : l ? 0.4 : -0.4; }
-      b.h += turn * 0.22 * dt; const v = free(b, b.h, 12) ? b.v : 0.4; b.x += Math.sin(b.h) * v * dt; b.z += Math.cos(b.h) * v * dt; this.put(m, i, b.x, b.y - 0.25 + Math.sin(this.time.value * 0.9 + i) * 0.06, b.z, b.h, 1); this.put(this.wake!, i, b.x, b.y, b.z, b.h, 1); });
+      b.h += turn * 0.22 * dt; const v = free(b, b.h, 12) ? b.v : free(b, b.h, 9.5) ? 0.4 : 0; b.x += Math.sin(b.h) * v * dt; b.z += Math.cos(b.h) * v * dt; this.put(m, i, b.x, b.y - 0.25 + Math.sin(this.time.value * 0.9 + i) * 0.06, b.z, b.h, 1); this.put(this.wake!, i, b.x, b.y, b.z, b.h, 1); });
     m.instanceMatrix.needsUpdate = this.wake!.instanceMatrix.needsUpdate = true; (this.wake!.material as THREE.MeshBasicMaterial).opacity = 0.08 + 0.32 * day;
   }
 
@@ -224,7 +301,7 @@ export class Life {
   /** `at` = the camera, `drone` = what birds are afraid of, `night` 0..1. */
   update(dt: number, at: THREE.Vector3, drone: THREE.Vector3 | null, night: number) {
     if (!this.group.visible) return; this.time.value += dt; const day = 1 - night;
-    if (this.roads.length || this.paths.length) { this.scan(at); if (this.carM.length) this.traffic(dt, at, night); this.people(dt, at); } this.showSignals(); this.flap(dt, drone); this.sail(dt, day); this.sky(day); this.puff(dt, day); for (const w of this.water) { w.offset.x = (this.time.value * 0.006) % 1; w.offset.y = (this.time.value * 0.0045) % 1; }
+    if (this.roads.length || this.paths.length) { this.scan(at); if (this.carM.length) this.traffic(dt, at, night); this.people(dt, at, drone); } this.showSignals(); this.flap(dt, drone); this.sail(dt, day); this.sky(day); this.puff(dt, day); for (const w of this.water) { w.offset.x = (this.time.value * 0.006) % 1; w.offset.y = (this.time.value * 0.0045) % 1; }
   }
   /** Numbers for tests. */
   get stats() { const live = this.cars.filter(c => !c.dead); return { cars: live.length, moving: live.filter(c => c.v > 1).length, stopped: live.filter(c => c.v < 0.3).length, people: this.folk.filter(w => w.x < 1e8).length, birds: this.birds.length, boats: this.boats.length, streets: this.roads.length, list: live.map(c => [c.x, c.y, c.z, c.v]) }; }

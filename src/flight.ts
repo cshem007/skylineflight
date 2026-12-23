@@ -68,7 +68,9 @@ export class FlightModel {
 
   /** Advance one step. `ground` = metres of ground under the drone. Returns desired velocity in this.vel */
   step(dt: number, s: Sticks, ground: number, onGround: boolean) {
-    if (this.phase === 'crashed') { this.throttleOut = 0; this.vel.multiplyScalar(0.9); this.vel.y -= G * dt; return; }
+    if (this.phase === 'crashed') { this.throttleOut = 0; const c = G / 210;      // a tumbling drone with dead motors falls at 14 m/s at most
+      this.vel.multiplyScalar(1 / (1 + c * this.vel.length() * dt)); this.vel.y -= G * dt; if (onGround) { const k = Math.exp(-dt * 5); this.vel.x *= k; this.vel.z *= k; this.rates.multiplyScalar(Math.exp(-dt * 9)); }
+      tmpQ.setFromEuler(tmpE.set(this.rates.x * dt, this.rates.y * dt, this.rates.z * dt, 'YXZ')); this.quat.multiply(tmpQ).normalize(); return; }
     if (this.phase === 'landed') {
       this.throttleOut = 0; this.vel.set(0, Math.min(0, this.vel.y - G * dt), 0);
       if (this.manual) { tmpE.setFromQuaternion(this.quat, 'YXZ'); this.quat.setFromAxisAngle(UP, tmpE.y); }
@@ -78,9 +80,9 @@ export class FlightModel {
     if (this.manual) this.stepManual(dt, s, this.pos.y - ground); else this.stepAssisted(dt, s, ground, onGround);
 
     // battery: hover draw scales with throttle, a little extra for aggressive flying
-    const drain = (0.55 + 0.6 * this.throttleOut * this.throttleOut) / (this.drone.flightTimeMin * 60 * 0.8);
+    const drain = (0.55 + 0.6 * this.throttleOut * this.throttleOut) / (this.drone.flightTimeMin * 60 * 0.6715);      // hovering empties it in exactly the time the maker states
     this.battery = Math.max(0, this.battery - drain * dt);
-    if (this.battery <= 0 && this.phase !== 'landing') this.phase = 'landing';
+    if (this.battery <= 0 && this.phase !== 'landing' && !this.manual) this.phase = 'landing'; if (this.manual && this.battery <= 0 && onGround && this.vel.lengthSq() < 0.3) this.phase = 'landed';
     this.updateBattery();
   }
 
@@ -158,7 +160,7 @@ export class FlightModel {
 
     // throttle: sticks self-centre, so centre = hover thrust; full up/down = 100 % / 0 %
     const hover = Math.pow(1 / d.twr, 1 / 1.4);
-    const thr = THREE.MathUtils.clamp(s.throttle >= 0 ? hover + (1 - hover) * s.throttle : hover * (1 + s.throttle), 0, 1);
+    const thr = THREE.MathUtils.clamp(s.throttle >= 0 ? hover + (1 - hover) * s.throttle : hover * (1 + s.throttle), 0, 1) * (this.battery > 0 ? 1 : 0);      // an empty pack is empty: the motors stop
     this.throttleOut = thr;
     const groundEffect = 1 + 0.22 * THREE.MathUtils.clamp(1 - agl / (d.radius * 5), 0, 1);  // extra lift close to the ground
     const thrust = Math.pow(thr, 1.4) * d.twr * G * this.power * groundEffect;  // acceleration along body up
@@ -171,7 +173,7 @@ export class FlightModel {
   }
 
   /** Called by physics when a hard impact happened */
-  crash() { this.phase = 'crashed'; this.throttleOut = 0; }
+  crash() { this.phase = 'crashed'; this.throttleOut = 0; const k = Math.min(9, 2 + this.vel.length() * 0.5); this.rates.set((Math.random() - 0.5) * 2 * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * 2 * k); }
 
   speedH() { return Math.hypot(this.vel.x, this.vel.z); }
   heading() { // degrees 0..360, 0 = north (-Z)

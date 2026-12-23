@@ -93,6 +93,8 @@ const ghQ = new THREE.Quaternion();
 interface Gate { pos: THREE.Vector3; n: THREE.Vector3; mesh: THREE.Group; ring: THREE.Mesh; disc: THREE.Mesh; r: number; split?: number }
 export class GateRun extends Mission {
   id = 'gates'; name = 'Gate run'; objectives = ['12 rings in order, same course every time.', 'Timer runs from take-off. No crashing.', 'Race the ghost of your best run.'];
+  private posts: RAPIER.Collider[] = []; private solid?: World;
+  dispose() { this.posts.forEach(c => this.solid!.removeFixed(c)); this.posts = []; super.dispose(); }
   gates: Gate[] = []; next = 0; private prev = new THREE.Vector3(); private R = 3.2;
   private ghost: { mesh: DroneModel; s: number[]; splits: number[] } | null = null; private rec: number[] = []; private recT = 0; private delta = ''; private deltaT = 0;
   protected get scoreId() { return 'gates2'; }      // fixed course: older random-course times do not count
@@ -135,6 +137,7 @@ export class GateRun extends Mission {
     if (this.gates.length > bestCourse.length) bestCourse = this.gates;
     }
     this.gates = bestCourse; this.group.clear(); bestCourse.forEach(g => this.group.add(g.mesh));
+    this.solid = w; for (const g of bestCourse) { const h = g.pos.y - w.groundAt(g.pos.x, g.pos.z) - g.r; if (h > 0.4) this.posts.push(w.addFixed(RAPIER.ColliderDesc.cylinder(h / 2, 0.07).setTranslation(g.pos.x, g.pos.y - g.r - h / 2, g.pos.z))); }      // the steel posts are real, the rings are light
     this.prev.copy(env.fm.pos); this.paint();
     let L = 0, p = env.fm.home; for (const g of this.gates) { L += g.pos.distanceTo(p); p = g.pos; }
     const slow = Math.min(1, env.fm.drone.modes.reduce((m, x) => Math.max(m, x.vmax), 0) / 21);

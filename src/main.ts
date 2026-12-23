@@ -358,7 +358,7 @@ function recenterImmersive() {
 }
 
 /* ---------- pause / crash menu: resume · respawn (same drone and mode) · restart mission · exit ---------- */
-let menuOpen = false, menuSel = 0, crashT = 0;
+let menuOpen = false, menuSel = 0, crashT = 0, hitBy = '', rest = 0;
 interface MenuItem { label: string; act: () => void }
 function menuItems(): MenuItem[] {
   const it: MenuItem[] = [];
@@ -371,7 +371,7 @@ function menuItems(): MenuItem[] {
 function menuModel(): Menu | null {
   if (!menuOpen || state !== 'flight') return null;
   const it = menuItems(); menuSel = Math.min(menuSel, it.length - 1);
-  return { title: fm.phase === 'crashed' ? 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
+  return { title: fm.phase === 'crashed' ? hitBy || 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
 }
 function respawn() { bookTrip(); resetToHome(); fm.battery = 1; gimbal = 0; menuOpen = false; crashT = 0; }
 function retryMission() {
@@ -449,7 +449,7 @@ function simulate(dt: number) {
   while (acc >= STEP && n++ < 10) {
     acc -= STEP;
     const p = world.body.translation(); fm.pos.set(p.x, p.y, p.z); pp.copy(fm.pos); pq.copy(fm.quat); py = fm.yaw;
-    fm.step(STEP, s, ground, onGround);
+    rest = Math.max(0, rest - 1); fm.step(STEP, s, rest ? fm.pos.y - fm.drone.radius : ground, onGround || rest > 0);      // rest: standing on a car roof or a deck
 
     if (fm.armed) {
       const look = 0.6;
@@ -460,8 +460,8 @@ function simulate(dt: number) {
         const v = fm.vel.length();
         if (v > 0.5) {
           dir.copy(fm.vel).normalize(); const stop = v * v / (2 * fm.mode.accel) + 2;
-          const d = world.probe(fm.pos, dir, stop + 3);
-          if (d < stop) { const allowed = Math.sqrt(Math.max(0, 2 * fm.mode.accel * (d - 2))); fm.vel.multiplyScalar(Math.min(1, allowed / v)); addWarn('OBSTACLE · BRAKING'); }
+          const d = Math.min(world.probe(fm.pos, dir, stop + 3), life?.ahead(fm.pos, dir, stop + 3) ?? Infinity);
+          if (d < stop) { const allowed = Math.max(dir.y < -0.7 ? 1.2 : 0, Math.sqrt(Math.max(0, 2 * fm.mode.accel * (d - 2))));      /* going down it slows for the ground, it does not refuse to land */ fm.vel.multiplyScalar(Math.min(1, allowed / v)); if (dir.y > -0.7) addWarn('OBSTACLE · BRAKING'); }
         }
       }
     }
@@ -471,8 +471,13 @@ function simulate(dt: number) {
     world.physics.step();
     const lv = world.body.linvel(); after.set(lv.x, lv.y, lv.z);
     const impact = tmp.subVectors(before, after).length();
-    if (fm.armed && fm.phase !== 'takeoff' && impact > (fm.manual ? 5 : 3.5)) fm.crash();
+    if (fm.armed && fm.phase !== 'takeoff' && impact > (fm.manual ? 5 : 3.5)) { fm.crash(); hitBy = ''; }
     fm.vel.copy(after);
+    const bp = world.body.translation(), hit = life?.touch(tmp.set(bp.x, bp.y, bp.z), fm.drone.radius);      // cars, people, boats, birds, aircraft
+    if (hit) {
+      const vn = (fm.vel.x - hit.vx) * hit.nx + (fm.vel.y - hit.vy) * hit.ny + (fm.vel.z - hit.vz) * hit.nz; world.body.setTranslation({ x: bp.x + hit.nx * hit.pen, y: bp.y + hit.ny * hit.pen, z: bp.z + hit.nz * hit.pen }, true);
+      if (vn < 0) { fm.vel.x -= vn * 1.25 * hit.nx; fm.vel.y -= vn * 1.25 * hit.ny; fm.vel.z -= vn * 1.25 * hit.nz; } if (fm.armed && (-vn > (fm.manual ? 5 : 3.5) || hit.what === 'rotor')) { fm.crash(); hitBy = `HIT A${hit.what === 'airship' ? 'N' : ''} ${hit.what.toUpperCase()}`; } else if (hit.ny > 0.7) rest = 3;
+    }
   }
   const p1 = world.body.translation(); fm.pos.set(p1.x, p1.y, p1.z);
   { const k = Math.min(1, acc / STEP); rp.lerpVectors(pp, fm.pos, k); rq.slerpQuaternions(pq, fm.quat, k); ry = py + Math.atan2(Math.sin(fm.yaw - py), Math.cos(fm.yaw - py)) * k; }
@@ -501,7 +506,7 @@ function simulate(dt: number) {
   if (fm.battery < 0.2 && fm.armed) addWarn('LOW BATTERY');
   if (fm.battery < 0.15 && fm.armed && !fm.manual && !autoRthDone && fm.phase === 'flying') { fm.phase = 'rth'; autoRthDone = true; }
   if (fm.phase === 'rth') addWarn('RETURNING HOME');
-  if (fm.phase === 'crashed') addWarn('CRASHED');
+  if (fm.phase === 'crashed') addWarn(hitBy || 'CRASHED');
   if (fm.armed && fm.cellV < 3.4) addWarn('LOW VOLTAGE');
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 || fm.cellV < 3.3 ? 'critical' : fm.battery < 0.2 || fm.cellV < 3.5 ? 'low' : null) : null);
 
@@ -774,4 +779,4 @@ function phoneUi(xr: boolean) {
 }
 
 // test hook: lets automated checks read and drive the sim
-(window as unknown as { __sim: unknown }).__sim = { THREE, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), vr: () => vr, hub: () => hub, flat: () => flat, get route() { return route; }, get life() { return life; }, desk: () => deck, rp, grips, draw: () => post, setView: (v: View) => { view = v; needRecenter = true; if (v === 'desk') getDeck().live(); } };
+(window as unknown as { __sim: unknown }).__sim = { THREE, drones: DRONES, pilot, fm, world, los, input, renderer, droneCam, guard, log, qualityName: () => qualityPreset(isQuest, isQuest3S).name, get state() { return state; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get frames() { return frames; }, perf, get mission() { return mission; }, get view() { return view; }, remote, get sticks() { return lastSticks; }, get warn() { return warnings; }, imm, settings, rig, launch: (c: LaunchConfig) => onLaunch(c), vr: () => vr, hub: () => hub, flat: () => flat, get route() { return route; }, get life() { return life; }, desk: () => deck, rp, grips, draw: () => post, setView: (v: View) => { view = v; needRecenter = true; if (v === 'desk') getDeck().live(); } };
