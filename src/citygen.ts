@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { crown, leafMaterial } from './foliage';
+import { sedan, van } from './kit';
 
 // Meridian: an original city generated in code. No downloaded models or textures, so it has no third-party licence.
 // 7 x 7 blocks (about 730 x 730 m) in real metres, centred on the origin, streets at y = 0. Deterministic: the same city every time.
@@ -54,7 +56,7 @@ function materials() {
   const shopMap = tex(1024, 256, g => { g.fillStyle = '#2c3035'; g.fillRect(0, 0, 1024, 256); for (let i = 0; i < 4; i++) { const x = i * 256, c = pick(['#b5482e', '#2d6a78', '#c99a2e', '#3f5a3a', '#7a3a5c', '#28446e']); g.fillStyle = '#17191c'; g.fillRect(x + 10, 70, 236, 176); const gr = g.createLinearGradient(x, 70, x + 100, 246); gr.addColorStop(0, '#89a3b2'); gr.addColorStop(1, '#33454f'); g.fillStyle = gr; g.fillRect(x + 16, 76, 148, 150); g.fillRect(x + 176, 76, 64, 164); g.fillStyle = c; g.fillRect(x + 8, 26, 240, 38); g.fillStyle = '#f4efe4'; g.font = '700 26px "Space Grotesk", sans-serif'; g.textAlign = 'center'; const name = ['CAFE NOVA', 'ROTOR & CO', 'BAKERY', 'BOOKS', 'NOODLE BAR', 'MARKET', 'STUDIO 9', 'FLORIST'][(i * 3 + 1) % 8]; g.fillText(name, x + 128, 54); shopEm.push([x + 16, 76, 148, 150, 'rgba(255,214,150,.75)'], [x + 176, 76, 64, 164, 'rgba(255,214,150,.55)'], [x + 8, 26, 240, 38, c]); } });
   plain('shop', { map: shopMap, emissive: 0xffffff, emissiveIntensity: 0, emissiveMap: tex(512, 128, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 512, 128); g.scale(0.5, 0.5); for (const [x, y, w, h, c] of shopEm) { g.fillStyle = c; g.fillRect(x, y, w, h); } }), roughness: 0.45 });
   plain('paint', { roughness: 0.55 }); plain('metal', { roughness: 0.42, metalness: 0.55 }); plain('cement', { map: tex(256, 256, g => { g.fillStyle = '#b3b0a9'; g.fillRect(0, 0, 256, 256); speckle(g, 256, 256, 0.045, 2500); g.fillStyle = 'rgba(60,55,50,.10)'; for (let i = 0; i < 12; i++) g.fillRect(rnd() * 256, 0, rr(2, 9), rr(60, 256)); }) });
-  plain('leaf', { roughness: 1, flatShading: false }); plain('water', { color: 0x24485a, roughness: 0.08, metalness: 0.1 });
+  plain('leaf', { roughness: 1 }); { const m = leafMaterial(false) as THREE.MeshStandardMaterial; m.name = 'leaves'; M.leaves = m; } plain('car', { roughness: 0.3, metalness: 0.25, side: THREE.DoubleSide }); plain('water', { color: 0x24485a, roughness: 0.08, metalness: 0.1 });
   plain('lamp', { color: 0x999999, emissive: 0xffe0b0, emissiveIntensity: 0, emissiveMap: tex(4, 4, g => { g.fillStyle = '#fff'; g.fillRect(0, 0, 4, 4); }) });
   // light pools under the street lamps: glow added on top of the ground, off by day
   { const m = plain('pool', { color: 0x000000, roughness: 1, emissive: 0xffc98a, emissiveIntensity: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, emissiveMap: tex(128, 128, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128); const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, '#8a8a8a'); r.addColorStop(0.35, '#4a4a4a'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }) }); m.envMapIntensity = 0; m.fog = false; }
@@ -97,18 +99,19 @@ function rod(mat: string, a: V, b: V, r: number, col: RGB = W) {
 }
 
 /* ---------- props ---------- */
-const ico = [new THREE.IcosahedronGeometry(1, 1), new THREE.IcosahedronGeometry(1, 0)].map(g => (g.index ? g.toNonIndexed() : g).attributes.position.array as Float32Array);
-function blob(x: number, y: number, z: number, r: number, ry: number, col: RGB, lod = 0) { const k = bin('leaf', x, z), a = ico[lod], o = k.p.length / 3; for (let i = 0; i < a.length; i += 3) { const j = 0.86 + 0.28 * Math.abs(Math.sin(a[i] * 9.1 + a[i + 1] * 5.7 + a[i + 2] * 7.3 + x)); k.p.push(x + a[i] * r * j, y + a[i + 1] * ry * j, z + a[i + 2] * r * j); k.n.push(a[i], a[i + 1], a[i + 2]); const s = 0.62 + 0.38 * (a[i + 1] * 0.5 + 0.5); k.c.push(col[0] * s, col[1] * s, col[2] * s); k.u.push(0, 0); k.i.push(o + i / 3); } }
+/** Tree crown: the core is solid, the leaves around it are only picture. lod 1 = small or far. */
+function blob(x: number, y: number, z: number, r: number, ry: number, col: RGB, lod = 0) {
+  const { core, cards } = crown(lod ? 0 : 1, lod ? (thin ? 4 : 10) : thin ? 11 : 30, x * 13.7 + z * 3.1 + y); for (const [mat, q] of [['leaf', core], ['leaves', cards]] as const) { const k = bin(mat, x, z), o = k.p.length / 3; for (let i = 0; i < q.s.length; i++) { k.p.push(x + q.p[i * 3] * r, y + q.p[i * 3 + 1] * ry, z + q.p[i * 3 + 2] * r); k.n.push(q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]); const s = q.s[i]; k.c.push(col[0] * s, col[1] * s, col[2] * s); k.u.push(q.u[i * 2], q.u[i * 2 + 1]); k.i.push(o + i); } }
+}
+const DARK = hex(0x11161a);
 const LEAF = [0x4f7a35, 0x5d8a3c, 0x3f6b33, 0x7a8f3a, 0xa8762e].map(hex), BARK = hex(0x5a4634);
 function tree(x: number, z: number, y = CURB, s = rr(0.8, 1.3)) { const h = 2.6 * s, c = LEAF[rnd() < 0.9 ? ri(0, 3) : 4]; cyl('paint', x, y, z, 0.2 * s, 0.13 * s, h, BARK, 6, false); blob(x, y + h + 1.5 * s, z, 2.1 * s, 2.0 * s, c); blob(x + rr(-1, 1) * s, y + h + 0.6 * s, z + rr(-1, 1) * s, 1.4 * s, 1.1 * s, c, 1); }
-const CAR = [0xb8bec4, 0x1c1f23, 0x7c1f1c, 0x24466e, 0xd8d6cf, 0x5c6066, 0x2f4d3a, 0xc4882a].map(hex), DARK = hex(0x11161a), TAIL = hex(0xc02018);
+const CAR = [0xb8bec4, 0x1c1f23, 0x7c1f1c, 0x24466e, 0xd8d6cf, 0x5c6066, 0x2f4d3a, 0xc4882a].map(hex);
+const parked: { p: ArrayLike<number>; n: ArrayLike<number>; c: ArrayLike<number>; t: ArrayLike<number> }[] = [];
 function car(x: number, z: number, alongX: boolean, y = 0) {
-  const c = pick(CAR), f = rnd() < 0.5 ? 1 : -1, at: [number, number] = [x, z], P = (l: number, h: number, w: number): V => alongX ? [x + l * f, y + h, z + w * f] : [x + w * f, y + h, z - l * f];
-  // l0, y0, l1, y1, half width low / high: a slab with sloping ends
-  const wedge = (a0: number, a1: number, y0: number, b0: number, b1: number, y1: number, w0: number, w1: number, col: RGB, top: RGB) => { const q = (m: V, n: V, o: V, p: V, k: RGB) => quad('paint', m, n, o, p, [0, 0, 1, 0, 1, 1, 0, 1], k, at); q(P(a0, y0, w0), P(a1, y0, w0), P(b1, y1, w1), P(b0, y1, w1), col); q(P(a1, y0, -w0), P(a0, y0, -w0), P(b0, y1, -w1), P(b1, y1, -w1), col); q(P(a1, y0, w0), P(a1, y0, -w0), P(b1, y1, -w1), P(b1, y1, w1), col); q(P(a0, y0, -w0), P(a0, y0, w0), P(b0, y1, w1), P(b0, y1, -w1), col); q(P(b0, y1, w1), P(b1, y1, w1), P(b1, y1, -w1), P(b0, y1, -w1), top); };
-  wedge(-2.12, 2.14, 0.3, -2.16, 2.12, 0.72, 0.86, 0.88, c, c); wedge(-2.16, 2.12, 0.72, -1.9, 1.1, 0.96, 0.88, 0.82, c, c); wedge(-1.75, 1.0, 0.96, -1.05, 0.15, 1.42, 0.8, 0.62, DARK, c);
-  const b = (ox: number, oy: number, oz: number, l: number, h: number, w: number, col: RGB) => { const p = P(ox, oy, oz); box('paint', p[0], p[1], p[2], alongX ? l : w, h, alongX ? w : l, col); };
-  for (const s of [-0.62, 0.62]) { b(2.11, 0.55, s, 0.07, 0.13, 0.36, hex(0xf2f0e6)); b(-2.14, 0.58, s, 0.07, 0.13, 0.34, TAIL); } for (const o of [-1.32, 1.36]) b(o, 0, 0, 0.64, 0.62, 1.8, DARK);
+  if (!parked.length) for (const g of [sedan(thin ? 6 : 12), van(thin ? 6 : 12)]) parked.push({ p: g.getAttribute('position').array, n: g.getAttribute('normal').array, c: g.getAttribute('color').array, t: g.getAttribute('aTint').array });
+  const col = pick(CAR), f = rnd() < 0.5 ? 1 : -1, fx = alongX ? f : 0, fz = alongX ? 0 : f, q = parked[Math.abs(Math.round(x * 3 + z * 7)) % 7 === 0 ? 1 : 0], k = bin('car', x, z), o = k.p.length / 3;
+  for (let i = 0; i < q.t.length; i++) { const a = i * 3, t = q.t[i]; k.p.push(x + q.p[a] * fz + q.p[a + 2] * fx, y + q.p[a + 1], z - q.p[a] * fx + q.p[a + 2] * fz); k.n.push(q.n[a] * fz + q.n[a + 2] * fx, q.n[a + 1], -q.n[a] * fx + q.n[a + 2] * fz); for (let e = 0; e < 3; e++) k.c.push(q.c[a + e] * (t ? col[e] : 1)); k.u.push(0, 0); k.i.push(o + i); }
 }
 function lamp(x: number, z: number, dx: number, dz: number) { const g = hex(0x3a4046); cyl('metal', x, CURB, z, 0.1, 0.06, 7, g, 6, false); rod('metal', [x, CURB + 6.9, z], [x + dx * 2, CURB + 7.2, z + dz * 2], 0.05, g); box('lamp', x + dx * 2, CURB + 7.08, z + dz * 2, 0.9, 0.12, 0.9, W, { under: true }); const px = x + dx * 2, pz = z + dz * 2, r = 9, y = CURB + 0.03; quad('pool', [px - r, y, pz + r], [px + r, y, pz + r], [px + r, y, pz - r], [px - r, y, pz - r], [0, 0, 1, 0, 1, 1, 0, 1], W, [px, pz]); }
 
@@ -233,7 +236,9 @@ function decor(lite: boolean) {
   }
 }
 
+let thin = false;      // Quest: fewer leaves
 export function buildCity(lite = false): THREE.Group {
+  thin = lite; parked.length = 0;
   seed = 20261; bins.clear(); built.length = 0; streetGrid.steam.length = 0; const M = materials(), g = new THREE.Group(); g.name = CITY_NAME;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (C0 + i) * P, z = (C0 + j) * P; BLOCK[MAP[j][i]](x, z, i, j); }
   // streets: road pieces between crossings, one texture tile = 18 m

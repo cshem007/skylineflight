@@ -273,3 +273,6 @@ export function buildRemote(screenTex: THREE.Texture, overlayTex: THREE.Texture)
   g.userData.sticks = sticks;
   return g;
 }
+
+/** Take a model out of the scene and give its graphics memory back. */
+export function freeModel(o: THREE.Object3D) { o.removeFromParent(); o.traverse(c => (c as THREE.Mesh).geometry?.dispose()); }

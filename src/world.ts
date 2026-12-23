@@ -12,6 +12,7 @@ export interface CustomWorld { name: string; buffer: ArrayBuffer; scale: number;
 
 /** Metres per model unit. Estimated from storey heights (~3.5 m); tune after test flights. */
 export const MPU = 20;
+const CLEAR = 11;      // no trees this close to the launch point, metres
 /** Street-circuit altitude limit (above take-off), metres. */
 export const ALT_LIMIT = 120;   // the real legal ceiling for drones (the old street-circuit limit of 32 m is gone: the city is solid now)
 const CELL = 2.5; // geofence grid cell, metres
@@ -90,6 +91,7 @@ export class World {
         if (ms.emissiveMap && !this.night.includes(ms)) this.night.push(ms);                  // lit windows: strength follows the real time of day
         if (ms.name === 'road_strip' || ms.name === 'asphalt') { ms.polygonOffset = true; ms.polygonOffsetFactor = -2; ms.polygonOffsetUnits = -2; }   // road paint sits on the ground without flicker
       });
+      if ((mats[0] as THREE.Material).name === 'leaves') { m.castShadow = m.receiveShadow = true; return; }      // leaves: you brush through them, the core of the crown is solid
       if ((mats[0] as THREE.Material).name === 'pool') return;                                // lamp light on the ground: not solid, no shadow
       if (!solidSet) { m.receiveShadow = true; m.castShadow = true; }
       const pos = m.geometry.getAttribute('position'), idx = m.geometry.getIndex();
@@ -110,7 +112,7 @@ export class World {
     this.buildGrid();
     if (this.original) { this.home.set(0, 0.35, 12); this.homeYaw = 0; } else this.pickHome();   // Meridian: the central plaza, facing the gate monument
     if (this.original) this.buildFarCity();
-    if (this.capital) this.treeBlobs(this.capital);
+    if (this.capital) { this.treeBlobs(this.capital); this.clearHome(this.capital); }
     this.buildFence();
     this.updateSky();                                  // apply lit windows now that the city is loaded
 
@@ -121,8 +123,10 @@ export class World {
   }
 
   /** Real cities: tree crowns are solid too. Added after the ground map, so streets under trees still count as open. */
+  /** You never start with your head in a tree. */
+  private clearHome(c: BuiltCity) { const done = new Set<THREE.BufferAttribute>(); c.group.traverse(o => { const m = o as THREE.InstancedMesh; if (o.name !== 'trees' || !m.isInstancedMesh || done.has(m.instanceMatrix)) return; done.add(m.instanceMatrix); const a = m.instanceMatrix.array; for (let i = 0; i < a.length; i += 16) if (Math.hypot(a[i + 12] - this.home.x, a[i + 14] - this.home.z) < CLEAR) for (let k = 0; k < 11; k++) a[i + k] = 0; m.instanceMatrix.needsUpdate = true; }); }
   private treeBlobs(c: BuiltCity) {
-    const v: number[] = [], ix: number[] = [], t = c.trees; for (let i = 0; i < t.length; i += 2) { const x = t[i] / 10, z = t[i + 1] / 10; if (Math.max(Math.abs(x), Math.abs(z)) > c.half || Math.hypot(x - this.home.x, z - this.home.z) < 14) continue; const y = c.base(x, z), o = v.length / 3; v.push(x, y + 2.6, z, x + 2, y + 5.5, z, x, y + 5.5, z + 2, x - 2, y + 5.5, z, x, y + 5.5, z - 2, x, y + 8.4, z); for (const [a, b] of [[1, 2], [2, 3], [3, 4], [4, 1]]) ix.push(o, o + a, o + b, o + 5, o + b, o + a); }
+    const v: number[] = [], ix: number[] = [], t = c.trees; for (let i = 0; i < t.length; i += 2) { const x = t[i] / 10, z = t[i + 1] / 10; if (Math.max(Math.abs(x), Math.abs(z)) > c.half || Math.hypot(x - this.home.x, z - this.home.z) < CLEAR) continue; const y = c.base(x, z), o = v.length / 3; v.push(x, y + 2.6, z, x + 2, y + 5.5, z, x, y + 5.5, z + 2, x - 2, y + 5.5, z, x, y + 5.5, z - 2, x, y + 8.4, z); for (const [a, b] of [[1, 2], [2, 3], [3, 4], [4, 1]]) ix.push(o, o + a, o + b, o + 5, o + b, o + a); }
     if (ix.length) this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(ix)).setFriction(0.8).setRestitution(0.05));
   }
   /** The skyline beyond the playable city: a ring of distant towers so the world does not end in a black void. Visual only. */
@@ -222,8 +226,8 @@ export class World {
   updateSky(d = new Date()) {
     const h = d.getHours() + d.getMinutes() / 60, elev = Math.sin(((h - 6) / 12) * Math.PI);
     const day = THREE.MathUtils.clamp((elev + 0.12) / 0.45, 0, 1), dusk = Math.max(0, 1 - Math.abs(elev - 0.02) / 0.22);
-    const top = new THREE.Color(0x03060e).lerp(new THREE.Color(0x2c6bb6), day);
-    const hor = new THREE.Color(0x0b1424).lerp(new THREE.Color(0xc4d9ec), day).lerp(new THREE.Color(0xf0a070), dusk * 0.7);
+    const top = new THREE.Color(0x0a1428).lerp(new THREE.Color(0x2c6bb6), day);
+    const hor = new THREE.Color(0x2b3142).lerp(new THREE.Color(0xc4d9ec), day).lerp(new THREE.Color(0xf0a070), dusk * 0.7);
     const w = this.weather, grey = new THREE.Color(0x8a9097).multiplyScalar(0.25 + 0.75 * day);
     if (w !== 'clear') { const k = w === 'overcast' ? 0.55 : 0.8; top.lerp(grey, k); hor.lerp(grey, k); }
     const fogR = w === 'fog' ? [8, 220] : w === 'rain' ? [30, 650] : w === 'overcast' ? [150, 1600] : [250, 2500];
@@ -239,8 +243,8 @@ export class World {
       this.envLevel = 0.35 + 0.65 * day; this.onEnv();
     }
     if (this.rich) this.scene.environment = this.envTex; this.scene.environmentIntensity = 0.8 + 0.45 * day;
-    this.sun.intensity = (0.25 + 2.2 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
-    this.hemi.intensity = (0.42 + 1.35 * day) * (this.rich ? 0.8 : 1); this.hemi.groundColor.set(0x2a241c).lerp(new THREE.Color(0x8d8576), day);      // streets throw light back up: walls in shade are not black by day
+    this.sun.intensity = (0.5 + 1.95 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
+    this.hemi.intensity = (1.25 + 0.52 * day) * (this.rich ? 0.8 : 1); this.hemi.color.set(0x8ea6d8).lerp(new THREE.Color(0xbfd8ff), day); this.hemi.groundColor.set(0x4a3d30).lerp(new THREE.Color(0x8d8576), day);      // streets throw light back up: walls in shade are not black by day
     this.groundMat.color.setHex(0x2b2f34).lerp(new THREE.Color(0x70757a), day);
     for (const m of this.night) m.emissiveIntensity = 1.15 * (1 - day) + 0.03; this.dark = 1 - day;
   }

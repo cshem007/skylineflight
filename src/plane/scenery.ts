@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leafMaterial, treeGeometry } from '../foliage';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildCity } from '../citygen';
 import { Sky } from '../sky';
@@ -128,13 +129,13 @@ export class Scenery {
   }
   private blocks: number[][] = [];
   private plants() {
-    let sd = 99; const R = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296, tree = (() => { const g = mergeGeometries([new THREE.IcosahedronGeometry(1, 1).scale(2.7, 3.2, 2.7).translate(0, 5, 0).toNonIndexed(), new THREE.CylinderGeometry(0.25, 0.35, 3, 5, 1, true).translate(0, 1.4, 0).toNonIndexed()]), p = g.getAttribute('position'), c: number[] = []; for (let i = 0; i < p.count; i++) { const y = p.getY(i), t = i >= p.count - 30; if (!t) { const k = 1 + (h2(Math.round(p.getX(i) * 9), Math.round(p.getZ(i) * 9 + y * 31)) - 0.5) * 0.4; p.setXYZ(i, p.getX(i) * k, y, p.getZ(i) * k); } const s = 0.45 + y / 9; c.push(...(t ? [0.12, 0.08, 0.05] : [0.075 * s, 0.13 * s, 0.035 * s])); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; })();
-    const tm = new THREE.MeshLambertMaterial({ vertexColors: true }), bins = new Map<string, THREE.Matrix4[]>(), hb: THREE.Matrix4[] = [], max = this.lite ? 2600 : 6500; let n = 0; const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    let sd = 99; const R = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296, tree = treeGeometry({ det: this.lite ? 0 : 1, cards: this.lite ? 0 : 12, rx: 2.8, ry: 3.3, y: 5, trunk: 0.32, leaf: [0.085, 0.15, 0.04], bark: [0.12, 0.08, 0.05] });
+    const tm = leafMaterial(true), bins = new Map<string, THREE.Matrix4[]>(), hb: THREE.Matrix4[] = [], max = this.lite ? 2600 : 6500; let n = 0; const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < 90000 && n < max; i++) { const a = R() * 6.283, r = 250 + R() ** 1.7 * 4600, x = Math.cos(a) * r, z = Math.sin(a) * r, w = this.wood(x, z), h = landAt(x, z); if (h < 5 || inCap(x, z) || (w < 0.4 ? R() > 0.012 || (Math.abs(x) < 330 && Math.abs(z) < 1500) : false) || (Math.abs(x) < 70 && Math.abs(z) < 2300)) continue; const s = 0.75 + R() * 0.9, k = `${Math.floor(x / 1500)},${Math.floor(z / 1500)}`; bins.set(k, [...(bins.get(k) ?? []), new THREE.Matrix4().compose(new THREE.Vector3(x, h - 0.3, z), q.setFromAxisAngle(up, R() * 6.3).clone(), new THREE.Vector3(s, s * (0.85 + R() * 0.4), s))]); n++; }
     for (const l of bins.values()) { const m = new THREE.InstancedMesh(tree, tm, l.length); l.forEach((x, i) => m.setMatrixAt(i, x)); m.computeBoundingSphere(); this.scene.add(m); }
     const house = (() => { const w = new THREE.BoxGeometry(9, 5, 12).translate(0, 2.5, 0).toNonIndexed(), s = new THREE.Shape([new THREE.Vector2(-5.2, 5), new THREE.Vector2(5.2, 5), new THREE.Vector2(0, 8.6)]), r = new THREE.ExtrudeGeometry(s, { depth: 13, bevelEnabled: false }).translate(0, 0, -6.5), g = mergeGeometries([w, r]); const c: number[] = []; for (let i = 0; i < g.getAttribute('position').count; i++) c.push(...(i < 36 ? [0.62, 0.58, 0.5] : [0.3, 0.12, 0.07])); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g; })();
     for (const [vx, vz] of [[-2100, 900], [2300, 2600], [-1500, -3300], [3600, -1700], [700, 4600], [-3600, 3500], [-3300, -6200], [5200, 900], [CITY.x, CITY.z]]) for (let i = 0; i < (vz === CITY.z ? 900 : 46); i++) { const a = R() * 6.283, r = vz === CITY.z ? 620 + R() * 960 : 30 + R() ** 0.7 * 330, x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r, h = landAt(x, z); if (h > 5 && !inCap(x, z)) { const s = 0.8 + R() * 0.7; hb.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h - 0.4, z), q.setFromAxisAngle(up, Math.floor(R() * 4) * 1.57 + vx).clone(), new THREE.Vector3(s, s, s))); } }
-    const hm = new THREE.InstancedMesh(house, tm, hb.length); hb.forEach((x, i) => hm.setMatrixAt(i, x)); hm.computeBoundingSphere(); this.scene.add(hm);
+    const hm = new THREE.InstancedMesh(house, new THREE.MeshLambertMaterial({ vertexColors: true }), hb.length); hb.forEach((x, i) => hm.setMatrixAt(i, x)); hm.computeBoundingSphere(); this.scene.add(hm);
   }
   private puff: { p: THREE.Vector3; s: number }[] = [];
   private cumulus() {
@@ -144,7 +145,7 @@ export class Scenery {
   }
 
   setTime(t: Time) {
-    const [az, el, top, hor, si, hi, day, dusk, sc] = t === 'day' ? [2.3, 0.85, 0x2a63a8, 0xb9cfe0, 3.1, 1.25, 1, 0, 0xfff4e2] : t === 'evening' ? [4.35, 0.17, 0x36507e, 0xe0a678, 2.6, 0.85, 0.75, 0.85, 0xffb06a] : [2.3, 0.6, 0x03060e, 0x0b1220, 0.22, 0.16, 0.02, 0, 0x9db8ff];
+    const [az, el, top, hor, si, hi, day, dusk, sc] = t === 'day' ? [2.3, 0.85, 0x2a63a8, 0xb9cfe0, 3.1, 1.25, 1, 0, 0xfff4e2] : t === 'evening' ? [4.35, 0.17, 0x36507e, 0xe0a678, 2.6, 0.85, 0.75, 0.85, 0xffb06a] : [2.3, 0.6, 0x0a1428, 0x222d42, 0.55, 0.5, 0.02, 0, 0x9db8ff];
     this.dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); this.night = t === 'night' ? 1 : t === 'evening' ? 0.35 : 0; const H = new THREE.Color(hor); this.env = this.sky.bake({ sun: this.dir, top: new THREE.Color(top), hor: H, day, dusk, cloud: 0.32, seed: 3 }); this.scene.environment = this.env; this.scene.environmentIntensity = 0.45;
     this.sun.color.setHex(sc); this.sun.intensity = si; this.hemi.intensity = hi; this.scene.fog = new THREE.Fog(H.clone(), 2500, 26000); for (const m of this.glow) m.opacity = this.papiFar.includes(m) ? 1 : t === 'day' ? 0.35 : 1; for (const m of this.lit) m.emissiveIntensity = 1.15 * this.night + 0.03; this.cloudM.color.set(t === 'day' ? 0xffffff : t === 'evening' ? 0xf0b898 : 0x141a26);
   }

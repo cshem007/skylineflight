@@ -1,59 +1,14 @@
 import * as THREE from 'three';
 import type { World } from './world';
 import { streetGrid } from './citygen';
+import { bus, DARK, GLASS, Kit, person, sedan, van, WHITE, type RGB } from './kit';
 
 // Everything that moves in a city: traffic that stops at red lights, people, birds, boats, an airship, a helicopter, steam, trees in the wind.
 // Nothing here has physics: you can fly through it, and it costs a handful of draw calls. Cars and people live in a circle around
 // the camera and are recycled when they fall behind, so about a hundred cars look like a full city.
 
-type RGB = [number, number, number];
 const rnd = Math.random, rr = (a: number, b: number) => a + rnd() * (b - a), clamp = THREE.MathUtils.clamp;
 
-/* ---------- small geometry kit: flat-shaded, coloured per vertex, `tint` = takes the instance colour ---------- */
-class Kit {
-  p: number[] = []; c: number[] = []; t: number[] = []; s: number[] = [];
-  tri(a: number[], b: number[], c: number[], col: RGB, tint = 0, swing: [number, number] = [0, 0]) { for (const v of [a, b, c]) { this.p.push(v[0], v[1], v[2]); this.c.push(...col); this.t.push(tint); this.s.push(...swing); } }
-  quad(a: number[], b: number[], c: number[], d: number[], col: RGB, tint = 0, sw: [number, number] = [0, 0]) { this.tri(a, b, c, col, tint, sw); this.tri(a, c, d, col, tint, sw); }
-  /** Box between two heights, narrower at the top if asked. Forward is +z. */
-  box(x: number, y: number, z: number, w: number, h: number, d: number, col: RGB, tint = 0, o: { tw?: number; td?: number; sw?: [number, number]; top?: RGB } = {}) {
-    const a = w / 2, e = d / 2, A = a * (o.tw ?? 1), E = e * (o.td ?? 1), Y = y + h, L = [[x - a, y, z + e], [x + a, y, z + e], [x + a, y, z - e], [x - a, y, z - e]], U = [[x - A, Y, z + E], [x + A, Y, z + E], [x + A, Y, z - E], [x - A, Y, z - E]];
-    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; this.quad(L[i], L[j], U[j], U[i], col, tint, o.sw); } this.quad(U[0], U[1], U[2], U[3], o.top ?? col, tint, o.sw);
-  }
-  /** A side view (points z, y going round) given a width that shrinks towards the top. */
-  side(pts: [number, number][], w0: number, w1: number, col: RGB, tint = 0, cols: RGB[] = [], tints: number[] = []) {
-    let lo = 1e9, hi = -1e9; for (const p of pts) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } const W = (y: number) => (w0 + (w1 - w0) * (y - lo) / (hi - lo)) / 2, n = pts.length;
-    for (let i = 0; i < n; i++) { const [z, y] = pts[i], [Z, Y] = pts[(i + 1) % n]; this.quad([-W(y), y, z], [W(y), y, z], [W(Y), Y, Z], [-W(Y), Y, Z], cols[i] ?? col, tints[i] ?? tint); }
-    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts.map(p => new THREE.Vector2(p[0], p[1])), [])) { const v = (i: number, s: number) => [s * W(pts[i][1]), pts[i][1], pts[i][0]]; this.tri(v(a, 1), v(c, 1), v(b, 1), col, tint); this.tri(v(a, -1), v(b, -1), v(c, -1), col, tint); }
-  }
-  wheel(x: number, z: number, r: number, w: number) { const D: RGB = [0.015, 0.015, 0.017], H: RGB = [0.3, 0.31, 0.33], N = 10, s = Math.sign(x), o = x + s * w / 2; for (let i = 0; i < N; i++) { const a = i / N * 6.28319, b = (i + 1) / N * 6.28319, p = (t: number, k: number, X: number) => [X, r + Math.sin(t) * r * k, z + Math.cos(t) * r * k]; this.quad(p(a, 1, x - w / 2), p(b, 1, x - w / 2), p(b, 1, x + w / 2), p(a, 1, x + w / 2), D); this.quad(p(a, 1, o), p(b, 1, o), p(b, 0.6, o), p(a, 0.6, o), D); this.tri(p(a, 0.6, o), p(b, 0.6, o), [o, r, z], H); } }
-  geometry() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('aTint', new THREE.Float32BufferAttribute(this.t, 1)); g.setAttribute('aSwing', new THREE.Float32BufferAttribute(this.s, 2)); g.computeVertexNormals(); return g; }
-}
-const GLASS: RGB = [0.018, 0.026, 0.034], DARK: RGB = [0.02, 0.022, 0.025], WHITE: RGB = [1, 1, 1], GREY: RGB = [0.22, 0.23, 0.24];
-
-function sedan() {
-  const k = new Kit();
-  k.side([[-2.12, 0.34], [-2.2, 0.72], [-2.05, 0.96], [-1.35, 1.0], [0.85, 0.97], [1.9, 0.8], [2.18, 0.6], [2.14, 0.3]], 1.74, 1.72, WHITE, 1, [DARK], [0]);
-  k.side([[-1.72, 0.98], [-1.0, 1.41], [0.12, 1.43], [0.98, 0.95]], 1.62, 1.24, GLASS); k.quad([-0.6, 1.435, 0.12], [0.6, 1.435, 0.12], [0.6, 1.42, -1.0], [-0.6, 1.42, -1.0], WHITE, 1);
-  for (const x of [-0.8, 0.8]) for (const z of [-1.32, 1.36]) k.wheel(x, z, 0.33, 0.22); for (const s of [-1, 1]) k.box(s * 0.93, 0.92, 0.62, 0.2, 0.13, 0.1, WHITE, 1); k.box(0, 0.3, 2.13, 1.4, 0.2, 0.1, DARK); k.quad([-0.95, 0.03, 2.3], [0.95, 0.03, 2.3], [0.95, 0.03, -2.3], [-0.95, 0.03, -2.3], [0.004, 0.004, 0.005]);
-  return k.geometry();
-}
-function van() {
-  const k = new Kit();
-  k.side([[-2.6, 0.38], [-2.65, 1.2], [-2.6, 2.2], [1.2, 2.25], [2.0, 1.32], [2.65, 1.12], [2.7, 0.36]], 1.98, 1.84, WHITE, 1, [WHITE, WHITE, WHITE, GLASS, WHITE, DARK, DARK], [1, 1, 1, 0, 1, 0, 0]);
-  for (const s of [-1, 1]) k.quad([s * 0.985, 1.25, 1.75], [s * 0.985, 1.25, 0.75], [s * 0.945, 1.95, 0.75], [s * 0.945, 1.95, 1.25], GLASS); for (const x of [-0.88, 0.88]) for (const z of [-1.7, 1.75]) k.wheel(x, z, 0.37, 0.24);
-  k.quad([-1.05, 0.03, 2.8], [1.05, 0.03, 2.8], [1.05, 0.03, -2.8], [-1.05, 0.03, -2.8], [0.004, 0.004, 0.005]); return k.geometry();
-}
-function bus() {
-  const k = new Kit(); k.box(0, 0.36, 0, 2.5, 1.05, 11.4, WHITE, 1); k.box(0, 1.41, 0, 2.5, 1.1, 11.4, GLASS); k.box(0, 2.51, 0, 2.5, 0.5, 11.4, WHITE, 1, { tw: 0.94, td: 0.985 }); k.box(0, 3.0, -2.6, 1.7, 0.24, 2.6, GREY); k.box(0, 3.0, 2.2, 1.5, 0.18, 1.8, GREY);
-  for (let i = -4; i <= 4; i++) for (const s of [-1, 1]) k.box(s * 1.252, 1.41, i * 1.25, 0.03, 1.1, 0.1, WHITE, 1); for (const x of [-1.12, 1.12]) for (const z of [-3.1, 3.4]) k.wheel(x, z, 0.48, 0.3); k.quad([-1.35, 0.03, 5.9], [1.35, 0.03, 5.9], [1.35, 0.03, -5.9], [-1.35, 0.03, -5.9], [0.004, 0.004, 0.005]);
-  return k.geometry();
-}
-function person() {
-  const k = new Kit(), skin: RGB = [0.52, 0.33, 0.23], leg: RGB = [0.035, 0.045, 0.075], shoe: RGB = [0.02, 0.02, 0.02];
-  for (const s of [-1, 1]) { k.box(s * 0.09, 0.08, 0, 0.15, 0.78, 0.17, leg, 0, { sw: [s * 0.55, 0.86], tw: 1.1 }); k.box(s * 0.09, 0, 0.05, 0.12, 0.08, 0.27, shoe, 0, { sw: [s * 0.55, 0.86] }); k.box(s * 0.255, 0.8, 0, 0.09, 0.6, 0.11, WHITE, 1, { sw: [-s * 0.5, 1.4] }); k.box(s * 0.255, 0.7, 0, 0.08, 0.1, 0.09, skin, 0, { sw: [-s * 0.5, 1.4] }); }
-  k.box(0, 0.84, 0, 0.36, 0.6, 0.21, WHITE, 1, { tw: 1.12 }); k.box(0, 1.44, 0, 0.11, 0.08, 0.11, skin); k.box(0, 1.5, 0, 0.17, 0.12, 0.2, skin, 0, { tw: 1.1 }); k.box(0, 1.62, -0.005, 0.19, 0.12, 0.22, [0.05, 0.035, 0.025], 0, { tw: 0.75, td: 0.75 });
-  return k.geometry();
-}
 function bird() { const k = new Kit(), c: RGB = [0.05, 0.055, 0.06], w: RGB = [0.09, 0.095, 0.1]; k.tri([0, 0, 0.26], [0.05, 0, 0], [-0.05, 0, 0], c); k.tri([0.05, 0, 0], [0, 0, -0.24], [-0.05, 0, 0], c); for (const s of [-1, 1]) { k.tri([0, 0, 0.09], [s * 0.3, 0, 0.03], [0, 0, -0.08], w); k.tri([s * 0.3, 0, 0.03], [s * 0.56, 0, -0.1], [0, 0, -0.08], w); } return k.geometry(); }
 function boat() { const k = new Kit(); k.side([[-9, 0.1], [-9.2, 1.5], [8.6, 1.9], [6.5, 0.1]], 3.4, 4.6, WHITE, 1, [WHITE, [0.32, 0.22, 0.13], WHITE, DARK], [1, 0, 1, 0]); k.box(0, 1.5, -1.5, 3.4, 1.15, 10.5, GLASS); k.box(0, 2.65, -1.5, 3.7, 0.16, 11, WHITE); k.box(0, 2.8, 2, 2.2, 1.1, 2.4, WHITE, 0, { tw: 0.85 }); return k.geometry(); }
 
@@ -97,12 +52,12 @@ export class Life {
     if (cap) { this.side = LEFT.includes(cap.data.head.id) ? -1 : 1; this.realStreets(); } else if (this.grid) this.gridStreets();
     const nCar = lite ? 54 : 130, nFolk = lite ? 60 : 170, std = material(this.time, '', { roughness: 0.32, metalness: 0.25 });
     if (this.roads.length) {
-      const geos = [sedan(), van(), bus()], share = [0.76, 0.17, 0.07];
+      const seg = lite ? 6 : 14, geos = [sedan(seg), van(seg), bus()], share = [0.76, 0.17, 0.07];
       geos.forEach((g, k) => { const n = Math.max(2, Math.round(nCar * share[k])), m = new THREE.InstancedMesh(phases(g, n), std, n); this.prep(m, 'cars', true); this.carM.push(m); const b = new THREE.InstancedMesh(this.lampGeo(k), this.lampMat, n); b.instanceMatrix = m.instanceMatrix; this.prep(b, 'carlights'); this.lampM.push(b);
         for (let i = 0; i < n; i++) { this.cars.push({ seg: 0, s: 0, d: 1, x: 0, y: -900, z: 0, h: 0, v: 5, vmax: k === 2 ? rr(8, 10) : rr(9.5, 14), kind: k, i, size: 0, dead: true, turn: 0, L: k === 2 ? 11.6 : k ? 5.4 : 4.4 }); m.setColorAt(i, k === 2 ? BUS[i % 3] : PAINT[Math.floor(rnd() * PAINT.length)]); } });
       const bg = new THREE.PlaneGeometry(5, 14).rotateX(-Math.PI / 2).translate(0, 0.07, 9.4), bm = new THREE.MeshBasicMaterial({ map: this.beamTex(), color: 0xffe9c4, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }); this.beamM = new THREE.InstancedMesh(bg, bm, nCar); this.prep(this.beamM, 'beams'); this.beamM.renderOrder = 2;
     }
-    if (this.paths.length) { const m = this.folkM = new THREE.InstancedMesh(phases(person(), nFolk), material(this.time, 'walk', { roughness: 0.9 }), nFolk); this.prep(m, 'people', !lite); for (let i = 0; i < nFolk; i++) { this.folk.push({ seg: 0, s: 0, d: 1, side: 1, v: rr(1.05, 1.6), x: 1e9, y: 0, z: 0, h: 0, jit: rr(-0.55, 0.55) }); m.setColorAt(i, CLOTH[Math.floor(rnd() * CLOTH.length)]); } }
+    if (this.paths.length) { const m = this.folkM = new THREE.InstancedMesh(phases(person(lite ? 4 : 8), nFolk), material(this.time, 'walk', { roughness: 0.9 }), nFolk); this.prep(m, 'people', !lite); for (let i = 0; i < nFolk; i++) { this.folk.push({ seg: 0, s: 0, d: 1, side: 1, v: rr(1.05, 1.6), x: 1e9, y: 0, z: 0, h: 0, jit: rr(-0.55, 0.55) }); m.setColorAt(i, CLOTH[Math.floor(rnd() * CLOTH.length)]); } }
     // birds
     const nb = lite ? 28 : 64, bm = this.birdM = new THREE.InstancedMesh(phases(bird(), nb), material(this.time, 'flap', { roughness: 0.9 }), nb); this.prep(bm, 'birds'); const b0 = world.bounds.getCenter(new THREE.Vector3());
     for (let f = 0; f < (lite ? 2 : 4); f++) this.flocks.push({ c: new THREE.Vector3(b0.x + rr(-160, 160), 0, b0.z + rr(-160, 160)), a: rnd() * 6, r: rr(50, 110), n: 0, y: rr(26, 60), sp: rr(0.07, 0.12) * (f % 2 ? 1 : -1) });
@@ -199,7 +154,7 @@ export class Life {
       if ((w.x - f.x) ** 2 + (w.z - f.z) ** 2 > 210 * 210) { const id = this.pickSeg(false); if (id < 0) { this.put(m, i, 0, -900, 0, 0, 0); return; } const g = this.segs[id], s = rnd() * g.len, o = this.on(g, s); if ((o.x - f.x) ** 2 + (o.z - f.z) ** 2 > 200 * 200) { this.put(m, i, 0, -900, 0, 0, 0); return; } w.seg = id; w.s = s; w.d = rnd() < 0.5 ? 1 : -1; w.side = rnd() < 0.5 ? 1 : -1; w.x = NaN; }
       const g = this.segs[w.seg]; w.s += w.v * dt * w.d; if (g.loop) w.s = (w.s + g.len) % g.len; else if (w.s < 0 || w.s > g.len) { w.d = w.d > 0 ? -1 : 1; w.s = clamp(w.s, 0, g.len); }
       const o = this.on(g, w.s), off = g.loop ? w.jit : (g.walk + w.jit * 0.6) * w.side, x = o.x - o.dz * off, z = o.z + o.dx * off, h = Math.atan2(o.dx * w.d, o.dz * w.d); if (Number.isNaN(w.x)) { w.x = x; w.z = z; w.h = h; }
-      const e = 1 - Math.exp(-dt * 3); w.x += (x - w.x) * e; w.z += (z - w.z) * e; w.h += Math.atan2(Math.sin(h - w.h), Math.cos(h - w.h)) * e; this.put(m, i, w.x, o.y + (g.loop ? 0 : 0.02), w.z, w.h, 1);
+      const e = 1 - Math.exp(-dt * 3); w.x += (x - w.x) * e; w.z += (z - w.z) * e; w.h += Math.atan2(Math.sin(h - w.h), Math.cos(h - w.h)) * e; this.put(m, i, w.x, o.y + (g.loop ? 0 : 0.02), w.z, w.h, 0.93 + (i * 7 % 13) / 90);
     }); m.instanceMatrix.needsUpdate = true;
   }
 
@@ -262,7 +217,7 @@ export class Life {
   private sway() {
     const seen = new Set<THREE.Material>(); this.world.scene.traverse(o => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (!m || Array.isArray(m) || seen.has(m)) return; seen.add(m); if (m.name === 'water' && m.normalMap) this.water.push(m.normalMap);
-      if (m.name !== 'leaf' && o.name !== 'trees') return; const inst = o.name === 'trees'; m.onBeforeCompile = s => { s.uniforms.uTime = this.time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', inst ? '#include <begin_vertex>\n{ vec3 q = instanceMatrix[3].xyz; float w = smoothstep(2., 8., position.y) * .16; transformed.x += sin(uTime * 1.5 + q.x * .31 + position.y * .5) * w; transformed.z += sin(uTime * 1.9 + q.z * .27 + position.x) * w * .7; }' : '#include <begin_vertex>\n{ transformed.x += sin(uTime * 1.5 + position.x * .21 + position.y * .6) * .07; transformed.z += sin(uTime * 1.9 + position.z * .23 + position.x * .5) * .05; transformed.y += sin(uTime * 2.6 + position.x * 1.7 + position.z) * .02; }'); }; m.customProgramCacheKey = () => 'sway' + inst; m.needsUpdate = true;
+      if (m.name !== 'leaf' && m.name !== 'leaves' && o.name !== 'trees') return; const inst = o.name === 'trees', was = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { was.call(m, s, r); s.uniforms.uTime = this.time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', inst ? '#include <begin_vertex>\n{ vec3 q = instanceMatrix[3].xyz; float w = smoothstep(2., 8., position.y) * .16; transformed.x += sin(uTime * 1.5 + q.x * .31 + position.y * .5) * w; transformed.z += sin(uTime * 1.9 + q.z * .27 + position.x) * w * .7; }' : '#include <begin_vertex>\n{ transformed.x += sin(uTime * 1.5 + position.x * .21 + position.y * .6) * .07; transformed.z += sin(uTime * 1.9 + position.z * .23 + position.x * .5) * .05; transformed.y += sin(uTime * 2.6 + position.x * 1.7 + position.z) * .02; }'); }; m.customProgramCacheKey = () => 'sway' + inst + key; m.needsUpdate = true;
     });
   }
 

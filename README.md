@@ -42,6 +42,8 @@ The cards on every start page switch between them. A Quest browser gets the Ques
 
 **Arms** (`src/hands.ts`): rigged hands that close around what they hold, a sleeve with a bending elbow, and a watch with your local time. Hand models from [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), MIT licence, in `src/assets/hand-LICENSE.md`.
 
+**Trees, cars, people** (`src/foliage.ts`, `src/kit.ts`): leaf clusters around a lumpy core, with fewer leaves on Quest and plain crowns far away. Parked and moving cars share one model. Leaves are only picture; the core of a crown is solid.
+
 ## Flight desk (`vr.html`)
 
 A control room around you, made for Quest controllers. Also works with a mouse, a finger, a gamepad or the keyboard.

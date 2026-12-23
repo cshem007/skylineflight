@@ -5,7 +5,7 @@ import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
 import { MISSIONS, LINE, type HubState } from './hub';
 import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
-import { buildDrone, setReflections, spinProps, type DroneModel } from './models';
+import { buildDrone, freeModel, setReflections, spinProps, type DroneModel } from './models';
 import type { PlanWp } from './plan';
 
 // The VR home screen. You stand at the launch point in the real city, with one curved panel in front of you and the drone floating in front of it.
@@ -59,13 +59,13 @@ export class VrHub {
   }
 
   enter() { this.active = true; this.group.visible = true; this.info = null; this.page = 'home'; this.placed = 0; this.swap(); this.draw(); }
-  leave() { this.active = false; this.group.visible = false; if (this.drone) { this.body.remove(this.drone); this.drone = null; } for (const h of this.hands) { h.line.visible = h.dot.visible = h.stick.visible = false; h.held = h.hover = null; } }
+  leave() { this.active = false; this.group.visible = false; if (this.drone) { freeModel(this.drone); this.drone = null; } for (const h of this.hands) { h.line.visible = h.dot.visible = h.stick.visible = false; h.held = h.hover = null; } }
   showBrief(b: Brief) { this.info = b; this.page = 'brief'; this.draw(); }
   recenter() { this.placed = 0; }
   redraw() { if (this.active) this.draw(); }
 
   private swap() {
-    if (this.drone) this.body.remove(this.drone);
+    if (this.drone) freeModel(this.drone);
     const m = this.drone = buildDrone(DRONES[this.host.state.droneIdx].id), z = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
     m.scale.setScalar(0.42 / Math.hypot(z.x, z.z)); setReflections(m, this.host.studio(), 1.1); this.body.add(m);
   }

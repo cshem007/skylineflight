@@ -17,7 +17,7 @@ import { log, book } from './logbook';
 import type { CustomWorld } from './world';
 import { planFromHash, loadPlanLocal, savePlanLocal, type Plan, type PlanWp } from './plan';
 import { MotorSound } from './audio';
-import { aimGimbal, buildDrone, buildRemote, setReflections, spinProps, type DroneModel } from './models';
+import { aimGimbal, buildDrone, freeModel, buildRemote, setReflections, spinProps, type DroneModel } from './models';
 import { VrHub, type Brief } from './vrhub';
 import { createMission, setMissionWorld, PhotoHunt, type Mission, type MissionEnv, type Waypoint } from './missions';
 import { settings, qualityPreset, guard } from './settings';
@@ -185,7 +185,7 @@ function prepareFlight() {
   if (mission?.id === 'freestyle') { const mi = d.modes.findIndex(m => m.id === 'M'); if (mi >= 0) fm.modeIdx = mi; }      // Settings: start in Normal / Sport / Manual
   resetToHome(); gimbal = 0; fm.battery = 1;
   droneCam.fov = d.vfov; droneCam.updateProjectionMatrix();
-  if (droneMesh) world.scene.remove(droneMesh);
+  if (droneMesh) freeModel(droneMesh);
   droneMesh = buildDrone(d.id); setReflections(droneMesh, world.envTex, world.envLevel); droneMesh.visible = false; world.scene.add(droneMesh);
   if (!blob.parent) world.scene.add(blob);
   blob.scale.setScalar(d.radius * 4.5);
@@ -701,7 +701,7 @@ function attract(dt: number) {
   spinProps(drone, 0.35, true, dt); world.followSun(heroCam.position);
   if (DESK_PAGE && state === 'boot') { deskPreview(dt); return; } draw(world.scene, heroCam, 0);
 }
-function stopAttract() { if (heroDrone) { world.scene.remove(heroDrone); heroDrone = null; } }
+function stopAttract() { if (heroDrone) { freeModel(heroDrone); heroDrone = null; } }
 /** High graphics on a screen goes through the camera look (glow, vignette, speed blur); everything else straight out. */
 function draw(scene: THREE.Scene, cam: THREE.Camera, speed: number) { if (!isTouch && !isQuest && qualityPreset(isQuest, isQuest3S).name === 'high') (post ??= new Post(renderer)).render(scene, cam, world.dark, speed); else renderer.render(scene, cam); }
 let rawSticks = input.sticks;
