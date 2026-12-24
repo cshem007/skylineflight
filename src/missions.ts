@@ -69,7 +69,10 @@ export abstract class Mission {
     this.result = { title: title ?? (success ? 'Mission complete' : 'Mission failed'), success, score, rows, best: newBest ? score : prev, newBest, medal: success ? this.medalFor(score, lowerIsBetter) : null };
   }
   private medalFor(score: number, low: boolean): Medal | null { const m = this.medals; if (!m) return null; const i = m.findIndex(v => low ? score <= v : score >= v); return i < 0 ? null : (['gold', 'silver', 'bronze'] as const)[i]; }
-  dispose() { this.group.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.group.removeFromParent(); }
+  dispose() {      // geometry, materials and their pictures (gate numbers): three keeps them on the graphics card until told
+    this.group.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material ?? []].flat() as THREE.MeshBasicMaterial[]) { x.map?.dispose(); x.dispose(); } });
+    this.group.removeFromParent();
+  }
 }
 
 /* ---------------- Free ride ---------------- */
