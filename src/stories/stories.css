@@ -23,3 +23,4 @@ figure { margin: 32px 0; } figcaption { margin-bottom: 14px; font-weight: 600; l
 @media (max-width: 900px) { .page { display: block; } header { padding-bottom: 32px; } h1 { margin-top: 36px; } .index { position: static; max-height: none; padding: 24px 0 56px; font-size: 17px; } .index a { padding: 11px 0; grid-template-columns: 58px 1fr; } }
 @media (max-width: 480px) { .bars div { grid-template-columns: 1fr; gap: 3px; } }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (pointer: coarse) { header nav a, .src a { display: inline-flex; align-items: center; min-height: 44px; } .src { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; } }
