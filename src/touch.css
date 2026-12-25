@@ -27,27 +27,7 @@
 @media (orientation: landscape) and (max-height: 500px) { #sheet .card:has(dl) { width: min(700px, 100%); grid-template-columns: 1.2fr 1fr; gap: 24px; } #sheet .card { padding: 16px 20px; } #sheet .acts { gap: 7px; } #sheet button { min-height: 46px; } }
 @media (orientation: portrait) { #touch .zone { width: 50%; height: 46%; } #touch .zone .ring { top: calc(100% - var(--b) - 92px); } #touch .mids { bottom: calc(var(--b) + 204px); } #touch .thr { height: 210px; } }
 
-/* hangar on a phone */
-.touch #hub .launch kbd { display: none; } .touch #hub footer:not(:has(.warn)) { display: none; }
-.touch #hub .seg button { min-height: 40px; font-size: 14px; } .touch #hubdlg .seg button { min-height: 42px; font-size: 14px; } .touch #hubdlg .dh button, .touch #cities header button { width: 46px; height: 46px; } .touch #hub nav button, .touch #hub nav a, .touch #hub .citychip { height: 44px; }
-.touch #hubdlg { max-height: calc(100dvh - 24px); }
-@media (orientation: portrait) and (max-width: 700px) {
-  .touch #hub { padding: max(12px, env(safe-area-inset-top)) 16px 96px; grid-template: "top" max-content "stage" 26vh "drone" max-content "miss" max-content "setup" max-content "foot" max-content / minmax(0, 1fr); }
-  .touch #hub time { display: none; } .touch #hub .citychip { margin-left: auto; } .touch #hub nav { width: 100%; justify-content: space-between; gap: 0; } .touch #hub nav button, .touch #hub nav a { padding: 0 8px; font-size: 14px; }
-  .touch #hub .setup { animation: none !important; } .touch #hub .launch { position: fixed; z-index: 2; left: 16px; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); height: 58px; box-shadow: 0 0 0 16px rgba(4,7,10,.0), 0 -10px 40px 20px rgba(4,7,10,.85); }
-  .touch #hub { background: linear-gradient(180deg, rgba(4,7,10,.82) 0, rgba(4,7,10,.5) 90px, transparent 170px), linear-gradient(0deg, rgba(4,7,10,.92) 35%, transparent 60%); } .touch #hub .missions, .touch #hub .setup { margin: 0 -16px; padding: 10px 16px; background: rgba(4,8,12,.86); } .touch #hub .rankbtn span { display: none; }
-  .touch #hub .missions button { min-height: 46px; } .touch #hub h1 { font-size: 34px; }
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  .touch #hub { overflow: hidden; pointer-events: none; padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); gap: 6px 14px; grid-template: "top top top" max-content "miss stage setup" minmax(0, 1fr) "miss drone setup" max-content / minmax(0, 29%) minmax(0, 1fr) minmax(0, 33%); background: linear-gradient(90deg, rgba(4,7,10,.9), rgba(4,7,10,.45) 30%, transparent 42%, transparent 58%, rgba(4,7,10,.5) 68%, rgba(4,7,10,.92)), linear-gradient(0deg, rgba(4,7,10,.9), transparent 45%); }
-  .touch #hub header { gap: 8px; flex-wrap: nowrap; } .touch #hub time, .touch #hub [data-a=ctl], .touch #hub .rankbtn span { display: none; } .touch #hub .logo { font-size: 15px; } .touch #hub nav { order: 0; margin-left: auto; flex-wrap: nowrap; } .touch #hub nav button, .touch #hub nav a { padding: 0 10px; font-size: 14px; white-space: nowrap; }
-  .touch #hub .missions { align-self: stretch; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; } .touch #hub .missions button { padding: 9px 10px; font-size: 15px; min-height: 42px; } .touch #hub .missions [aria-pressed=true] { font-size: 17px; } .touch #hub .mt { font-size: 13px; line-height: 1.35; }
-  .touch #hub .setup { align-self: stretch; overflow: hidden; gap: 6px; } .touch #hub .map { flex: none; } .touch #hub .map canvas { display: none; } .touch #hub .map span { min-height: 42px; align-items: center; padding: 0 12px; }
-  .touch #hub .opts { flex: 1; min-height: 0; overflow: auto; gap: 2px; align-content: start; grid-auto-rows: max-content; pointer-events: auto; } .touch #hub .map b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .touch #hub .map i { white-space: nowrap; } .touch #hub .opts label { font-size: 12px; } .touch #hub .opts .seg { margin-bottom: 4px; } .touch #hub .opts .seg button { min-height: 38px; }
-  .touch #hub .launch { flex: none; height: 50px; font-size: 19px; }
-  .touch #hub h1 { font-size: 26px; } .touch #hub .who p { display: none; } .touch #hub .who ul { font-size: 12px; gap: 14px; margin-top: 4px; } .touch #hub li b { font-size: 14px; } .touch #hub .drone { gap: 10px; }
-}
-@media (orientation: landscape) and (max-height: 370px) { .touch #hub .opts label { display: none; } .touch #hub .opts .seg button { min-height: 36px; padding: 0 4px; font-size: 13px; } .touch #hub .map span { min-height: 36px; } }
+.touch #hubdlg .dh button, .touch #cities header button { width: 46px; height: 46px; } .touch #hubdlg { max-height: calc(100dvh - 24px); }
 /* the title card before the flight, the loading page and the route map */
 @media (max-height: 500px) { .touch #menu { gap: 10px 24px; } .touch #menu .lede, .touch #menu .side { display: none; } .touch #brief h1 { font-size: 34px; } .touch #brief p { font-size: 15px; } }
 .touch #fp .hint { font-size: 12px; } .touch #fp .sub, .touch #fp [data-a=save], .touch #fp [data-a=paste], .touch #fp .btns label { display: none; } .touch #fp .btns { grid-template-columns: repeat(3, 1fr); padding: 8px 12px max(10px, env(safe-area-inset-bottom)); } .touch #fp .btns .go { grid-column: 1 / -1; } .touch #fp h2 { padding: 10px 16px 6px; } .touch #fp input, .touch #fp select { font-size: 16px; min-height: 40px; } .touch #fp .row button { min-width: 36px; min-height: 44px; }
@@ -69,15 +49,9 @@
 }
 
 /* fingers: nothing shorter than a fingertip, and lists scroll instead of squashing */
-.touch #hub .missions button { flex-shrink: 0; }
-@media (orientation: portrait) { .touch #hub nav button, .touch #hub nav a { padding: 0 4px; font-size: 13px; white-space: nowrap; } }
 .touch body.plane #menu .starts button, .touch body.plane #menu .more a { min-height: 44px; }
 .touch body.plane #menu .more a, .touch [data-page=desk] .links a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (orientation: landscape) and (max-height: 500px) { .touch body.plane #menu > .opts { gap: 2px 12px; } .touch body.plane #menu .opts .seg button { min-height: 36px; } .touch body.plane #menu > .go { padding: 4px 0; } .touch body.plane #menu > .go button { height: 44px; } }
 .touch body.jet #touch .tops { left: calc(var(--l) + 56px); justify-content: flex-end; gap: 6px; pointer-events: none; }
 @media (max-width: 400px) { .touch body.jet #touch .tops button { min-width: 0; padding: 0 8px; font-size: 13px; } }
 @media (orientation: landscape) and (max-height: 500px) { .touch body.plane #menu > .go { flex-wrap: nowrap; } .touch body.plane #menu > .go button { padding: 0 14px; white-space: nowrap; } }
-/* where a DJI remote can be connected, the way in must be there even with the phone sideways */
-.touch.serial #hub [data-a=ctl] { display: inline-block; }
-@media (orientation: landscape) { .touch.serial #hub .logo { font-size: 0; } .touch.serial #hub nav button, .touch.serial #hub nav a { padding: 0 6px; } }
-@media (orientation: landscape) and (max-width: 760px) { .touch.serial #hub nav button, .touch.serial #hub nav a { padding: 0 3px; font-size: 12px; } .touch.serial #hub header { gap: 4px; } .touch.serial #hub .citychip { font-size: 12px; padding: 0 8px; white-space: nowrap; } .touch.serial #hub .logo { display: none; } }

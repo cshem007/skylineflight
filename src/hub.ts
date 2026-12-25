@@ -1,4 +1,5 @@
 import { mode, modeName } from './modes';
+import { icon, mark } from './icons';
 import { isTouch } from './touch';
 import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
@@ -55,22 +56,20 @@ export class Hub {
 
   constructor(private host: HubHost) {
     this.el.id = 'hub'; this.el.hidden = true;
+    const tile = (tag: string, ic: string, name: string, sub: string, cls = '') => `<${tag} class="tile ${cls}">${icon(ic, 28)}<b>${name}</b><span>${sub}</span></${tag.split(' ')[0]}>`;
     this.el.innerHTML = `
-<header><div class="logo"><svg width="24" height="24" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="21" cy="7" r="4"/><circle cx="7" cy="21" r="4"/><circle cx="21" cy="21" r="4"/><path d="M10 10l8 8M18 10l-8 8"/></svg><b>Skyline FPV</b></div><button type="button" class="citychip" data-a="city"></button>
-<nav><button type="button" data-a="modes" class="modebtn">Mode: ${modeName}</button><a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}">Fly a plane</a><button type="button" data-a="log" class="rankbtn"></button><button type="button" data-a="ctl">Controller</button><button type="button" data-a="settings">Settings</button><button type="button" data-a="full">Full screen</button><button type="button" data-a="vr" hidden>Enter VR</button></nav>
-<time><b></b><span></span></time></header>
-<section class="missions" aria-label="Missions"></section>
+<header><div class="logo">${mark(34)}<b>Skyline FPV</b></div><nav><button type="button" class="vrbtn" data-a="vr" hidden>${icon('headset', 20)}Enter VR</button><button type="button" class="citychip" data-a="city">${icon('pin', 20)}<span></span></button><button type="button" data-a="menu" aria-label="Menu">${icon('menu', 20)}<span>Menu</span></button></nav></header>
 <div class="stage" title="Drag to turn the drone"></div>
-<section class="drone"><button type="button" data-a="prev" aria-label="Previous drone">‹</button><div class="who" aria-live="polite"></div><button type="button" data-a="next" aria-label="Next drone">›</button></section>
-<section class="setup"><button type="button" class="map" data-a="map" aria-label="Edit route on the map"><canvas width="560" height="320"></canvas><span><b class="route"></b><i>Edit route</i></span></button><div class="opts"></div>
-<button type="button" class="launch" data-a="launch">Launch<kbd>Enter</kbd></button></section>
-<footer></footer>`;
+<section class="drone"><button type="button" data-a="prev" aria-label="Previous drone">${icon('left', 26)}</button><div class="who" aria-live="polite"></div><button type="button" data-a="next" aria-label="Next drone">${icon('right', 26)}</button></section>
+<section class="go"><div class="fly"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><button type="button" class="optbtn" data-a="options">${icon('options')}<span>Options</span></button></div>
+<p class="first"></p>
+<div class="tiles">${tile('button type="button" data-a="missions"', 'missions', 'Missions', 'Rings, photos, tricks')}${host.race ? tile('button type="button" data-a="race"', 'race', 'Race friends', '2 to 8 pilots', 'racebtn') : ''}${tile(`a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}"`, 'plane', 'Fly a plane', 'Real cockpit')}</div></section>`;
     document.body.append(this.el, this.dlg); this.dlg.id = 'hubdlg';
-    this.dlg.innerHTML = '<div class="dh"><h2></h2><button type="button" data-a="close" aria-label="Close">✕</button></div><div class="db"></div>';
+    this.dlg.innerHTML = '<div class="dh"><h2></h2><button type="button" data-a="close" aria-label="Close">' + icon('close', 20) + '</button></div><div class="db"></div>';
     const click = (e: MouseEvent) => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) { if (e.target === this.dlg) this.dlg.close(); return; }
       if (e.detail > 0) b.blur();                    // mouse click: give Enter back to Launch
-      if (b.dataset.m) this.pick('missionIdx', +b.dataset.m);
+      if (b.dataset.m) this.play(+b.dataset.m);
       else if (b.dataset.set) this.set(b.dataset.set, b.dataset.v!);
       else if (b.dataset.a) this.act(b.dataset.a);
     };
@@ -84,63 +83,87 @@ export class Hub {
       if (!this.open || anyDialog() || e.repeat && e.code === 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return;
       const c = e.code, t = e.target as HTMLElement;
       if (c === 'ArrowLeft') this.act('prev'); else if (c === 'ArrowRight') this.act('next');
-      else if (c === 'ArrowUp') this.move(-1); else if (c === 'ArrowDown') this.move(1);
+      else if (c === 'ArrowUp' || c === 'ArrowDown') this.act('missions');
       else if (c === 'Enter' && !t.closest('button')) this.act('launch'); else if (c === 'KeyM') this.act('map'); else return;
       e.preventDefault();
     });
-    { const c = this.$('.citychip'), i = document.createElement('i'); c.textContent = host.cityName(); i.textContent = 'Change city'; c.append(i); }
-    setInterval(() => this.clock(), 1000); this.clock();
-    document.addEventListener('fullscreenchange', () => { this.$('[data-a=full]').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+    this.$('.citychip span').textContent = host.cityName();
+    this.dlg.addEventListener('keydown', e => { const d = e.code === 'ArrowDown' || e.code === 'ArrowRight' ? 1 : e.code === 'ArrowUp' || e.code === 'ArrowLeft' ? -1 : 0; if (d && this.page === 'missions') { this.step(d); e.preventDefault(); } });
   }
   show() { const was = this.open; this.open = true; this.el.hidden = false; this.render(); if (!was) { this.el.classList.remove('enter'); void this.el.offsetWidth; this.el.classList.add('enter'); } }
   hide() { this.open = false; this.el.hidden = true; if (this.dlg.open) this.dlg.close(); }
   get dialogOpen() { return anyDialog(); }
-  move(d: number) { this.pick('missionIdx', (this.host.state.missionIdx + d + MISSIONS.length) % MISSIONS.length); }
+  private page = '';
+  /** Gamepad and arrow keys: walk through the missions. From the home screen, up or down opens the list. */
+  get listing() { return this.dlg.open && this.page === 'missions'; }
+  step(d: number) { if (!this.listing) { this.act('missions'); return; } const l = [...this.dlg.querySelectorAll<HTMLElement>('[data-m]')], i = l.indexOf(document.activeElement as HTMLElement); l[(i + d + l.length) % l.length].focus(); }
+  press() { (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#hubdlg [data-m]')?.click(); }
+  /** Straight into a mission. Freestyle needs a drone with Manual mode: take the first one that has it. */
+  private play(i: number) {
+    const s = this.host.state; if (MISSIONS[i].manual && !this.canManual()) s.droneIdx = Math.max(0, DRONES.findIndex(d => d.modes.some(m => m.id === 'M')));
+    s.missionIdx = i; this.host.onChange(); this.dlg.close(); this.host.launch();
+  }
+  private canManual() { return DRONES[this.host.state.droneIdx].modes.some(m => m.id === 'M'); }
 
   act(a: string) {
     const s = this.host.state;
     if (a === 'prev' || a === 'next') this.pick('droneIdx', (s.droneIdx + (a === 'next' ? 1 : -1) + DRONES.length) % DRONES.length);
-    else if (a === 'launch') this.host.launch();
-    else if (a === 'map') this.host.openMap(); else if (a === 'race') this.host.race?.open();
-    else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') this.host.controller(); else if (a === 'city') this.host.city();
+    else if (a === 'launch') this.play(0);
+    else if (a === 'map') { this.dlg.close(); this.host.openMap(); } else if (a === 'race') this.host.race?.open();
+    else if (a === 'missions') { this.dialog('Missions', 'missions', b => this.missions(b)); (this.dlg.querySelector<HTMLElement>(`[data-m="${this.host.state.missionIdx || 1}"]`))?.focus(); }
+    else if (a === 'options') this.dialog('Flight options', 'options', () => this.setup());
+    else if (a === 'menu') this.dialog('Menu', 'menu', b => this.menu(b));
+    else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') { this.dlg.close(); this.host.controller(); } else if (a === 'city') this.host.city();
     else if (a === 'close') this.dlg.close();
+    else if (a === 'modes') this.dlg.close();          // modes.ts opens its own window
     else if (a === 'full') {
+      this.dlg.close();
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.documentElement.requestFullscreen().then(() => (navigator as Navigator & { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['Escape'])).catch(() => null);   // Esc then opens the menu instead of leaving full screen
     }
-    else if (a === 'log') this.dialog('Pilot logbook', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${MISSIONS.find(m => m.id === r.m)?.name ?? (r.m === 'race' ? 'Race' : r.m)}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
-    else if (a === 'settings') this.dialog('Settings', b => { b.innerHTML = '<div class="opt"></div><div class="worlds"></div>'; this.options(); this.host.mountWorlds(b.querySelector('.worlds')!); });
+    else if (a === 'log') this.dialog('Pilot logbook', 'log', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${MISSIONS.find(m => m.id === r.m)?.name ?? (r.m === 'race' ? 'Race' : r.m)}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
+    else if (a === 'settings') this.dialog('Settings', 'settings', b => { b.innerHTML = '<div class="opt"></div><div class="worlds"></div>'; this.options(); this.host.mountWorlds(b.querySelector('.worlds')!); });
   }
-  private dialog(title: string, fill: (b: HTMLElement) => void) { this.dlg.querySelector('h2')!.textContent = title; fill(this.dlg.querySelector('.db')!); this.dlg.showModal(); }
+  private dialog(title: string, page: string, fill: (b: HTMLElement) => void) { this.page = page; this.dlg.dataset.page = page; this.dlg.querySelector('h2')!.textContent = title; if (!this.dlg.open) this.dlg.showModal(); fill(this.dlg.querySelector('.db')!); this.dlg.scrollTop = 0; }
+  private missions(b: HTMLElement) {
+    const d = DRONES[this.host.state.droneIdx];
+    b.innerHTML = `<div class="mgrid">${MISSIONS.map((m, i) => {
+      if (!i) return ''; const md = log.medals[m.id], best = bestOf(m.id, d.id), sw = m.manual && !this.canManual();
+      return `<button type="button" data-m="${i}">${icon(m.id, 30)}<b>${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</b><span>${m.text}${sw ? ' <em>Switches you to the Avata 2.</em>' : ''}</span>${best ? `<small>Your best: ${best}</small>` : ''}</button>`;
+    }).join('')}</div><button type="button" class="map" data-a="map"><canvas width="560" height="200"></canvas><span><b>Plan your route on the map</b><i class="route"></i></span></button>`;
+    b.querySelector('.route')!.textContent = this.host.drawMap(b.querySelector('canvas')!);
+  }
+  private menu(b: HTMLElement) {
+    const row = (a: string, ic: string, name: string, sub: string) => `<button type="button" data-a="${a}">${icon(ic)}<b>${name}</b><span>${sub}</span></button>`;
+    b.innerHTML = `<div class="mlist">${row('settings', 'gear', 'Settings', 'Graphics, sound, controls, your own world')}${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`)}${row('log', 'log', 'Pilot logbook', `${rank().name}, ${log.xp} XP`)}<a href="./stories.html">${icon('book')}<b>Flight stories</b><span>Fifteen flights worth reading about</span></a>${row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game')}</div>`;
+  }
   private options() {
     const skip = ['view', 'startMode', 'screen', 'remote'];       // goggles sizes only matter in VR
     this.dlg.querySelector('.opt')!.innerHTML = OPTIONS.filter(o => !skip.includes(o.key)).map(o => `<div class="or"><div><b>${o.label}</b><p>${o.help}</p></div>${seg(o.key, o.choices.map((c, i) => [String(i), o.names[i], settings.v[o.key] === c, false]))}</div>`).join('');
   }
   private set(key: string, v: string) {
     const o = OPTIONS.find(o => o.key === key), val = key === 'view' || key === 'startMode' ? v : o!.choices[+v];
-    settings.set(key as 'view', val as 'fpv'); if (this.dlg.open) this.options(); else this.setup();
+    settings.set(key as 'view', val as 'fpv'); if (this.page === 'options') this.setup(); else this.options(); this.sub();
   }
-  private pick(k: keyof HubState, v: number) { if (this.host.state[k] === v) return; const d = v - this.host.state[k]; this.host.state[k] = v; this.host.onChange(); this.render(); this.el.classList.remove('enter'); const e = k === 'droneIdx' ? this.$('.who') : this.$('.missions [aria-pressed=true] .mt'); e.classList.remove('swap', 'swapl'); void e.offsetWidth; e.classList.add(d > 0 ? 'swap' : 'swapl'); }
-  private clock() { const n = new Date(); this.$('time b').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); this.$('time span').textContent = n.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); }
+  private pick(k: keyof HubState, v: number) { if (this.host.state[k] === v) return; const d = v - this.host.state[k]; this.host.state[k] = v; this.host.onChange(); this.render(); this.el.classList.remove('enter'); const e = this.$('.who'); e.classList.remove('swap', 'swapl'); void e.offsetWidth; e.classList.add(d > 0 ? 'swap' : 'swapl'); }
 
   render() {
-    const s = this.host.state, d = DRONES[s.droneIdx];
-    this.$('[data-a=vr]').hidden = !this.vr; this.$('.rankbtn').innerHTML = `${rank().name} <span>${log.xp} XP</span>`;
-    const race = this.host.race ? `<button type="button" class="racebtn" data-a="race"><span class="mn">${this.host.race.label()}</span></button>` : '';
-    this.$('.missions').innerHTML = (isTouch ? race : '') + MISSIONS.map((m, i) => {
-      const on = i === s.missionIdx, md = log.medals[m.id], best = bestOf(m.id, d.id);
-      return `<button type="button" data-m="${i}" aria-pressed="${on}"><span class="mn">${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</span>${best ? `<span class="best">${best}</span>` : ''}${on ? `<span class="mt">${m.text}</span>` : ''}</button>`;
-    }).join('') + (isTouch ? '' : race);
-    if (isTouch) { const l = this.$('.missions'), b = l.querySelector<HTMLElement>('[aria-pressed=true]'); if (b && l.scrollHeight > l.clientHeight) l.scrollTop = b.offsetTop - l.offsetTop - l.clientHeight / 2 + b.offsetHeight / 2; }
+    const d = DRONES[this.host.state.droneIdx];
+    this.$('.vrbtn').hidden = !this.vr; const r = this.el.querySelector('.racebtn b'); if (r) r.textContent = this.host.race!.label();
     const top = Math.max(...d.modes.map(m => m.vmax));
-    this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${LINE[d.id] ?? d.cls}</p><ul><li><b>${Math.round(top * 3.6)}</b> km/h</li><li><b>${d.flightTimeMin}</b> min</li><li><b>${Math.round(d.mass * 1000)}</b> g</li></ul>`;
-    this.setup();
-    this.$('.route').textContent = this.host.drawMap(this.el.querySelector('canvas')!);
+    this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${LINE[d.id] ?? d.cls} Up to ${Math.round(top * 3.6)} km/h.</p>`;
+    this.$('.first').textContent = log.flights ? '' : `First time? Press Fly. ${isTouch ? 'You steer with both thumbs.' : 'The keys show up on the screen.'}`;
+    this.sub(); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }
+  private startMode() { const d = DRONES[this.host.state.droneIdx], v = settings.v.startMode; return d.modes.find(m => m.id === v) ?? d.modes.find(m => m.id === 'N')!; }
+  /** What the big button will do, in small print. */
+  private sub() { const w = OPTIONS.find(o => o.key === 'weather')!; this.$('.launch span').textContent = `Free ride, ${this.startMode().name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; }
   private setup() {
-    const s = this.host.state, d = DRONES[s.droneIdx], m = MISSIONS[s.missionIdx], los = m.id === 'los', view = los ? 'los' : settings.v.view === 'los' ? 'los' : 'fpv';
-    const has = (id: string) => d.modes.some(x => x.id === id), man = m.manual && has('M'), start = man ? 'M' : has(settings.v.startMode) ? settings.v.startMode : 'N';
-    this.$('.opts').innerHTML = `<label>View</label>${seg('view', VIEWS.map(([v, n]) => [v, n, view === v, los && v !== 'los']))}<label>Start in</label>${seg('startMode', d.modes.filter(x => x.id !== 'C').map(x => [x.id, x.name, start === x.id, !!man && x.id !== 'M']))}<label>Weather</label>${seg('weather', (OPTIONS.find(o => o.key === 'weather')!.names).map((n, i) => { const v = OPTIONS.find(o => o.key === 'weather')!.choices[i]; return [String(i), n, settings.v.weather === v, false]; }))}`;
-    this.$('footer').innerHTML = m.manual && !has('M') ? '<span class="warn">Skypark tricks need Manual mode: pick Avata 2 or Neo.</span>' : '<span><kbd>←</kbd> <kbd>→</kbd> drone</span><span><kbd>↑</kbd> <kbd>↓</kbd> mission</span><span><kbd>M</kbd> route map</span>';
+    const d = DRONES[this.host.state.droneIdx], view = settings.v.view === 'los' ? 'los' : 'fpv', start = this.startMode(), w = OPTIONS.find(o => o.key === 'weather')!;
+    const row = (name: string, help: string, s: string) => `<div class="or"><div><b>${name}</b><p>${help}</p></div>${s}</div>`, HELP: Record<string, string> = { N: 'Normal is calm and stops when you let go.', S: 'Sport is fast and brakes late.', M: 'Manual does nothing for you. For flips and dives.' };
+    this.dlg.querySelector('.db')!.innerHTML = row('View', view === 'los' ? 'You stand on the ground and watch the drone.' : 'You see what the drone camera sees.', seg('view', VIEWS.map(([v, n]) => [v, n, view === v, false])))
+      + row('Flight mode', HELP[start.id] ?? '', seg('startMode', d.modes.filter(x => x.id !== 'C').map(x => [x.id, x.name, start.id === x.id, false])))
+      + row('Weather', 'Rain brings more wind.', seg('weather', w.names.map((n, i) => [String(i), n, settings.v.weather === w.choices[i], false])))
+      + '<div class="done"><button type="button" data-a="settings">All settings</button><button type="button" class="launch" data-a="launch"><b>Fly</b></button></div>';
   }
 }

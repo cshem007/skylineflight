@@ -132,7 +132,7 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 
 ## Race friends (2 to 8 pilots)
 
-*Race friends* in the mission list: create a room, send the code, link or QR, and the host presses Start. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR).
+*Race friends* on the home screen: create a room, send the code, link or QR, and the host presses Start. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR).
 
 - **Rules** (`src/race/race.ts`): the 12 rings of the Gate run, one shared countdown, same wind for everybody. A crash puts you back at your last ring after about a second. One minute after the winner, the race closes.
 - **Bumping**: two drones that touch exchange momentum by real mass (a 958 g Mavic throws a 135 g Neo). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.
@@ -179,7 +179,7 @@ Plan: `docs/academy-plan.md` (PR #1).
 
 ## Settings
 
-On the home screen: **Settings**. Saved in this browser.
+On the home screen: **Menu → Settings**. View, flight mode and weather are under **Options**, next to **Fly**. Saved in this browser.
 
 Stick mode (1 / 2) · stick expo · acro rates · FPV uptilt · wind strength · goggles screen size · volume · graphics (Auto / Low / Medium / High) · FPS counter.
 
@@ -217,7 +217,7 @@ The city is generated in code (`src/citygen.ts`), so it has no third-party asset
 
 ## Freestyle Skypark (Manual mode)
 
-- Mission board → **Freestyle Skypark**. A floating arena appears over the lowest, clearest part of the city. You take off from a flat deck, so there are no streets or walls to fight.
+- **Missions → Freestyle Skypark**. A drone without Manual is swapped for the Avata 2. A floating arena appears over the lowest, clearest part of the city. You take off from a flat deck, so there are no streets or walls to fight.
 - Arena: a 12-ring tornado spiral, a power-loop pair, a 6-ring gap tunnel, a 70 m dive tower and a 7-pole slalom. The poles are solid.
 - Scoring: rings, gaps, loops, dives, close calls on poles, and flips and rolls. Flips and rolls only count in **Manual**. Manual also gives ×1.5 on everything. Chain moves within 5 s for a combo up to ×5. Rings relight after 20 s.
 - 150 s of flight. A crash banks your score. Best score is kept per drone.

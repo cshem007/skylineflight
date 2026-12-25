@@ -331,7 +331,7 @@ rig.add(remote);
     state: pickState, onChange: () => { savePick(); swapHero(); },
     launch: () => { sound.start(); goFullscreen(); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
-    race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `Race room ${party.code} · ${party.players.size}` : 'Race friends' },
+    race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `Room ${party.code} · ${party.players.size}` : 'Race friends' },
     mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
   });
   hub.vr = vrSupported;
@@ -771,7 +771,8 @@ function attract(dt: number) {
   const c = world.bounds.getCenter(tmpV), W = innerWidth, H = innerHeight, a = 0.7 + heroT * 0.02, R = Math.min(300, (world.bounds.max.x - world.bounds.min.x) * 0.52), full = state !== 'boot';
   heroCam.aspect = W / H; heroCam.position.set(c.x + Math.sin(a) * R, 135 + Math.sin(heroT * 0.11) * 8, c.z + Math.cos(a) * R); heroCam.lookAt(c.x, 45, c.z); heroCam.updateProjectionMatrix(); heroCam.updateMatrixWorld(true);
   const e = 1 - (1 - heroIn) ** 3, wide = W > 900, dist = heroSize * Math.max(2.15, wide ? 3.9 / heroCam.aspect : 1.25 / heroCam.aspect) * (1.25 - 0.25 * e) * (full ? 1 : 1.3);
-  drone.position.set(full || !wide ? 0 : heroSize * 0.55, heroSize * ((full ? wide ? 0.2 : 0.42 : 0.3) + Math.sin(heroT * 1.1) * 0.015), -dist).applyMatrix4(heroCam.matrixWorld);
+  const side = full && H < 500 && W > H;      // phone on its side: the buttons are on the right, the drone goes left
+  drone.position.set(side ? -dist * Math.tan(THREE.MathUtils.degToRad(heroCam.fov / 2)) * heroCam.aspect * 0.5 : full || !wide ? 0 : heroSize * 0.55, heroSize * ((full ? wide ? 0.2 : 0.42 : 0.3) + Math.sin(heroT * 1.1) * 0.015), -dist).applyMatrix4(heroCam.matrixWorld);
   drone.quaternion.copy(heroCam.quaternion).multiply(tmpQ2.setFromEuler(tmpE.set(0.5, 0, Math.sin(heroT * 0.5) * 0.04, 'YXZ'))).multiply(tmpQ.setFromAxisAngle(Y_AXIS, 2.6 + (hub?.spin ?? 0)));
   spinProps(drone, 0.35, true, dt); world.followSun(heroCam.position);
   if (DESK_PAGE && state === 'boot') { deskPreview(dt); return; } draw(world.scene, heroCam, 0);
@@ -795,8 +796,10 @@ for (const n of ['pointerup', 'pointercancel'] as const) canvas.addEventListener
 canvas.style.touchAction = 'none';
 /** Gamepad on the hangar screen: stick = mission, shoulder buttons = drone, A = launch. */
 function padHub() {
-  if (input.source !== 'gamepad' || !hub?.open || hub.dialogOpen) return;
-  if (input.nav) hub.move(input.nav); if (input.justPressed('tiltDown')) hub.act('prev'); if (input.justPressed('tiltUp')) hub.act('next'); if (input.justPressed('arm')) hub.act('launch');
+  if (input.source !== 'gamepad' || !hub?.open) return;
+  if (hub.listing) { if (input.nav) hub.step(input.nav); if (input.justPressed('arm')) hub.press(); else if (input.justPressed('rth')) hub.act('close'); return; }
+  if (hub.dialogOpen) return;
+  if (input.nav) hub.step(input.nav); if (input.justPressed('tiltDown')) hub.act('prev'); if (input.justPressed('tiltUp')) hub.act('next'); if (input.justPressed('arm')) hub.act('launch');
 }
 
 /* ---------- frame-rate guard (Graphics on Auto): 3 s below target = one preset down ---------- */
