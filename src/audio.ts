@@ -1,5 +1,15 @@
 import { settings } from './settings';
 
+/** One motor sound for the whole fleet, with a small accent per drone: small propellers a little higher, big ones a little lower.
+ *  pitch = idle note in Hz (all within about half an octave), beat = how far the two tones rub against each other (cents), bright = tone, air = propeller hiss. */
+interface Voice { pitch: number; beat: number; bright: number; air: number }
+const v = (pitch: number, beat: number, bright: number, air: number): Voice => ({ pitch, beat, bright, air });
+const VOICE: Record<string, Voice> = {
+  pip: v(194, 10, 1.1, 0.26), pebble: v(187, 18, 0.88, 0.42), gnat: v(181, 8, 1.18, 0.28), drift: v(175, 24, 0.9, 0.46), bolt: v(169, 6, 1.22, 0.34), comet: v(163, 15, 1.15, 0.3),
+  razor: v(158, 20, 1.08, 0.33), wren: v(152, 7, 0.86, 0.3), magpie: v(147, 12, 0.9, 0.36), nomad: v(142, 17, 1, 0.38), goliath: v(137, 28, 0.96, 0.44), beetle: v(132, 22, 0.84, 0.4)
+};
+VOICE.whoop = VOICE.pip;      // the Academy's trainer
+
 // All sound is synthesised: motors (pitch follows throttle), wind past the airframe,
 // and short cues (beeps, chime, shutter, crash). No audio files to download.
 export class MotorSound {
@@ -8,6 +18,7 @@ export class MotorSound {
   private gain!: GainNode; private o1!: OscillatorNode; private o2!: OscillatorNode; private filt!: BiquadFilterNode;
   private windGain!: GainNode; private windFilt!: BiquadFilterNode;
   private noiseBuf!: AudioBuffer;
+  private air!: GainNode; private voice = '';
   private lastBeep = 0;
 
   start() {
@@ -24,7 +35,7 @@ export class MotorSound {
     this.o2 = ctx.createOscillator(); this.o2.type = 'square'; this.o2.detune.value = 14;
     const noise = ctx.createBufferSource(); noise.buffer = this.noiseBuf; noise.loop = true;
     const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.6;
-    const ng = ctx.createGain(); ng.gain.value = 0.35;
+    const ng = this.air = ctx.createGain(); ng.gain.value = 0.35; this.voice = '';
     const og = ctx.createGain(); og.gain.value = 0.18;
     this.o1.connect(og); this.o2.connect(og); og.connect(this.filt); noise.connect(nf).connect(ng).connect(this.filt);
     this.filt.connect(this.gain).connect(this.master);
@@ -37,13 +48,14 @@ export class MotorSound {
     wn.connect(this.windFilt).connect(this.windGain).connect(this.master); wn.start();
   }
 
-  /** throttle 0..1, size: 0 (tiny) .. 1 (big drone), airspeed m/s, wash 0..1 */
-  update(throttle: number, running: boolean, size: number, airspeed = 0, wash = 0) {
+  /** throttle 0..1, drone id (which voice), airspeed m/s, wash 0..1 */
+  update(throttle: number, running: boolean, drone = '', airspeed = 0, wash = 0) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime, base = 210 - size * 110;
+    const t = this.ctx.currentTime, V = VOICE[drone] ?? VOICE.drift, base = V.pitch;
+    if (drone && drone !== this.voice) { this.voice = drone; this.o2.detune.setTargetAtTime(V.beat, t, 0.02); this.air.gain.setTargetAtTime(V.air, t, 0.02); }
     const f = base + throttle * (base * 2.2) + (wash ? (Math.random() - 0.5) * 60 * wash : 0);
     this.o1.frequency.setTargetAtTime(f, t, 0.05); this.o2.frequency.setTargetAtTime(f * 1.5, t, 0.05);
-    this.filt.frequency.setTargetAtTime(700 + throttle * 2200, t, 0.08);
+    this.filt.frequency.setTargetAtTime((700 + throttle * 2200) * V.bright, t, 0.08);
     this.gain.gain.setTargetAtTime(running ? 0.08 + throttle * 0.1 : 0, t, running ? 0.08 : 0.3);
     const w = running ? Math.min(1, airspeed / 25) : 0;
     this.windGain.gain.setTargetAtTime(w * w * 0.35, t, 0.2); this.windFilt.frequency.setTargetAtTime(300 + w * 1600, t, 0.2);

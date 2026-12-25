@@ -226,7 +226,7 @@ function endFlight() {
   if (racing() && !mission!.done) party!.quit(); rivals?.clear();
   bookTrip();
   if (mission) { mission.dispose(); mission = null; }
-  sound.update(0, false, 0);
+  sound.update(0, false);
 }
 /* logbook: what this flight added up to; booked when the mission ends, or when you leave / restart */
 const trip = { s: 0, m: 0, top: 0 };
@@ -478,7 +478,7 @@ function simulate(dt: number) {
       const it = menuItems(); if (input.nav) menuSel = (menuSel + input.nav + it.length) % it.length;
       if (input.justPressed('arm')) it[Math.min(menuSel, it.length - 1)].act();
     }
-    sound.update(0, false, 0); return;
+    sound.update(0, false); return;
   } else if (input.justPressed('arm')) {
     const r = racing();
     if (r && !r.live) { /* wait for GO */ }
@@ -587,7 +587,7 @@ function simulate(dt: number) {
   const key = startKey();
   banner = view === 'desk' && fm.phase === 'landed' && !fm.manual && !mission?.done ? 'Pull the lever up to take off' : mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
   { const r = racing(); if (r && !r.done) banner = raceBanner(r) ?? (fm.phase === 'crashed' || r.live && r.elapsed < 4 ? null : banner); }
-  sound.update(fm.throttleOut, fm.armed, Math.min(1, fm.drone.mass / 1), tmp.copy(fm.vel).sub(fm.wind).length(), fm.washing);
+  sound.update(fm.throttleOut, fm.armed, fm.drone.id, tmp.copy(fm.vel).sub(fm.wind).length(), fm.washing);
 }
 function addWarn(w: string) { if (!warnings.includes(w)) warnings.push(w); }
 

@@ -513,7 +513,7 @@ async function exitFly() {
     if (mission) { mission.dispose(); mission = null; }
     if (droneMesh) droneMesh.visible = false;
     profile.secondsFlown += flewThisRun; flewThisRun = 0; saveProfile(profile);
-    sound.update(0, false, 0);
+    sound.update(0, false);
     phys.placeDrone(new THREE.Vector3(0, -50, 0));
     state = 'walk'; hud.clearRect(0, 0, hudEl.width, hudEl.height);
     if (returnTo) placeYou(returnTo.feet, returnTo.yaw);
@@ -566,7 +566,7 @@ function flyStep(dt: number) {
     if (input.justPressed('menu') && !menuOpen) { menuOpen = true; menuSel = 0; }
     else if (input.justPressed('menu') || (input.justPressed('rth') && fm.phase !== 'crashed')) menuOpen = false;
     else { const it = menuItems(); if (input.nav) menuSel = (menuSel + input.nav + it.length) % it.length; if (input.justPressed('arm')) it[Math.min(menuSel, it.length - 1)].act(); }
-    sound.update(0, false, 0); return;
+    sound.update(0, false); return;
   } else if (input.justPressed('arm')) {
     if (fm.phase === 'crashed') resetOnPad(); else if (fm.phase === 'landed') fm.arm(); else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
   }
@@ -613,7 +613,7 @@ function flyStep(dt: number) {
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 ? 'critical' : fm.battery < 0.2 ? 'low' : null) : null);
   const key = input.source === 'keyboard' ? 'Enter' : 'A';
   banner = mission?.done ? null : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset on the pad` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
-  sound.update(fm.throttleOut, fm.armed, 0.1, fm.vel.length(), fm.washing);
+  sound.update(fm.throttleOut, fm.armed, fm.drone.id, fm.vel.length(), fm.washing);
 }
 const X = new THREE.Vector3(1, 0, 0), tq = new THREE.Quaternion(), te = new THREE.Euler();
 function updateDroneCam() {
