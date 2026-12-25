@@ -164,7 +164,7 @@ function drawResult(g: CanvasRenderingContext2D, w: number, h: number, r: Result
   const cw = 760, ch = 220 + r.rows.length * 48, x = (w - cw) / 2, y = (h - ch) / 2;
   g.fillStyle = 'rgba(8,16,24,.96)'; g.beginPath(); g.roundRect(x, y, cw, ch, 20); g.fill();
   g.strokeStyle = r.success ? 'rgba(91,227,140,.7)' : 'rgba(255,90,78,.7)'; g.lineWidth = 3; g.stroke();
-  T(r.success ? 'MISSION COMPLETE' : 'MISSION OVER', x + 40, y + 52, 20, r.success ? '#5BE38C' : '#FF7A70');
+  T(r.head ?? (r.success ? 'MISSION COMPLETE' : 'MISSION OVER'), x + 40, y + 52, 20, r.success ? '#5BE38C' : '#FF7A70');
   T(r.title, x + 40, y + 104, 44, '#fff', 'left', 700, SANS);
   if (r.success) { T(r.newBest ? 'NEW BEST' : r.best !== null ? `best ${r.best}` : '', r.medal ? x + cw - 130 : x + cw - 40, y + 52, 20, r.newBest ? '#FFB020' : '#8FA3B5', 'right'); }
   r.rows.forEach(([k, v], i) => { const yy = y + 160 + i * 48; T(k, x + 40, yy, 24, '#8FA3B5', 'left', 500, SANS); T(v, x + cw - 40, yy, 26, '#fff', 'right'); });
@@ -245,11 +245,11 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
   const e = s.extras;
   // results card: shown alone over the dimmed video
   if (e?.result) {
-    const r = e.result, rows = r.rows.slice(0, 5), cw = 760, ch = 170 + rows.length * 48 + 56, x = (w - cw) / 2, y = Math.max(10, (h - ch) / 2);
+    const r = e.result, rows = r.rows.slice(0, h < 700 ? 5 : 8), cw = 760, ch = 170 + rows.length * 48 + 56, x = (w - cw) / 2, y = Math.max(10, (h - ch) / 2);
     g.fillStyle = 'rgba(2,4,6,.6)'; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgba(8,16,24,.97)'; g.beginPath(); g.roundRect(x, y, cw, ch, 18); g.fill();
     g.strokeStyle = r.success ? 'rgba(91,227,140,.8)' : 'rgba(255,90,78,.8)'; g.lineWidth = 4; g.stroke();
-    T(r.success ? 'MISSION COMPLETE' : 'MISSION OVER', x + 32, y + 46, 26, r.success ? '#5BE38C' : '#FF7A70');
+    T(r.head ?? (r.success ? 'MISSION COMPLETE' : 'MISSION OVER'), x + 32, y + 46, 26, r.success ? '#5BE38C' : '#FF7A70');
     if (r.success && r.newBest) T('NEW BEST', x + cw - 32, y + 46, 26, '#FFB020', 'right');
     T(r.title, x + 32, y + 110, 48, '#fff', 'left', 700, SANS);
     rows.forEach(([a, b], i) => { const yy = y + 168 + i * 48; T(a, x + 32, yy, 30, '#9FB0BF', 'left', 500, SANS); T(b, x + cw - 32, yy, 34, '#fff', 'right'); });

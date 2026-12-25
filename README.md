@@ -130,6 +130,15 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 | Last 10 % | Start 200+ m out with 12 % battery and strong gusts; land on the home pad | battery left + landing accuracy |
 | My route | Fly the waypoints planned on the route map; Hover / Photo points need you to hold position | accuracy + time |
 
+## Race friends (2 to 8 pilots)
+
+*Race friends* in the mission list: create a room, send the code, link or QR, and the host presses Start. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR).
+
+- **Rules** (`src/race/race.ts`): the 12 rings of the Gate run, one shared countdown, same wind for everybody. A crash puts you back at your last ring after about a second. One minute after the winner, the race closes.
+- **Bumping**: two drones that touch exchange momentum by real mass (a 958 g Mavic throws a 135 g Neo). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.
+- **Network** (`src/race/party.ts`): devices connect directly with WebRTC. [Trystero](https://github.com/dmotz/trystero) (MIT) uses public Nostr relays only to let them find each other, encrypted with the room code. No server of ours, so also no fallback: some strict networks block direct connections. People in a room can technically see each other's internet address. Everything received is checked and clamped.
+- The host's city, weather and course apply to all; the others switch by themselves. If the host leaves, somebody else becomes host.
+
 ## What is simulated
 
 - **Assisted modes (C / N / S):** GPS hold, stick = target velocity, braking when you let go, tilt follows acceleration, gimbal keeps the horizon level, wind drift.

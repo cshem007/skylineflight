@@ -20,6 +20,7 @@ export interface HubHost {
   controller(): void;
   city(): void;
   cityName(): string;
+  race?: { open(): void; label(): string };
 }
 interface M { id: string; name: string; text: string; manual?: boolean }
 export const MISSIONS: M[] = [
@@ -100,14 +101,14 @@ export class Hub {
     const s = this.host.state;
     if (a === 'prev' || a === 'next') this.pick('droneIdx', (s.droneIdx + (a === 'next' ? 1 : -1) + DRONES.length) % DRONES.length);
     else if (a === 'launch') this.host.launch();
-    else if (a === 'map') this.host.openMap();
+    else if (a === 'map') this.host.openMap(); else if (a === 'race') this.host.race?.open();
     else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') this.host.controller(); else if (a === 'city') this.host.city();
     else if (a === 'close') this.dlg.close();
     else if (a === 'full') {
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.documentElement.requestFullscreen().then(() => (navigator as Navigator & { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['Escape'])).catch(() => null);   // Esc then opens the menu instead of leaving full screen
     }
-    else if (a === 'log') this.dialog('Pilot logbook', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${MISSIONS.find(m => m.id === r.m)?.name ?? r.m}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
+    else if (a === 'log') this.dialog('Pilot logbook', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${MISSIONS.find(m => m.id === r.m)?.name ?? (r.m === 'race' ? 'Race' : r.m)}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
     else if (a === 'settings') this.dialog('Settings', b => { b.innerHTML = '<div class="opt"></div><div class="worlds"></div>'; this.options(); this.host.mountWorlds(b.querySelector('.worlds')!); });
   }
   private dialog(title: string, fill: (b: HTMLElement) => void) { this.dlg.querySelector('h2')!.textContent = title; fill(this.dlg.querySelector('.db')!); this.dlg.showModal(); }
@@ -125,10 +126,11 @@ export class Hub {
   render() {
     const s = this.host.state, d = DRONES[s.droneIdx];
     this.$('[data-a=vr]').hidden = !this.vr; this.$('.rankbtn').innerHTML = `${rank().name} <span>${log.xp} XP</span>`;
-    this.$('.missions').innerHTML = MISSIONS.map((m, i) => {
+    const race = this.host.race ? `<button type="button" class="racebtn" data-a="race"><span class="mn">${this.host.race.label()}</span></button>` : '';
+    this.$('.missions').innerHTML = (isTouch ? race : '') + MISSIONS.map((m, i) => {
       const on = i === s.missionIdx, md = log.medals[m.id], best = bestOf(m.id, d.id);
       return `<button type="button" data-m="${i}" aria-pressed="${on}"><span class="mn">${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</span>${best ? `<span class="best">${best}</span>` : ''}${on ? `<span class="mt">${m.text}</span>` : ''}</button>`;
-    }).join('');
+    }).join('') + (isTouch ? '' : race);
     if (isTouch) { const l = this.$('.missions'), b = l.querySelector<HTMLElement>('[aria-pressed=true]'); if (b && l.scrollHeight > l.clientHeight) l.scrollTop = b.offsetTop - l.offsetTop - l.clientHeight / 2 + b.offsetHeight / 2; }
     const top = Math.max(...d.modes.map(m => m.vmax));
     this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${LINE[d.id] ?? d.cls}</p><ul><li><b>${Math.round(top * 3.6)}</b> km/h</li><li><b>${d.flightTimeMin}</b> min</li><li><b>${Math.round(d.mass * 1000)}</b> g</li></ul>`;

@@ -14,6 +14,8 @@ export interface VrHost {
   state: HubState; route(): PlanWp[]; setRoute(w: PlanWp[]): void; flat(): FlatPlanner;
   groundAt(x: number, z: number): number; controls(): [string, string][];
   onChange(): void; launch(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
+  /** The race room, if you are in one: what the button says, and starting (null = you cannot start). */
+  race?(): { text: string; start: (() => void) | null } | null;
 }
 export interface Brief { mission: string; objectives: string[]; ready: boolean }
 type Page = 'home' | 'map' | 'settings' | 'log' | 'brief';
@@ -143,6 +145,7 @@ export class VrHub {
   private home_() {
     const s = this.host.state, d = DRONES[s.droneIdx], m = MISSIONS[s.missionIdx], g = this.g, X = 1400, RW = 592;
     this.btn(`${rank().name} · ${log.xp} XP`, 1010, 34, 330, 72, () => this.go('log'), { size: 28 }); this.btn('Settings', 1352, 34, 190, 72, () => this.go('settings'), { size: 28 }); this.btn('Exit VR', 1554, 34, 170, 72, () => this.host.exitVR(), { size: 28 });
+    const rc = this.host.race?.(); if (rc) this.btn(rc.text, 330, 34, 660, 72, () => rc.start?.(), { size: 28, on: !rc.start, go: !!rc.start });
     MISSIONS.forEach((q, i) => {
       const y = 150 + i * 98, on = i === s.missionIdx, best = bestOf(q.id, d.id), md = log.medals[q.id];
       if (on) this.box(48, y, 580, 90, 14, '#14506A', CYAN); const w = this.T(q.name, 78, y + 57, on ? 38 : 34, on ? '#fff' : SOFT, 'left', on ? 700 : 600);
@@ -179,7 +182,7 @@ export class VrHub {
     [['Air time', m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`], ['Distance', `${(log.metres / 1000).toFixed(1)} km`], ['Flights', `${log.flights}`], ['Top speed', `${Math.round(log.topSpeed * 3.6)} km/h`]].forEach(([k, v], i) => { const a = x + (i % 2) * 420, b = 450 + Math.floor(i / 2) * 150; this.T(k, a, b, 30, SOFT, 'left', 500); this.T(v, a, b + 58, 48, INK, 'left', 700, MONO); });
     (['gold', 'silver', 'bronze'] as const).forEach((k, i) => { const a = x + 50 + i * 230; this.g.fillStyle = MEDAL_COLOR[k]; this.g.beginPath(); this.g.arc(a, 850, 48, 0, 7); this.g.fill(); this.T(String(n.filter(q => q === k).length), a, 866, 44, '#14100A', 'center', 700, MONO); this.T(k, a, 940, 30, SOFT, 'center', 500); });
     this.T('Last flights', 1040, 210, 36); if (!log.recent.length) this.T('Nothing yet. Your first flight starts the log.', 1040, 280, 30, SOFT, 'left', 400);
-    log.recent.slice(0, 9).forEach((f, i) => { const y = 280 + i * 82; this.T(MISSIONS.find(q => q.id === f.m)?.name ?? f.m, 1040, y, 32); this.T(f.d, 1430, y, 30, SOFT, 'left', 500); this.T(`${Math.floor(f.s / 60)}:${String(f.s % 60).padStart(2, '0')}`, 1960, y, 30, INK, 'right', 600, MONO); if (f.medal) { this.g.fillStyle = MEDAL_COLOR[f.medal]; this.g.beginPath(); this.g.arc(1810, y - 11, 13, 0, 7); this.g.fill(); } });
+    log.recent.slice(0, 9).forEach((f, i) => { const y = 280 + i * 82; this.T(MISSIONS.find(q => q.id === f.m)?.name ?? (f.m === 'race' ? 'Race' : f.m), 1040, y, 32); this.T(f.d, 1430, y, 30, SOFT, 'left', 500); this.T(`${Math.floor(f.s / 60)}:${String(f.s % 60).padStart(2, '0')}`, 1960, y, 30, INK, 'right', 600, MONO); if (f.medal) { this.g.fillStyle = MEDAL_COLOR[f.medal]; this.g.beginPath(); this.g.arc(1810, y - 11, 13, 0, 7); this.g.fill(); } });
   }
   private brief_() {
     const b = this.info; if (!b) return; const d = DRONES[this.host.state.droneIdx];

@@ -10,12 +10,12 @@ export interface MissionEnv {
   pilotEye: THREE.Vector3; droneCam: THREE.PerspectiveCamera; view: 'fpv' | 'los' | 'imm';
 }
 export interface Objective { title: string; detail: string; progress?: number; }
-export interface Result { title: string; success: boolean; score: number; rows: [string, string][]; best: number | null; newBest: boolean; medal?: Medal | null; xp?: number; }
+export interface Result { title: string; success: boolean; score: number; rows: [string, string][]; best: number | null; newBest: boolean; medal?: Medal | null; xp?: number; head?: string; }
 export interface Waypoint { x: number; z: number; alt: number; spd: number; act: number; action: string; }
 
 const CYAN = 0x3fd0ff, AMBER = 0xffb020, GREEN = 0x5be38c;
 const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), toneMapped: false, transparent: o < 1, opacity: o, depthWrite: o >= 1 });
-const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+export const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
 function label(text: string, color = '#FFB020') {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
@@ -96,9 +96,9 @@ const ghQ = new THREE.Quaternion();
 interface Gate { pos: THREE.Vector3; n: THREE.Vector3; mesh: THREE.Group; ring: THREE.Mesh; disc: THREE.Mesh; r: number; split?: number }
 export class GateRun extends Mission {
   id = 'gates'; name = 'Gate run'; objectives = ['12 rings in order, same course every time.', 'Timer runs from take-off. No crashing.', 'Race the ghost of your best run.'];
-  private posts: RAPIER.Collider[] = []; private solid?: World;
+  private posts: RAPIER.Collider[] = []; private solid?: World; protected ghosts = true;
   dispose() { this.posts.forEach(c => this.solid!.removeFixed(c)); this.posts = []; super.dispose(); }
-  gates: Gate[] = []; next = 0; private prev = new THREE.Vector3(); private R = 3.2;
+  gates: Gate[] = []; next = 0; protected prev = new THREE.Vector3(); private R = 3.2;
   private ghost: { mesh: DroneModel; s: number[]; splits: number[] } | null = null; private rec: number[] = []; private recT = 0; private delta = ''; private deltaT = 0;
   protected get scoreId() { return 'gates2'; }      // fixed course: older random-course times do not count
   private ghostKey(d: string) { return `skyline.ghost.${worldTag}.${d}`; }
@@ -127,25 +127,38 @@ export class GateRun extends Mission {
         if (!best || score > best.score) best = { p, dir, r: Math.min(this.R, room - 0.4), score };
       }
       if (!best) break;
-      const { p, dir: nrm, r: radius } = best, h = p.y - w.groundAt(p.x, p.z);
-      const mesh = new THREE.Group(); mesh.position.copy(p); mesh.lookAt(p.clone().add(nrm));
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.16, 12, 64), glow(CYAN)); mesh.add(ring);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(radius - 0.2, 48), glow(AMBER, 0.12)); disc.material.side = THREE.DoubleSide; mesh.add(disc);
-      const l = label(String(this.gates.length + 1)); l.position.set(0, radius + 0.9, 0); l.scale.setScalar(1.3); mesh.add(l);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, Math.max(0.1, h - radius)), new THREE.MeshStandardMaterial({ color: 0x2a333d, metalness: 0.8, roughness: 0.4 }));
-      pole.position.set(0, -radius - (h - radius) / 2, 0); mesh.add(pole);
-      this.group.add(mesh); this.gates.push({ pos: p, n: nrm, mesh, ring, disc, r: radius });
-      prev = p; heading = nrm;
+      this.gates.push(this.build(w, best.p, best.dir, best.r));
+      prev = best.p; heading = best.dir;
     }
     if (this.gates.length > bestCourse.length) bestCourse = this.gates;
     }
-    this.gates = bestCourse; this.group.clear(); bestCourse.forEach(g => this.group.add(g.mesh));
-    this.solid = w; for (const g of bestCourse) { const h = g.pos.y - w.groundAt(g.pos.x, g.pos.z) - g.r; if (h > 0.4) this.posts.push(w.addFixed(RAPIER.ColliderDesc.cylinder(h / 2, 0.07).setTranslation(g.pos.x, g.pos.y - g.r - h / 2, g.pos.z))); }      // the steel posts are real, the rings are light
+    this.plant(w, bestCourse);
     this.prev.copy(env.fm.pos); this.paint();
     let L = 0, p = env.fm.home; for (const g of this.gates) { L += g.pos.distanceTo(p); p = g.pos; }
     const slow = Math.min(1, env.fm.drone.modes.reduce((m, x) => Math.max(m, x.vmax), 0) / 21);
     this.medals = [L / (10.5 * slow) + 3, L / (7.5 * slow) + 4, L / (4.5 * slow) + 6].map(v => Math.round(v)) as [number, number, number];
-    try { const g = JSON.parse(localStorage.getItem(this.ghostKey(env.fm.drone.id)) ?? 'null') as { s: number[]; splits: number[]; n: number } | null; if (g && g.n === this.gates.length) this.addGhost(env.fm.drone.id, g.s, g.splits); } catch { /* no ghost */ }
+    if (this.ghosts) try { const g = JSON.parse(localStorage.getItem(this.ghostKey(env.fm.drone.id)) ?? 'null') as { s: number[]; splits: number[]; n: number } | null; if (g && g.n === this.gates.length) this.addGhost(env.fm.drone.id, g.s, g.splits); } catch { /* no ghost */ }
+  }
+  private build(w: World, p: THREE.Vector3, nrm: THREE.Vector3, radius: number): Gate {
+      const n = this.gates.length + 1, h = p.y - w.groundAt(p.x, p.z);
+      const mesh = new THREE.Group(); mesh.position.copy(p); mesh.lookAt(p.clone().add(nrm));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.16, 12, 64), glow(CYAN)); mesh.add(ring);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(radius - 0.2, 48), glow(AMBER, 0.12)); disc.material.side = THREE.DoubleSide; mesh.add(disc);
+      const l = label(String(n)); l.position.set(0, radius + 0.9, 0); l.scale.setScalar(1.3); mesh.add(l);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, Math.max(0.1, h - radius)), new THREE.MeshStandardMaterial({ color: 0x2a333d, metalness: 0.8, roughness: 0.4 }));
+      pole.position.set(0, -radius - (h - radius) / 2, 0); mesh.add(pole);
+      return { pos: p, n: nrm, mesh, ring, disc, r: radius };
+  }
+  private plant(w: World, course: Gate[]) {
+    this.gates = course; this.group.clear(); course.forEach(g => this.group.add(g.mesh));
+    this.solid = w; for (const g of course) { const h = g.pos.y - w.groundAt(g.pos.x, g.pos.z) - g.r; if (h > 0.4) this.posts.push(w.addFixed(RAPIER.ColliderDesc.cylinder(h / 2, 0.07).setTranslation(g.pos.x, g.pos.y - g.r - h / 2, g.pos.z))); }      // the steel posts are real, the rings are light
+  }
+  /** The course as plain numbers (place, direction, size), to fly the same one on another device. */
+  rows() { return this.gates.map(g => [...g.pos.toArray(), ...g.n.toArray(), g.r].map(v => +v.toFixed(3))); }
+  protected replace(w: World, rows: number[][]) {
+    if (JSON.stringify(rows) === JSON.stringify(this.rows())) return;
+    this.dispose(); this.gates = []; for (const r of rows) this.gates.push(this.build(w, new THREE.Vector3(r[0], r[1], r[2]), new THREE.Vector3(r[3], r[4], r[5]).normalize(), r[6]));
+    this.plant(w, this.gates); w.scene.add(this.group); this.paint();
   }
   private addGhost(id: string, s: number[], splits: number[]) {
     const mesh = buildDrone(id), m = new THREE.MeshBasicMaterial({ color: new THREE.Color(CYAN).multiplyScalar(1.1), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false });
@@ -158,7 +171,7 @@ export class GateRun extends Mission {
     const a = i * 7, b = a + 7, k = f - i, s = g.s; g.mesh.position.set(s[a] + (s[b] - s[a]) * k, s[a + 1] + (s[b + 1] - s[a + 1]) * k, s[a + 2] + (s[b + 2] - s[a + 2]) * k);
     ghQ.set(s[b + 3], s[b + 4], s[b + 5], s[b + 6]); g.mesh.quaternion.set(s[a + 3], s[a + 4], s[a + 5], s[a + 6]).slerp(ghQ, k); g.mesh.userData.props.forEach(p => { p.rotation.y += 0.7; });
   }
-  private paint() {
+  protected paint() {
     this.gates.forEach((g, i) => {
       const c = i < this.next ? GREEN : i === this.next ? AMBER : CYAN;
       (g.ring.material as THREE.MeshBasicMaterial).color.set(new THREE.Color(c).multiplyScalar(i === this.next ? 2 : i < this.next ? 0.8 : 1.1));
@@ -169,6 +182,15 @@ export class GateRun extends Mission {
     const f = env.fm; if (f.armed) this.elapsed += dt;
     if (f.armed && this.elapsed >= this.recT && this.rec.length < 7 * 3000) { this.recT += 0.1; this.rec.push(+f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.pos.z.toFixed(2), ...f.quat.toArray().map(v => +v.toFixed(3))); }
     this.flyGhost(this.elapsed); this.deltaT = Math.max(0, this.deltaT - dt);
+    this.pass(dt, f);
+    if (this.next >= this.gates.length && this.gates.length) {
+      const t = +this.elapsed.toFixed(2);
+      this.finish(true, t, [['Time', fmt(t)], ['Gates', `${this.gates.length} / ${this.gates.length}`], ['Average split', `${(t / this.gates.length).toFixed(2)} s`], ['Gold · silver · bronze', this.medals ? this.medals.map(v => fmt(v)).join(' · ') : '']], 'Course complete', true, f.drone.id);
+      if (this.result?.newBest) try { localStorage.setItem(this.ghostKey(f.drone.id), JSON.stringify({ n: this.gates.length, s: this.rec, splits: this.gates.map(q => +(q.split ?? 0).toFixed(2)) })); } catch { /* storage full: no ghost */ }
+    }
+  }
+  /** Did the drone fly through the next ring since the last frame? */
+  protected pass(dt: number, f: FlightModel) {
     const g = this.gates[this.next];
     if (g) {
       const a = this.prev.clone().sub(g.pos).dot(g.n), b = f.pos.clone().sub(g.pos).dot(g.n);
@@ -178,11 +200,6 @@ export class GateRun extends Mission {
       }
     }
     this.prev.copy(f.pos);
-    if (this.next >= this.gates.length && this.gates.length) {
-      const t = +this.elapsed.toFixed(2);
-      this.finish(true, t, [['Time', fmt(t)], ['Gates', `${this.gates.length} / ${this.gates.length}`], ['Average split', `${(t / this.gates.length).toFixed(2)} s`], ['Gold · silver · bronze', this.medals ? this.medals.map(v => fmt(v)).join(' · ') : '']], 'Course complete', true, f.drone.id);
-      if (this.result?.newBest) try { localStorage.setItem(this.ghostKey(f.drone.id), JSON.stringify({ n: this.gates.length, s: this.rec, splits: this.gates.map(q => +(q.split ?? 0).toFixed(2)) })); } catch { /* storage full: no ghost */ }
-    }
     this.group.children.forEach((m, i) => { if (i === this.next) m.children[0].rotation.z += dt; });
   }
   onCrash(env: MissionEnv) { this.finish(false, 0, [['Reason', `Crashed before gate ${this.next + 1}`], ['Gates', `${this.next} / ${this.gates.length}`], ['Time', fmt(this.elapsed)]], 'Run over', true, env.fm.drone.id); }
@@ -255,7 +272,7 @@ export class LineOfSight extends Mission {
     for (const c of cands) { if (this.points.length >= 5) break; if (this.points.some(p => p.pos.distanceTo(c) < 25)) continue; const m = new THREE.Mesh(new THREE.SphereGeometry(2.2, 24, 16), glow(CYAN, 0.35)); m.position.copy(c); const l = label(String(this.points.length + 1)); l.position.y = 3.4; l.scale.setScalar(1.6); m.add(l); this.group.add(m); this.points.push({ pos: c, mesh: m }); }
     this.paint();
   }
-  private paint() { this.points.forEach((p, i) => { const m = p.mesh.material as THREE.MeshBasicMaterial; m.color.set(new THREE.Color(i < this.next ? GREEN : i === this.next ? AMBER : CYAN).multiplyScalar(1.4)); m.opacity = i === this.next ? 0.5 : 0.22; }); }
+  protected paint() { this.points.forEach((p, i) => { const m = p.mesh.material as THREE.MeshBasicMaterial; m.color.set(new THREE.Color(i < this.next ? GREEN : i === this.next ? AMBER : CYAN).multiplyScalar(1.4)); m.opacity = i === this.next ? 0.5 : 0.22; }); }
   update(dt: number, env: MissionEnv) {
     const f = env.fm; if (!f.armed) return; this.elapsed += dt;
     if (!env.los.visible) this.lost += dt;
@@ -321,7 +338,7 @@ export class MyRoute extends Mission {
     this.wps.forEach(w => { w.pos.y = env.fm.home.y + w.alt; w.mesh.position.copy(w.pos); }); this.paint();
   }
   private holdNeeded(w: Waypoint) { return w.act === 1 ? 3 : w.act === 2 ? 1.2 : 0; }
-  private paint() { this.wps.forEach((w, i) => w.mesh.children.forEach(c => { const m = (c as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m && 'color' in m && !(c as THREE.Sprite).isSprite) m.color.set(new THREE.Color(w.done ? GREEN : i === this.next ? AMBER : CYAN).multiplyScalar(1.4)); })); }
+  protected paint() { this.wps.forEach((w, i) => w.mesh.children.forEach(c => { const m = (c as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m && 'color' in m && !(c as THREE.Sprite).isSprite) m.color.set(new THREE.Color(w.done ? GREEN : i === this.next ? AMBER : CYAN).multiplyScalar(1.4)); })); }
   update(dt: number, env: MissionEnv) {
     const f = env.fm; if (f.armed) this.elapsed += dt;
     const w = this.wps[this.next];

@@ -11,7 +11,8 @@
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.14.0",
     "qrcode-generator": "^2.0.4",
-    "three": "0.170.0"
+    "three": "0.170.0",
+    "trystero": "^0.27.0"
   },
   "devDependencies": {
     "@types/three": "0.170.0",

@@ -173,6 +173,11 @@ export class FlightModel {
   }
 
   /** Called by physics when a hard impact happened */
+  /** A shove from another drone (m/s). Throws it off its line and tips it over a little; the flight controller then catches it. */
+  knock(dv: THREE.Vector3) {
+    this.vel.add(dv); const c = Math.cos(this.heading() * Math.PI / 180), s = Math.sin(this.heading() * Math.PI / 180), side = dv.x * c + dv.z * s, fwd = dv.x * s - dv.z * c, L = (v: number, m: number) => THREE.MathUtils.clamp(v, -m, m);
+    if (this.manual) { this.rates.x += L(-fwd * 1.1, 9); this.rates.z += L(-side * 1.1, 9); this.rates.y += L(side * 0.5, 4); } else { this.tiltP = L(this.tiltP - fwd * 0.09, 0.8); this.tiltR = L(this.tiltR - side * 0.09, 0.8); }
+  }
   crash() { this.phase = 'crashed'; this.throttleOut = 0; const k = Math.min(9, 2 + this.vel.length() * 0.5); this.rates.set((Math.random() - 0.5) * 2 * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * 2 * k); }
 
   speedH() { return Math.hypot(this.vel.x, this.vel.z); }

@@ -1,0 +1,196 @@
+import type { JsonValue, MessageAction, Room } from 'trystero';
+import { DRONES } from '../drones';
+import { CAPITALS } from '../capital';
+
+// A room of 2-8 friends. The devices talk to each other directly (WebRTC); public relays are only used to find each
+// other, with everything they carry encrypted by the room code. There is no server of ours.
+// Everything that arrives is checked and clamped here: the rest of the game can trust it.
+
+export const MAX = 8;
+export const COLORS = ['#FFB020', '#3FD0FF', '#5BE38C', '#FF6B8B', '#B48CFF', '#FFE45C', '#FF8A4C', '#9FE6FF'];
+/** What a drone is doing: only `fly` can be bumped. `safe` = just back from a crash, or paused. */
+export const PH = { wait: 0, fly: 1, crash: 2, safe: 3, done: 4 } as const;
+export interface Pose { at: number; p: number[]; q: number[]; v: number[]; next: number; ph: number; thr: number }
+export interface Player { id: string; name: string; drone: number; rank: number; here: boolean; off: number; rtt: number; pose: Pose | null; samples: { rtt: number; off: number }[]; ready: number }
+interface Shared { city: string; weather: string; bump: boolean; order: string[]; phase: 'lobby' | 'race'; round: number; grid: string[] }
+type Msg = { k: string; [x: string]: JsonValue };
+
+const ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', KEY = 'skyline.room', NAME = 'skyline.name';
+export const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))].map(n => ABC[n % ABC.length]).join('');
+export const cleanCode = (s: string) => { const c = s.toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 6 && [...c].every(x => ABC.includes(x)) ? c : ''; };
+export const cleanName = (s: unknown) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 14);
+export const codeFromLink = () => { const m = /[#&]room=([A-Za-z0-9]+)/.exec(location.hash); return m ? cleanCode(m[1]) : ''; };
+const num = (v: unknown, lim: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
+const nums = (v: unknown, n: number, lim: number): v is number[] => Array.isArray(v) && v.length === n && v.every(x => num(x, lim));
+const read = (s: Storage | undefined, k: string) => { try { return s?.getItem(k) ?? null; } catch { return null; } };
+const now = () => performance.now();
+
+export class Party {
+  status: 'off' | 'joining' | 'in' | 'error' = 'off'; note = '';
+  code = ''; me = ''; name = cleanName(read(localStorage, NAME)) || `Pilot ${10 + Math.floor(Math.random() * 90)}`;
+  players = new Map<string, Player>();
+  state: Shared;
+  /** This race: start time on this device's clock (0 = not known yet), course, finish times. */
+  goAt = 0; course: number[][] | null = null; results = new Map<string, number>(); progress = new Map<string, number>();
+  onChange = () => { }; onGrid = (_slot: number) => { }; onCourse = (_c: number[][]) => { };
+  onBump = (_v: number[], _from: Player) => { }; onKnockout = (_who: Player) => { };
+  onCity = (_id: string) => { }; onAbort = () => { };
+  private room: Room | null = null; private msg: MessageAction<Msg> | null = null; private pose: MessageAction<number[]> | null = null;
+  private rank = 1; private timer = 0; private here = false; private run = 0; private waitGo = 0; private met = false; private lonely = 0;
+
+  constructor(private world: () => string, private drone: () => number, weather: string) {
+    this.state = { city: '', weather, bump: true, order: [], phase: 'lobby', round: 0, grid: [] };
+  }
+  get inRoom() { return this.status === 'in'; }
+  get list(): Player[] { return [...this.players.values()].sort((a, b) => this.slot(a.id) - this.slot(b.id)); }
+  get hostId() { let h: Player | null = null; for (const p of this.players.values()) if (!h || p.rank < h.rank || p.rank === h.rank && p.id < h.id) h = p; return h?.id ?? ''; }
+  get isHost() { return !!this.me && this.hostId === this.me; }
+  slot(id: string) { const i = this.state.order.indexOf(id); return i < 0 ? MAX : i; }
+  color(id: string) { return COLORS[this.slot(id) % COLORS.length]; }
+  get link() { return `${location.origin}${location.pathname}#room=${this.code}&city=${this.state.city || this.world()}`; }
+  get racing() { return this.state.phase === 'race' && this.state.grid.includes(this.me); }
+  /** Seconds since GO (negative during the countdown, null before the start time is known). */
+  clock() { return this.goAt ? (now() - this.goAt) / 1000 : null; }
+
+  setName(n: string) { this.name = cleanName(n) || this.name; try { localStorage.setItem(NAME, this.name); } catch { /* private window */ } this.hello(); }
+  /** The player is at the hangar or flying, not on the title page. */
+  setHere(h: boolean) { if (h !== this.here) { this.here = h; this.hello(); } }
+  static remembered(): { code: string; host: boolean } | null { try { const o = JSON.parse(read(sessionStorage, KEY) ?? 'null'); const c = cleanCode(String(o?.code ?? '')); return c ? { code: c, host: !!o.host } : null; } catch { return null; } }
+
+  async enter(code: string, create: boolean) {
+    if (this.room) await this.leave();
+    const run = ++this.run; this.code = code; this.rank = create ? 0 : 1; this.status = 'joining'; this.note = ''; this.met = false;
+    this.state = { ...this.state, city: this.world(), order: [], phase: 'lobby', round: 0, grid: [] }; this.onChange();
+    try {
+      const { joinRoom } = await import('trystero'); if (run !== this.run) return;
+      const relays = (read(localStorage, 'skyline.relays') ?? '').split(',').filter(Boolean);      // empty = the library's public list (used by the automated checks)
+      const room = joinRoom({ appId: 'skyline-fpv-race-1', password: code, maxUsers: MAX, ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, code);
+      this.room = room;
+      room.onError(e => {
+        if (run !== this.run) return; console.warn('room:', e.code, e.message);
+        if (e.code === 'room-full') { void this.leave(); this.fail(`This room is full (${MAX} pilots).`); }
+        else if (e.code === 'peer-connect-failed' || e.code === 'handshake-failed') { this.note = 'A friend was found, but the two devices could not connect. One of the networks blocks it: try a phone hotspot or another Wi-Fi.'; this.onChange(); }
+        else if (e.code === 'relay-failed' && this.players.size < 2) { this.note = 'Having trouble reaching the meeting point. Check your internet connection.'; this.onChange(); }
+      });
+      this.msg = room.makeAction<Msg>('m'); this.pose = room.makeAction<number[]>('p');
+      this.msg.onMessage((d, c) => { if (run === this.run) this.get(d, c.peerId); });
+      this.pose.onMessage((d, c) => { if (run === this.run) this.getPose(d, c.peerId); });
+      const self = await room.getSelf(); if (run !== this.run) return;
+      this.me = self.peerId; this.players.clear();
+      this.players.set(this.me, { ...this.blank(this.me), rank: this.rank, name: this.name, drone: this.drone(), here: this.here });
+      room.onPeerJoin(({ peerId }) => { if (run !== this.run) return; this.hello(peerId); this.ping(peerId); });
+      room.onPeerLeave(({ peerId }) => { if (run === this.run) this.gone(peerId); });
+      this.status = 'in'; this.lonely = now(); try { sessionStorage.setItem(KEY, JSON.stringify({ code, host: create })); } catch { /* private window: a reload leaves the room */ }
+      this.timer = window.setInterval(() => this.tick(), 1000); this.tidy(); this.onChange();
+    } catch (e) { if (run === this.run) { console.warn('room failed', e); await this.leave(); this.fail('Could not open the room. Check your internet connection and try again.'); } }
+  }
+  private fail(t: string) { this.status = 'error'; this.note = t; this.onChange(); }
+  async leave() {
+    this.run++; clearInterval(this.timer); const r = this.room; this.room = null; this.msg = this.pose = null; this.players.clear(); this.me = ''; this.status = 'off'; this.note = ''; this.goAt = 0; this.results.clear(); this.progress.clear(); this.state.phase = 'lobby';
+    try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
+    this.onChange(); if (r) await Promise.race([r.leave().catch(() => null), new Promise(f => setTimeout(f, 1500))]);
+  }
+  private blank(id: string): Player { return { id, name: 'Pilot', drone: 0, rank: 1, here: false, off: 0, rtt: 0, pose: null, samples: [], ready: 0 }; }
+
+  /* ---------- sending ---------- */
+  private send(m: Msg, to?: string) { this.msg?.send(m, to ? { target: to } : undefined).catch(() => null); }
+  hello(to?: string) { const m = this.players.get(this.me); if (!m) return; m.name = this.name; m.drone = this.drone(); m.here = this.here; this.send({ k: 'hi', n: m.name, d: m.drone, h: this.rank, a: this.here }, to); if (!to) this.onChange(); }
+  private ping(to: string) { this.send({ k: 'ping', t: now() }, to); }
+  private share(to?: string) { if (this.isHost) this.send({ k: 'st', s: { ...this.state } }, to); }
+  sendPose(p: { p: number[]; q: number[]; v: number[]; next: number; ph: number; thr: number }) { if (this.players.size > 1) this.pose?.send([Math.round(now()), ...p.p.map(v => +v.toFixed(2)), ...p.q.map(v => +v.toFixed(3)), ...p.v.map(v => +v.toFixed(2)), p.next, p.ph, +p.thr.toFixed(2)]).catch(() => null); }
+  bump(to: string, v: number[]) { this.send({ k: 'bump', v: v.map(x => +x.toFixed(2)) }, to); }
+  knockedOut(by: string) { this.send({ k: 'ko' }, by); }
+  finish(t: number) { this.results.set(this.me, t); this.send({ k: 'fin', r: this.state.round, t }); this.settle(); }
+  /** Left the race (back to the hangar) but stays in the room. */
+  quit() { if (this.racing) { this.send({ k: 'out', r: this.state.round }); this.drop(this.me); } }
+
+  /* ---------- host ---------- */
+  setBump(on: boolean) { if (this.isHost) { this.state.bump = on; this.share(); this.onChange(); } }
+  setWeather(w: string) { if (this.isHost && w !== this.state.weather) { this.state.weather = w; this.share(); this.onChange(); } }
+  get canStart() { return this.isHost && this.state.phase === 'lobby' && this.list.filter(p => p.here).length > 1; }
+  start() {
+    if (!this.canStart) return false;
+    this.state.phase = 'race'; this.state.round++; this.state.grid = this.list.filter(p => p.here).map(p => p.id); this.waitGo = now() + 20000;
+    this.share(); this.line(); return true;
+  }
+  /** The course is built on this device: say so. The host's course is the one everybody flies. */
+  gridReady(course: number[][]) { const m = this.players.get(this.me); if (m) m.ready = this.state.round; if (this.isHost) this.course = course; this.send({ k: 'rdy', r: this.state.round }); this.tryGo(); }
+  private tryGo() {
+    if (!this.isHost || this.goAt || !this.course || this.state.phase !== 'race') return;
+    if (!this.course.length) { this.state.phase = 'lobby'; this.state.grid = []; this.note = 'No race course fits in this city. Pick another one.'; this.share(); this.onChange(); this.onAbort(); return; }
+    if (!this.state.grid.every(id => (this.players.get(id)?.ready ?? 1e9) >= this.state.round) && now() < this.waitGo) return;
+    this.goAt = now() + 4200; this.send({ k: 'go', r: this.state.round, t: this.goAt, c: this.course }); this.onCourse(this.course);
+  }
+
+  /* ---------- receiving ---------- */
+  private get(d: Msg, id: string) {
+    if (!d || typeof d !== 'object' || typeof d.k !== 'string') return;
+    if (d.k === 'hi') {
+      if (!this.players.has(id) && this.players.size >= MAX) return;
+      const p = this.players.get(id) ?? this.blank(id), was = this.hostId; this.players.set(id, p);
+      p.name = cleanName(d.n) || 'Pilot'; p.drone = Number.isInteger(d.d) && DRONES[d.d as number] ? d.d as number : 0; p.rank = d.h === 0 ? 0 : 1; p.here = d.a === true; this.note = ''; this.met = true;
+      this.tidy(); this.share(this.hostId === was ? id : undefined); this.onChange(); return;
+    }
+    const p = this.players.get(id); if (!p) return;
+    if (d.k === 'ping' && num(d.t, 1e13)) this.send({ k: 'pong', t: d.t, r: now() }, id);
+    else if (d.k === 'pong' && num(d.t, 1e13) && num(d.r, 1e13)) {      // their clock against ours: trust the quickest recent answer
+      const rtt = now() - d.t; if (rtt < 0 || rtt > 10000) return; p.samples.push({ rtt, off: d.r - (d.t + now()) / 2 }); if (p.samples.length > 8) p.samples.shift();
+      const b = p.samples.reduce((a, c) => c.rtt < a.rtt ? c : a); p.off = b.off; p.rtt = b.rtt;
+    }
+    else if (d.k === 'st') { if (id === this.hostId) this.getState(d.s); }
+    else if (d.k === 'rdy' && num(d.r, 1e6)) { p.ready = d.r; this.tryGo(); }
+    else if (d.k === 'go') {
+      if (id !== this.hostId || d.r !== this.state.round || !num(d.t, 1e13)) return;
+      const c = d.c; if (!Array.isArray(c) || !c.length || c.length > 40 || !c.every(g => nums(g, 7, 5000) && g[6] > 0.5 && g[6] < 20 && Math.hypot(g[3], g[4], g[5]) > 0.5)) return;
+      const at = d.t - p.off; if (at - now() > 30000) return;
+      this.course = c as number[][]; this.goAt = at; if (this.racing) this.onCourse(this.course);
+    }
+    else if (d.k === 'fin' && d.r === this.state.round && num(d.t, 7200) && d.t > 0 && this.state.grid.includes(id)) { if (!this.results.has(id)) this.results.set(id, d.t); this.settle(); }
+    else if (d.k === 'out' && d.r === this.state.round) this.drop(id);
+    else if (d.k === 'bump' && nums(d.v, 3, 40)) this.onBump(d.v, p);
+    else if (d.k === 'ko') this.onKnockout(p);
+  }
+  private getState(s: unknown) {
+    const o = s as Shared; if (!o || typeof o !== 'object' || !Array.isArray(o.order) || !Array.isArray(o.grid) || !num(o.round, 1e6)) return;
+    const city = o.city === 'meridian' || CAPITALS.some(c => c.id === o.city) ? o.city : ''; if (!city) { this.note = 'The host is in a city this version does not have. Reload the page.'; this.onChange(); return; }
+    const fresh = o.phase === 'race' && (this.state.phase !== 'race' || o.round !== this.state.round), ids = (a: unknown[]) => a.slice(0, MAX).map(String);
+    this.state = { city, weather: ['clear', 'overcast', 'fog', 'rain'].includes(o.weather) ? o.weather : 'clear', bump: o.bump !== false, order: ids(o.order), phase: o.phase === 'race' ? 'race' : 'lobby', round: o.round, grid: ids(o.grid) };
+    if (city !== this.world()) { this.onCity(city); return; }
+    if (fresh) this.line(); else if (this.state.phase === 'lobby' && !this.goAt && !this.results.size) this.onAbort(); this.onChange();
+  }
+  private getPose(d: unknown, id: string) {
+    const p = this.players.get(id); if (!p || !nums(d, 14, 1e13)) return; const q = d.slice(4, 8), l = Math.hypot(...q);
+    if (!d.slice(1, 4).every(v => Math.abs(v) < 5000) || !d.slice(8, 11).every(v => Math.abs(v) < 120) || l < 0.5 || l > 2) return;
+    p.pose = { at: d[0] - p.off, p: d.slice(1, 4), q: q.map(v => v / l), v: d.slice(8, 11), next: Math.max(0, Math.min(99, d[11] | 0)), ph: d[12] | 0, thr: Math.max(0, Math.min(1, d[13])) };
+  }
+
+  /* ---------- the race ---------- */
+  private line() {
+    this.goAt = 0; this.course = null; this.results.clear(); this.progress.clear(); for (const p of this.players.values()) { p.pose = null; }
+    this.onChange(); if (this.racing) this.onGrid(Math.max(0, this.state.grid.indexOf(this.me)));
+  }
+  private drop(id: string) { this.state.grid = this.state.grid.filter(x => x !== id); this.settle(); this.onChange(); }
+  private gone(id: string) { if (!this.players.delete(id)) return; const wasRace = this.state.phase === 'race'; this.tidy(); if (wasRace && !this.results.has(id)) this.drop(id); this.lonely = now(); this.share(); this.tryGo(); this.onChange(); }
+  /** One minute after the winner everybody is called in. */
+  get timeUp() { const c = this.clock(); return !!this.results.size && c !== null && c > Math.min(...this.results.values()) + 60; }
+  private settle() {
+    if (!this.isHost || this.state.phase !== 'race') return;
+    if (this.state.grid.every(id => this.results.has(id)) || this.timeUp) { this.state.phase = 'lobby'; this.share(); this.onChange(); }
+  }
+  /** Finished pilots by time, then the others by how far they are. */
+  standings(): { id: string; name: string; time: number | null; next: number }[] {
+    const ids = new Set([...this.state.grid, ...this.results.keys()]);
+    return [...ids].filter(id => this.players.has(id)).map(id => ({ id, name: this.players.get(id)!.name, time: this.results.get(id) ?? null, next: this.players.get(id)!.pose?.next ?? 0, far: this.progress.get(id) ?? 1e9 }))
+      .sort((a, b) => a.time !== null || b.time !== null ? (a.time ?? 1e9) - (b.time ?? 1e9) : b.next - a.next || a.far - b.far || (a.id < b.id ? -1 : 1));
+  }
+  private tidy() {
+    if (!this.isHost) return; const o = this.state.order; o.forEach((id, i) => { if (!this.players.has(id)) o[i] = ''; });
+    for (const id of [...this.players.keys()].sort()) if (!o.includes(id)) { const i = o.indexOf(''); if (i >= 0) o[i] = id; else o.push(id); }
+  }
+  private tick() {
+    for (const id of this.players.keys()) if (id !== this.me) this.ping(id);
+    this.tryGo(); this.settle();
+    if (this.players.size < 2 && this.rank === 1 && !this.note && now() - this.lonely > 25000) { this.note = this.met ? 'The others have left. You see them here as soon as they come back.' : 'Nobody here yet. Check the code, and that your friend still has the room open.'; }
+    this.onChange();
+  }
+}
