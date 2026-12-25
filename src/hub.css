@@ -39,12 +39,12 @@
   #hub .tiles { gap: 8px; } #hub .tile { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding: 12px 6px; text-align: center; } #hub .tile .ic { grid-row: auto; } #hub .tile span { display: none; } #hub .tile b { font-size: 14px; }
   #hubdlg .mgrid { grid-template-columns: 1fr; } #hubdlg .or { grid-template-columns: 1fr; gap: 8px; } #hubdlg .db { padding: 4px 16px 16px; } #hubdlg .dh { padding: 8px 8px 8px 16px; } #hubdlg .seg { flex-wrap: wrap; }
 }
-@media (max-width: 360px) { #hub .logo b { display: none; } #hub .launch { padding: 6px 8px; min-height: 84px; } #hub .launch span { line-height: 1.2; } }
+@media (max-width: 360px) { #hub h1 { font-size: 28px; } #hub .logo b { display: none; } #hub .launch { padding: 6px 8px; min-height: 84px; } #hub .launch span { line-height: 1.2; } }
 @media (orientation: portrait) and (max-height: 640px) { #hub .who p { display: none; } #hub { gap: 10px; } }
 @media (max-width: 420px) { #hub:has(.vrbtn:not([hidden])) .logo b { display: none; } }
 /* a phone on its side: drone left, buttons right */
 @media (orientation: landscape) and (max-height: 500px) {
-  #hub { padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); gap: 8px 20px; grid-template: "top top" auto "stage go" minmax(0, 1fr) "drone go" auto / minmax(0, 1fr) minmax(0, 1.05fr); background: linear-gradient(270deg, rgba(4,7,10,.92), rgba(4,7,10,.7) 45%, transparent 62%), linear-gradient(0deg, rgba(4,7,10,.85), transparent 45%); }
+  #hub { padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); gap: 8px 20px; grid-template: "top top" auto "stage go" minmax(0, 1fr) "drone go" auto / minmax(0, 1fr) minmax(0, 1.05fr); background: linear-gradient(rgba(4,7,10,.75), transparent 90px), linear-gradient(270deg, rgba(4,7,10,.9), rgba(4,7,10,.6) 40%, transparent 75%), linear-gradient(0deg, rgba(4,7,10,.85), transparent 45%); }
   #hub .go { align-self: end; gap: 8px; } #hub .drone { gap: 8px; } #hub h1 { font-size: 26px; } #hub .who p { display: none; } #hub .launch { min-height: 66px; } #hub .launch b { font-size: 24px; } #hub .launch span { font-size: 13px; } #hub .first { font-size: 14px; }
   #hub .tiles { gap: 8px; } #hub .tile { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; padding: 8px 4px; text-align: center; } #hub .tile .ic { grid-row: auto; } #hub .tile span { display: none; } #hub .tile b { font-size: 14px; }
 }

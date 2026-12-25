@@ -38,20 +38,9 @@
 .touch #read { left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 14px; padding: 7px 14px; font-size: 15px; white-space: nowrap; } .touch #read span { font-size: 11px; }
 .touch body.plane #touch .mids { bottom: calc(var(--b) + 48px); }
 .touch .seg button { min-height: 42px; }
-@media (orientation: portrait) and (max-width: 700px) { .touch body.plane #menu { padding-bottom: 100px; animation: none; } .touch body.plane #menu .go { animation: none !important; position: fixed; z-index: 2; left: 16px; right: 16px; width: auto; bottom: max(14px, env(safe-area-inset-bottom)); flex-wrap: nowrap; } .touch body.plane #menu .go button { padding: 0 14px; } .touch body.plane #menu .go .fly { flex: 1; box-shadow: 0 -6px 30px 16px rgba(4,7,10,.8); } }
 @media (orientation: portrait) { .touch #coach { top: calc(max(10px, env(safe-area-inset-top)) + 58px); max-width: calc(100vw - 28px); width: max-content; } .touch body.plane #touch .mids { bottom: calc(var(--b) + 268px); } .touch #read { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); } }
-@media (orientation: landscape) and (max-height: 500px) {
-  .touch body.plane #menu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-content: safe center; gap: 8px 28px; padding: 10px max(18px, env(safe-area-inset-right)) 10px max(18px, env(safe-area-inset-left)); background: rgba(4,7,10,.78); } .touch body.plane #menu > * { width: auto; }
-  .touch body.plane #menu > * { grid-column: 1; }
-  .touch body.plane #menu > h1 { grid-column: 1; font-size: 26px; } .touch body.plane #menu > p:not(.res):not(:last-child) { display: none; } .touch body.plane #menu > .res { grid-column: 1; grid-row: 2; font-size: 14px; line-height: 1.4; margin: 0; } .touch body.plane #menu .starts { grid-column: 1; } .touch body.plane #menu .starts span { font-size: 12px; } .touch body.plane #menu .starts [aria-pressed=false] span, .touch body.plane #menu:has(.res) .starts span { display: none; } .touch body.plane #menu .starts button { font-size: 16px !important; padding: 6px 12px; min-height: 44px; align-content: center; }
-  .touch body.plane #menu > .opts { grid-column: 2; grid-row: 1 / span 12; align-self: start; position: sticky; top: 0; gap: 4px 12px; font-size: 13px; } .touch body.plane #menu .opts .seg button { font-size: 13px !important; min-height: 38px; padding: 0 4px; } .touch body.plane #menu > .go { grid-column: 2; grid-row: 1 / span 12; align-self: end; position: sticky; bottom: 0; gap: 8px; } .touch body.plane #menu .go button { height: 48px; padding: 0 20px; } .touch body.plane #menu > p:last-child { grid-column: 1; }
-  .touch body.plane #menu .crafts button, .touch body.plane #menu .modes a { align-self: start; padding: 8px 10px; }
-}
 
 /* fingers: nothing shorter than a fingertip, and lists scroll instead of squashing */
-.touch body.plane #menu .starts button, .touch body.plane #menu .more a { min-height: 44px; }
-.touch body.plane #menu .more a, .touch [data-page=desk] .links a { display: inline-flex; align-items: center; min-height: 44px; }
-@media (orientation: landscape) and (max-height: 500px) { .touch body.plane #menu > .opts { gap: 2px 12px; } .touch body.plane #menu .opts .seg button { min-height: 36px; } .touch body.plane #menu > .go { padding: 4px 0; } .touch body.plane #menu > .go button { height: 44px; } }
+.touch [data-page=desk] .links a { display: inline-flex; align-items: center; min-height: 44px; }
 .touch body.jet #touch .tops { left: calc(var(--l) + 56px); justify-content: flex-end; gap: 6px; pointer-events: none; }
 @media (max-width: 400px) { .touch body.jet #touch .tops button { min-width: 0; padding: 0 8px; font-size: 13px; } }
-@media (orientation: landscape) and (max-height: 500px) { .touch body.plane #menu > .go { flex-wrap: nowrap; } .touch body.plane #menu > .go button { padding: 0 14px; white-space: nowrap; } }

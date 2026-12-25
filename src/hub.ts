@@ -46,6 +46,14 @@ export function logbookHtml() {
 <div class="medals"><span class="m g">${c('gold')}</span><span class="m s">${c('silver')}</span><span class="m b">${c('bronze')}</span><em>gold · silver · bronze</em></div>`;
 }
 
+const hasManual = (i: number) => DRONES[i].modes.some(m => m.id === 'M');
+/** Freestyle needs a drone with Manual mode: take the first one that has it. */
+export function chooseMission(s: HubState, i: number) { if (MISSIONS[i].manual && !hasManual(s.droneIdx)) s.droneIdx = Math.max(0, DRONES.findIndex((_, k) => hasManual(k))); s.missionIdx = i; }
+export const MODE_HELP: Record<string, string> = { N: 'Normal is calm and stops when you let go.', S: 'Sport is fast and brakes late.', M: 'Manual does nothing for you. For flips and dives.' };
+export const startModeOf = (droneIdx: number) => { const d = DRONES[droneIdx]; return d.modes.find(m => m.id === settings.v.startMode) ?? d.modes.find(m => m.id === 'N')!; };
+/** What the big button will do, in small print. */
+export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `Free ride, ${startModeOf(droneIdx).name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; };
+
 export class Hub {
   el = document.createElement('div');
   private dlg = document.createElement('dialog');
@@ -98,12 +106,11 @@ export class Hub {
   get listing() { return this.dlg.open && this.page === 'missions'; }
   step(d: number) { if (!this.listing) { this.act('missions'); return; } const l = [...this.dlg.querySelectorAll<HTMLElement>('[data-m]')], i = l.indexOf(document.activeElement as HTMLElement); l[(i + d + l.length) % l.length].focus(); }
   press() { (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#hubdlg [data-m]')?.click(); }
-  /** Straight into a mission. Freestyle needs a drone with Manual mode: take the first one that has it. */
+  /** Straight into a mission. */
   private play(i: number) {
-    const s = this.host.state; if (MISSIONS[i].manual && !this.canManual()) s.droneIdx = Math.max(0, DRONES.findIndex(d => d.modes.some(m => m.id === 'M')));
-    s.missionIdx = i; this.host.onChange(); this.dlg.close(); this.host.launch();
+    chooseMission(this.host.state, i); this.host.onChange(); this.dlg.close(); this.host.launch();
   }
-  private canManual() { return DRONES[this.host.state.droneIdx].modes.some(m => m.id === 'M'); }
+  private canManual() { return hasManual(this.host.state.droneIdx); }
 
   act(a: string) {
     const s = this.host.state;
@@ -155,14 +162,12 @@ export class Hub {
     this.$('.first').textContent = log.flights ? '' : `First time? Press Fly. ${isTouch ? 'You steer with both thumbs.' : 'The keys show up on the screen.'}`;
     this.sub(); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }
-  private startMode() { const d = DRONES[this.host.state.droneIdx], v = settings.v.startMode; return d.modes.find(m => m.id === v) ?? d.modes.find(m => m.id === 'N')!; }
-  /** What the big button will do, in small print. */
-  private sub() { const w = OPTIONS.find(o => o.key === 'weather')!; this.$('.launch span').textContent = `Free ride, ${this.startMode().name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; }
+  private sub() { this.$('.launch span').textContent = flyLine(this.host.state.droneIdx); }
   private setup() {
-    const d = DRONES[this.host.state.droneIdx], view = settings.v.view === 'los' ? 'los' : 'fpv', start = this.startMode(), w = OPTIONS.find(o => o.key === 'weather')!;
-    const row = (name: string, help: string, s: string) => `<div class="or"><div><b>${name}</b><p>${help}</p></div>${s}</div>`, HELP: Record<string, string> = { N: 'Normal is calm and stops when you let go.', S: 'Sport is fast and brakes late.', M: 'Manual does nothing for you. For flips and dives.' };
+    const d = DRONES[this.host.state.droneIdx], view = settings.v.view === 'los' ? 'los' : 'fpv', start = startModeOf(this.host.state.droneIdx), w = OPTIONS.find(o => o.key === 'weather')!;
+    const row = (name: string, help: string, s: string) => `<div class="or"><div><b>${name}</b><p>${help}</p></div>${s}</div>`;
     this.dlg.querySelector('.db')!.innerHTML = row('View', view === 'los' ? 'You stand on the ground and watch the drone.' : 'You see what the drone camera sees.', seg('view', VIEWS.map(([v, n]) => [v, n, view === v, false])))
-      + row('Flight mode', HELP[start.id] ?? '', seg('startMode', d.modes.filter(x => x.id !== 'C').map(x => [x.id, x.name, start.id === x.id, false])))
+      + row('Flight mode', MODE_HELP[start.id] ?? '', seg('startMode', d.modes.filter(x => x.id !== 'C').map(x => [x.id, x.name, start.id === x.id, false])))
       + row('Weather', 'Rain brings more wind.', seg('weather', w.names.map((n, i) => [String(i), n, settings.v.weather === w.choices[i], false])))
       + '<div class="done"><button type="button" data-a="settings">All settings</button><button type="button" class="launch" data-a="launch"><b>Fly</b></button></div>';
   }

@@ -340,7 +340,7 @@ rig.add(remote);
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
     onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
-    race: () => party?.inRoom ? { text: party.canStart ? `Room ${party.code} · ${party.players.size} pilots · Start race` : `Room ${party.code} · ${party.players.size} in · ${party.isHost ? 'waiting for friends' : 'host starts the race'}`, start: party.canStart ? raceAgain : null } : null
+    race: () => party?.inRoom ? { name: party.canStart ? 'Start race' : `Room ${party.code}`, text: party.canStart ? `${party.players.size} pilots are here` : party.isHost ? 'Waiting for friends' : 'The host starts it', start: party.canStart ? raceAgain : null } : null
   });
   applyQuality();
   world.setWeather(settings.v.weather as 'clear');
