@@ -77,3 +77,7 @@
 .touch body.jet #touch .tops { left: calc(var(--l) + 56px); justify-content: flex-end; gap: 6px; pointer-events: none; }
 @media (max-width: 400px) { .touch body.jet #touch .tops button { min-width: 0; padding: 0 8px; font-size: 13px; } }
 @media (orientation: landscape) and (max-height: 500px) { .touch body.plane #menu > .go { flex-wrap: nowrap; } .touch body.plane #menu > .go button { padding: 0 14px; white-space: nowrap; } }
+/* where a DJI remote can be connected, the way in must be there even with the phone sideways */
+.touch.serial #hub [data-a=ctl] { display: inline-block; }
+@media (orientation: landscape) { .touch.serial #hub .logo { font-size: 0; } .touch.serial #hub nav button, .touch.serial #hub nav a { padding: 0 6px; } }
+@media (orientation: landscape) and (max-width: 760px) { .touch.serial #hub nav button, .touch.serial #hub nav a { padding: 0 3px; font-size: 12px; } .touch.serial #hub header { gap: 4px; } .touch.serial #hub .citychip { font-size: 12px; padding: 0 8px; white-space: nowrap; } .touch.serial #hub .logo { display: none; } }

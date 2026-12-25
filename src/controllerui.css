@@ -14,3 +14,4 @@
   dialog[open] { animation: pop .24s cubic-bezier(.2,.9,.3,1); } dialog[open]::backdrop { animation: fade .24s; } #ctl .in { animation: rise .3s both; } #ctl .none svg { animation: nudge 1.8s ease-in-out infinite; } #ctltoast { animation: rise .35s cubic-bezier(.2,.9,.3,1); }
   @keyframes pop { from { opacity: 0; transform: translateY(14px) scale(.97); } } @keyframes fade { from { opacity: 0; } } @keyframes rise { from { opacity: 0; transform: translateY(12px); } } @keyframes slide { from { opacity: 0; transform: translateX(-22px); } } @keyframes slideR { from { opacity: 0; transform: translateX(22px); } } @keyframes nudge { 50% { transform: rotate(-5deg) translateY(-3px); } }
 }
+#ctl .dji { border-bottom: 1px solid var(--line); margin-bottom: 14px; padding-bottom: 14px; } #ctl .dji p { margin: 0 0 10px; font-size: 14px; } #ctl .dji .bad { color: #ffb4a3; } #ctl .dji button { min-height: 44px; padding: 0 18px; }
