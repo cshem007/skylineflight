@@ -1,0 +1,12 @@
+#qchat { position: fixed; left: max(14px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 58px); z-index: 7; display: grid; justify-items: start; gap: 8px; pointer-events: none; } #qchat[hidden], #qchat [hidden] { display: none; }
+#qchat button { pointer-events: auto; min-height: 48px; border: 1px solid rgba(255,255,255,.3); border-radius: 12px; background: rgba(6,12,18,.82); color: #fff; font: 600 15px var(--display); cursor: pointer; } #qchat button:hover { background: #14506a; } #qchat button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#qchat .tog { width: 48px; padding: 0; display: grid; place-items: center; } #qchat .tog[aria-expanded=true] { background: #14506a; border-color: var(--cyan); }
+#qchat .lines { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } #qchat .lines button { padding: 0 14px; text-align: left; } #qchat kbd { display: inline-block; min-width: 14px; margin-right: 8px; color: var(--cyan); font: 600 14px var(--mono); } .touch #qchat kbd { display: none; }
+#qchat .feed { display: grid; justify-items: start; gap: 4px; } #qchat p { margin: 0; max-width: min(340px, 60vw); padding: 7px 12px; border-radius: 10px; background: rgba(6,12,18,.82); color: #fff; font: 500 15px/1.35 var(--display); transition: opacity .4s; } #qchat p.out { opacity: 0; } #qchat p b { margin-right: 4px; }
+@media (max-height: 460px) { #qchat:has(.lines:not([hidden])) .feed { display: none; } #qchat .lines { position: absolute; left: 58px; top: 0; grid-template-columns: repeat(4, auto); } #qchat .lines button { white-space: nowrap; padding: 0 12px; } }
+@media (prefers-reduced-motion: reduce) { #qchat p { transition: none; } }
+/* computer: above the Menu button, clear of the flight numbers */
+html:not(.touch) #qchat { left: auto; right: 16px; top: auto; bottom: 76px; justify-items: end; } html:not(.touch) #qchat .feed { order: -1; justify-items: end; } html:not(.touch) #qchat .tog { order: 1; }
+/* phone held upright: below the numbers and the race line */
+@media (orientation: portrait) { .touch #qchat { top: calc(max(10px, env(safe-area-inset-top)) + 176px); } }
+#qchat:has(.lines:not([hidden])) .feed { display: none; }

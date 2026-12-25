@@ -1,10 +1,11 @@
 import qrcode from 'qrcode-generator';
 import { DRONES } from '../drones';
+import { esc, phraseButtons } from './chat';
 import { cleanCode, newCode, MAX, type Party } from './party';
 import './room.css';
 
 export interface RoomHost { drone(): number; setDrone(i: number): void; cityName(): string; city(): void; own(): boolean; weather(): string; start(): void; busy(): boolean }
-const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const top = (d: (typeof DRONES)[number]) => Math.round(Math.max(...d.modes.map(m => m.vmax)) * 3.6), heavy = (d: (typeof DRONES)[number]) => d.mass >= 1 ? `${+d.mass.toFixed(1)} kg` : `${Math.round(d.mass * 1000)} g`;
 
 /** "Race friends": make a room, join one, see who is in, start. */
 export class RoomDialog {
@@ -12,9 +13,9 @@ export class RoomDialog {
   private $ = <T extends HTMLElement>(s: string) => this.dlg.querySelector(s) as T;
   constructor(private party: Party, private host: RoomHost) {
     this.dlg.id = 'roomdlg'; this.dlg.innerHTML = '<div class="dh"><h2 tabindex="-1" autofocus>Race friends</h2><button type="button" data-r="close" aria-label="Close">✕</button></div><div class="rb"></div>'; document.body.append(this.dlg);
-    this.dlg.addEventListener('click', e => { if (e.target === this.dlg) { this.dlg.close(); return; } const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.r) this.act(b.dataset.r); });
+    this.dlg.addEventListener('click', e => { if (e.target === this.dlg) { this.dlg.close(); return; } const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.r) this.act(b.dataset.r); else if (b?.dataset.say) party.say(+b.dataset.say); else if (b?.dataset.swap) { const l = party.chat[+b.dataset.swap]; if (l) party.accept(l); } else if (b?.dataset.d) { const i = +b.dataset.d; if (party.holder(i)) party.ask(i); else { host.setDrone(i); party.hello(); } } });
     this.dlg.addEventListener('submit', e => { e.preventDefault(); this.act('join'); });
-    this.dlg.addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.name === 'name') party.setName(t.value); else if (t.name === 'drone') { host.setDrone(+t.value); party.hello(); } else if (t.name === 'bump') party.setBump(t.checked); });
+    this.dlg.addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.name === 'name') party.setName(t.value); else if (t.name === 'bump') party.setBump(t.checked); else if (t.name === 'fair') party.setFair(t.checked); });
     this.dlg.addEventListener('keydown', e => e.stopPropagation());      // typing a code must not fly the drone
   }
   get open() { return this.dlg.open; }
@@ -37,13 +38,20 @@ export class RoomDialog {
     if (view !== this.view) { this.view = view; this.listKey = ''; this.$('.rb').innerHTML = view === 'in' ? this.inside() : view === 'joining' ? '<p class="wait">Opening the room…</p>' : this.outside(); }
     if (view !== 'in') { if (view === 'off') this.say(p.note); return; }
     this.say(p.note);
-    const key = JSON.stringify([p.link, p.isHost, p.state.bump, p.state.phase, p.canStart, p.list.map(x => [x.id, x.name, x.drone, x.here, Math.round(x.rtt / 20)]), this.host.cityName()]); if (key === this.listKey) return; const link = !this.listKey || !this.listKey.includes(p.link); this.listKey = key;
+    const key = JSON.stringify([p.link, p.isHost, p.state.bump, p.state.fair, p.state.phase, p.canStart, p.chat.length, p.chat.map(l => p.open(l)), p.list.map(x => [x.id, x.name, x.drone, x.here, Math.round(x.rtt / 20)]), this.host.cityName()]); if (key === this.listKey) return; const link = !this.listKey || !this.listKey.includes(p.link); this.listKey = key;
     if (link) this.qr(p.link);
     this.$('.who').innerHTML = p.list.map(x => `<li><i style="background:${p.color(x.id)}"></i><b>${esc(x.name)}</b><span>${x.id === p.me ? 'you' : ''}${x.id === p.hostId ? `${x.id === p.me ? ', ' : ''}host` : ''}</span><span>${DRONES[x.drone].name}</span><span class="ms">${!x.here ? 'on the title page' : x.id === p.me ? '' : x.rtt ? `${Math.max(1, Math.round(x.rtt / 2))} ms` : ''}</span></li>`).join('');
     this.$('.cnt').textContent = `${p.players.size} of ${MAX} pilots`; this.$('.where').textContent = this.host.cityName();
+    this.drones(); const log = this.$('.log'); log.innerHTML = p.chat.slice(-6).map(l => `<li><b style="color:${l.color}">${esc(l.name)}</b> ${esc(l.text)}${p.open(l) ? `<button type="button" data-swap="${p.chat.indexOf(l)}">Swap</button>` : ''}</li>`).join('') || '<li class="none">Tap a line to say it to everybody.</li>';
+    const f = this.$<HTMLInputElement>('[name=fair]'); f.checked = p.state.fair; f.disabled = !p.isHost || p.state.phase === 'race';
     const b = this.$<HTMLInputElement>('[name=bump]'); b.checked = p.state.bump; b.disabled = !p.isHost; this.$('[data-r=city]').hidden = !p.isHost;
     const s = this.$<HTMLButtonElement>('[data-r=start]'); s.hidden = !p.isHost; s.disabled = !p.canStart;
     this.$('.hint').textContent = !p.players.get(p.me)?.here ? 'Close this window and press Enter VR (or Fly). You are ready once you are in.' : p.state.phase === 'race' ? 'A race is running. You fly in the next one.' : p.isHost ? p.players.size < 2 ? 'Send the link or the code to a friend. You can start when somebody is in.' : '' : 'The host starts the race.';
+  }
+  /** Every drone once: yours is lit, the ones others fly carry their name. */
+  private drones() {
+    const p = this.party, me = p.players.get(p.me)?.drone ?? this.host.drone();
+    DRONES.forEach((d, i) => { const b = this.$<HTMLButtonElement>(`[data-d="${i}"]`), h = p.holder(i); b.setAttribute('aria-pressed', String(i === me)); b.classList.toggle('taken', !!h); b.style.setProperty('--c', h ? p.color(h.id) : 'transparent'); b.querySelector('small')!.textContent = h ? `${h.name} has it. Ask to swap` : i === me ? 'You fly this one' : `${heavy(d)}, ${top(d)} km/h`; b.title = d.line ?? d.cls; });
   }
   private name() { return `<label>Your name<input name="name" maxlength="14" autocomplete="off" value="${esc(this.party.name)}"></label>`; }
   private outside() {
@@ -55,8 +63,10 @@ export class RoomDialog {
   private inside() {
     return `<div class="top"><div class="code"><span>Room code</span><strong>${esc(this.party.code)}</strong><div class="row"><button type="button" data-r="copy">Copy link</button>${'share' in navigator ? '<button type="button" data-r="share">Share</button>' : ''}</div></div><div class="qr" aria-label="QR code of the room link"></div></div>
 <h3 class="cnt"></h3><ul class="who" aria-live="polite"></ul><p class="note" role="status" hidden></p>
-<div class="set">${this.name()}<label>Your drone<select name="drone">${DRONES.map((d, i) => `<option value="${i}"${i === this.host.drone() ? ' selected' : ''}>${d.name} · ${Math.round(d.mass * 1000)} g · ${Math.round(Math.max(...d.modes.map(m => m.vmax)) * 3.6)} km/h</option>`).join('')}</select></label></div>
-<div class="set"><div>City <b class="where"></b> <button type="button" data-r="city">Change city</button></div><label class="chk"><input type="checkbox" name="bump"> Drones can bump each other</label></div>
+<h3>Quick chat</h3><ul class="log" aria-live="polite"></ul><div class="phr">${phraseButtons()}</div>
+<h3>Your drone</h3><p>One of each. If somebody has the one you want, tap it to offer a swap.</p><div class="dgrid">${DRONES.map((d, i) => `<button type="button" data-d="${i}"><img src="./drones/${d.id}.webp" alt="" width="240" height="150" loading="lazy"><b>${d.name}</b><small></small></button>`).join('')}</div>
+<label class="chk"><input type="checkbox" name="fair"> Even speeds: every drone is about as fast, so the pilot decides</label>
+<div class="set">${this.name()}<span></span></div><div class="set"><div>City <b class="where"></b> <button type="button" data-r="city">Change city</button></div><label class="chk"><input type="checkbox" name="bump"> Drones can bump each other</label></div>
 <div class="end"><button type="button" data-r="leave">Leave room</button><p class="hint"></p><button type="button" class="go" data-r="start">Start race</button></div>`;
   }
   private qr(text: string) {

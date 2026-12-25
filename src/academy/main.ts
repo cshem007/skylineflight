@@ -3,7 +3,8 @@ import { FlightModel } from '../flight';
 import { Input } from '../input';
 import { MotorSound } from '../audio';
 import { Goggles } from '../goggles';
-import { buildDrone, spinProps, type DroneModel } from '../models';
+import { buildDrone } from '../fleet';
+import { spinProps, type DroneModel } from '../models';
 import { drawHud, menuRects, type HudState, type Menu } from '../hud';
 import { settings, qualityPreset } from '../settings';
 import { inspectGlb } from '../worldimport';
@@ -473,8 +474,8 @@ const STEP = 1 / 120, before = new THREE.Vector3(), after = new THREE.Vector3(),
 
 async function enterFly(sp: Space | null) {
   let d = BAG.find(x => x.id === profile.drone) ?? WHOOP;
-  // a 65 mm whoop cannot hold position in outdoor wind: outside, the Neo flies instead (the bag choice is kept for indoors)
-  if (outdoor && d.id === 'whoop') { d = BAG.find(x => x.id === 'neo') ?? d; say('Outside the whoop is too light for the wind, so you fly the Neo.', 5); }
+  // a 65 mm whoop cannot hold position in outdoor wind: outside, the Pebble flies instead (the bag choice is kept for indoors)
+  if (outdoor && d.id === 'whoop') { d = BAG.find(x => x.id === 'pebble') ?? d; say('Outside the whoop is too light for the wind, so you fly the Pebble.', 5); }
   returnTo = { feet: walker.feet.clone(), yaw: walker.yaw };
   await fade(() => {
     flySpace = sp;
@@ -484,7 +485,7 @@ async function enterFly(sp: Space | null) {
     const si = d.modes.findIndex(m => m.id === settings.v.startMode); if (si >= 0) fm.modeIdx = si;
     droneCam.fov = Math.min(d.vfov, 100); droneCam.updateProjectionMatrix();
     if (droneMesh) scene.remove(droneMesh);
-    droneMesh = buildDrone(d.id === 'whoop' ? 'neo' : d.id); if (d.id === 'whoop') droneMesh.scale.setScalar(0.7); droneMesh.visible = false; scene.add(droneMesh);
+    droneMesh = buildDrone(d.id === 'whoop' ? 'pip' : d.id); droneMesh.visible = false; scene.add(droneMesh);
     startMission();
     state = 'fly'; menuOpen = false; tablet.visible = false; promptSprite.visible = false; arc.visible = false; arcTarget.visible = false;
     if (document.pointerLockElement) document.exitPointerLock();

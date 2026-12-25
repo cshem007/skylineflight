@@ -12,6 +12,7 @@ import { anyDialog } from './controllerui';
 export interface HubState { droneIdx: number; missionIdx: number }
 export interface HubHost {
   state: HubState;
+  /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
   onChange(): void;                 // drone or mission changed (swap the 3D model, save)
   launch(): void;
   openMap(): void;
@@ -33,7 +34,6 @@ export const MISSIONS: M[] = [
   { id: 'route', name: 'My route', text: 'Fly the waypoints you placed on the map.' },
   { id: 'freestyle', name: 'Freestyle Skypark', text: 'A floating arena for flips, dives and combos.', manual: true }
 ];
-export const LINE: Record<string, string> = { avata2: 'Ducted FPV. Built for gaps and dives.', mini4pro: 'Light camera drone with obstacle braking.', mavic3pro: 'Heavy, fast and steady.', neo: 'Tiny and fully guarded. Weak in wind.' };
 const VIEWS: [SettingsValues['view'], string][] = [['fpv', 'FPV'], ['los', 'Line of sight']];
 const seg = (key: string, items: [string, string, boolean, boolean][]) => `<div class="seg" role="group">${items.map(([v, n, on, off]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${on}"${off ? ' disabled' : ''}>${n}</button>`).join('')}</div>`;
 const time = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h} h ` : ''}${m} min`; };
@@ -48,8 +48,10 @@ export function logbookHtml() {
 
 const hasManual = (i: number) => DRONES[i].modes.some(m => m.id === 'M');
 /** Freestyle needs a drone with Manual mode: take the first one that has it. */
-export function chooseMission(s: HubState, i: number) { if (MISSIONS[i].manual && !hasManual(s.droneIdx)) s.droneIdx = Math.max(0, DRONES.findIndex((_, k) => hasManual(k))); s.missionIdx = i; }
+export function chooseMission(s: HubState, i: number, free: (k: number) => boolean = () => true) { if (MISSIONS[i].manual && !hasManual(s.droneIdx)) s.droneIdx = Math.max(0, DRONES.findIndex((_, k) => hasManual(k) && free(k))); s.missionIdx = i; }
 export const MODE_HELP: Record<string, string> = { N: 'Normal is calm and stops when you let go.', S: 'Sport is fast and brakes late.', M: 'Manual does nothing for you. For flips and dives.' };
+/** The next drone nobody else in your room flies. */
+export function nextDrone(i: number, d: number, free: (k: number) => boolean = () => true) { const n = DRONES.length; let k = i; do k = (k + d + n) % n; while (k !== i && !free(k)); return k; }
 export const startModeOf = (droneIdx: number) => { const d = DRONES[droneIdx]; return d.modes.find(m => m.id === settings.v.startMode) ?? d.modes.find(m => m.id === 'N')!; };
 /** What the big button will do, in small print. */
 export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `Free ride, ${startModeOf(droneIdx).name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; };
@@ -108,13 +110,13 @@ export class Hub {
   press() { (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#hubdlg [data-m]')?.click(); }
   /** Straight into a mission. */
   private play(i: number) {
-    chooseMission(this.host.state, i); this.host.onChange(); this.dlg.close(); this.host.launch();
+    chooseMission(this.host.state, i, this.host.free); this.host.onChange(); this.dlg.close(); this.host.launch();
   }
   private canManual() { return hasManual(this.host.state.droneIdx); }
 
   act(a: string) {
     const s = this.host.state;
-    if (a === 'prev' || a === 'next') this.pick('droneIdx', (s.droneIdx + (a === 'next' ? 1 : -1) + DRONES.length) % DRONES.length);
+    if (a === 'prev' || a === 'next') this.pick('droneIdx', nextDrone(s.droneIdx, a === 'next' ? 1 : -1, this.host.free));
     else if (a === 'launch') this.play(0);
     else if (a === 'map') { this.dlg.close(); this.host.openMap(); } else if (a === 'race') this.host.race?.open();
     else if (a === 'missions') { this.dialog('Missions', 'missions', b => this.missions(b)); (this.dlg.querySelector<HTMLElement>(`[data-m="${this.host.state.missionIdx || 1}"]`))?.focus(); }
@@ -136,7 +138,7 @@ export class Hub {
     const d = DRONES[this.host.state.droneIdx];
     b.innerHTML = `<div class="mgrid">${MISSIONS.map((m, i) => {
       if (!i) return ''; const md = log.medals[m.id], best = bestOf(m.id, d.id), sw = m.manual && !this.canManual();
-      return `<button type="button" data-m="${i}">${icon(m.id, 30)}<b>${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</b><span>${m.text}${sw ? ' <em>Switches you to the Avata 2.</em>' : ''}</span>${best ? `<small>Your best: ${best}</small>` : ''}</button>`;
+      return `<button type="button" data-m="${i}">${icon(m.id, 30)}<b>${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</b><span>${m.text}${sw ? ' <em>Switches you to an FPV drone.</em>' : ''}</span>${best ? `<small>Your best: ${best}</small>` : ''}</button>`;
     }).join('')}</div><button type="button" class="map" data-a="map"><canvas width="560" height="200"></canvas><span><b>Plan your route on the map</b><i class="route"></i></span></button>`;
     b.querySelector('.route')!.textContent = this.host.drawMap(b.querySelector('canvas')!);
   }
@@ -158,7 +160,7 @@ export class Hub {
     const d = DRONES[this.host.state.droneIdx];
     this.$('.vrbtn').hidden = !this.vr; const r = this.el.querySelector('.racebtn b'); if (r) r.textContent = this.host.race!.label();
     const top = Math.max(...d.modes.map(m => m.vmax));
-    this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${LINE[d.id] ?? d.cls} Up to ${Math.round(top * 3.6)} km/h.</p>`;
+    this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${d.line ?? d.cls} Up to ${Math.round(top * 3.6)} km/h.</p>`;
     this.$('.first').textContent = log.flights ? '' : `First time? Press Fly. ${isTouch ? 'You steer with both thumbs.' : 'The keys show up on the screen.'}`;
     this.sub(); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }

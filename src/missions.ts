@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { World } from './world';
 import type { FlightModel } from './flight';
-import { buildDrone, type DroneModel } from './models';
+import { buildDrone } from './fleet';
+import type { DroneModel } from './models';
 import type { Medal } from './logbook';
 
 export interface MissionEnv {

@@ -3,7 +3,7 @@ import { CAPITALS, chosenCapital, setCapital } from './capital';
 import { CityPicker } from './citypicker';
 import * as THREE from 'three';
 import { World, ALT_LIMIT } from './world';
-import { DRONES } from './drones';
+import { DRONES, fair } from './drones';
 import { FlightModel } from './flight';
 import { Input } from './input';
 import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu, drawTouchHud } from './hud';
@@ -17,7 +17,8 @@ import { log, book } from './logbook';
 import type { CustomWorld } from './world';
 import { planFromHash, loadPlanLocal, savePlanLocal, type Plan, type PlanWp } from './plan';
 import { MotorSound } from './audio';
-import { aimGimbal, buildDrone, freeModel, buildRemote, setReflections, spinProps, type DroneModel } from './models';
+import { aimGimbal, freeModel, buildRemote, setReflections, spinProps, type DroneModel } from './models';
+import { buildDrone } from './fleet';
 import { VrHub, type Brief } from './vrhub';
 import { createMission, setMissionWorld, PhotoHunt, type Mission, type MissionEnv, type Waypoint } from './missions';
 import { settings, qualityPreset, guard } from './settings';
@@ -25,9 +26,10 @@ import { Life } from './life';
 import { Deck } from './deck';
 import { Post } from './post';
 import { asked, modeCards, openModes } from './modes';
-import { cleanCode, codeFromLink, Party } from './race/party';
+import { PHRASES, cleanCode, codeFromLink, Party } from './race/party';
 import { RaceRun, Rivals, type Hit } from './race/race';
 import { RoomDialog } from './race/room';
+import { QuickChat } from './race/chat';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -97,7 +99,6 @@ const getDeck = () => { if (!deck) { deck = new Deck(goggles, studioTex()); deck
 const rp = new THREE.Vector3(), rq = new THREE.Quaternion(), pp = new THREE.Vector3(), pq = new THREE.Quaternion(); let ry = 0, py = 0, bank = 0, fovK = 0, shakeT = 0, introT = 9, flown = false, airT = 0;
 let autoRthDone = false;
 const pilot = new THREE.Vector3();
-const VISUAL_RANGE: Record<string, number> = { avata2: 300, mini4pro: 220, mavic3pro: 400, neo: 140 };
 const los = { visible: true, reason: null as string | null, lostFor: 0, dist: 0 };
 
 const shadowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
@@ -179,13 +180,14 @@ addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-a=
 const fadeEl = document.createElement('div'); fadeEl.id = 'fade'; document.body.appendChild(fadeEl);
 /** Out of black: every change of scene on a screen. */
 function fadeIn() { if (renderer.xr.isPresenting) return; fadeEl.classList.remove('go'); void fadeEl.offsetWidth; fadeEl.classList.add('go'); }
-const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringify(pickState)); } catch { /* ignore */ } };
+const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringify(pickState)); } catch { /* ignore */ } if (party?.inRoom && party.players.get(party.me)?.drone !== pickState.droneIdx) party.hello(); };
+const free = (i: number) => !party?.holder(i);
 /** Runs during the 3 s briefing: builds the drone model, compiles shaders, builds the mission course. */
 let prepared = false;
 function prepareFlight() {
   prepared = false;
   const d = DRONES[cfg.droneIdx], t0 = performance.now();
-  fm.setDrone(d); world.setDroneRadius(d.radius);
+  fm.setDrone(cfg.race !== undefined && party?.state.fair ? fair(d) : d); world.setDroneRadius(d.radius);
   const si = d.modes.findIndex(m => m.id === settings.v.startMode); if (si >= 0) fm.modeIdx = si;
   if (mission?.id === 'freestyle') { const mi = d.modes.findIndex(m => m.id === 'M'); if (mi >= 0) fm.modeIdx = mi; }      // Settings: start in Normal / Sport / Manual
   resetToHome(); gimbal = 0; fm.battery = 1;
@@ -328,7 +330,7 @@ rig.add(remote);
   flat.onClose = () => { if (state === 'hub') hub!.show(); };
   const picker = new CityPicker(cap?.id ?? (customW ? 'own' : ''), async id => { if (customW) await clearCustomWorld(); setCapital(id); location.reload(); });
   hub = new Hub({
-    state: pickState, onChange: () => { savePick(); swapHero(); },
+    state: pickState, free, onChange: () => { savePick(); swapHero(); },
     launch: () => { sound.start(); goFullscreen(); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
     race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `Room ${party.code} · ${party.players.size}` : 'Race friends' },
@@ -338,9 +340,9 @@ rig.add(remote);
   if (!DESK_PAGE) setupRace(!!customW, cap?.name ?? 'Meridian', () => picker.open(), linkedRoom);
   if (vrSupported) vr = new VrHub(renderer, rig, {
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
-    onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), start: () => { launchQueued = true; }, back: goHome,
+    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
-    race: () => party?.inRoom ? { name: party.canStart ? 'Start race' : `Room ${party.code}`, text: party.canStart ? `${party.players.size} pilots are here` : party.isHost ? 'Waiting for friends' : 'The host starts it', start: party.canStart ? raceAgain : null } : null
+    race: () => party?.inRoom ? { name: party.canStart ? 'Start race' : `Room ${party.code}`, text: party.canStart ? `${party.players.size} pilots are here` : party.isHost ? 'Waiting for friends' : 'The host starts it', start: party.canStart ? raceAgain : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
   });
   applyQuality();
   world.setWeather(settings.v.weather as 'clear');
@@ -370,7 +372,7 @@ function recenterImmersive() {
 }
 
 /* ---------- racing friends ---------- */
-let party: Party | null = null, rivals: Rivals | null = null, roomUi: RoomDialog | null = null, shout = '', shoutT = 0, beeped = 0;
+let party: Party | null = null, rivals: Rivals | null = null, roomUi: RoomDialog | null = null, shout = '', shoutT = 0, beeped = 0, qchat: QuickChat | null = null, talking = false;
 const lastShove = new Map<string, number>(), RELOADED = 'skyline.room.city';
 const racing = () => mission instanceof RaceRun ? mission : null;
 const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : createMission(cfg.missionIdx, cfg.waypoints);
@@ -378,7 +380,9 @@ let joinRoom = (_code: string) => { };
 function setupRace(own: boolean, cityName: string, city: () => void, linked: string) {
   const P = party = new Party(() => WORLD_ID, () => pickState.droneIdx, settings.v.weather); rivals = new Rivals(P, world); let label = '';
   roomUi = new RoomDialog(P, { drone: () => pickState.droneIdx, setDrone: i => { pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } }, cityName: () => cityName, city, own: () => own, weather: () => settings.v.weather, start: raceAgain, busy: () => state === 'flight' });
-  P.onChange = () => { if (roomUi!.open) roomUi!.render(); const l = `${P.status}${P.code}${P.players.size}${P.canStart}`; if (l !== label) { label = l; if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); } if (P.inRoom && !P.isHost && P.state.order.length && settings.v.weather !== P.state.weather) settings.set('weather', P.state.weather as 'clear'); };
+  P.onDrone = (i, holder, swapped) => { const mid = state === 'flight' || state === 'briefing'; if (holder) P.note = swapped ? `Swapped with ${holder.name}. You fly the ${DRONES[i].name} now.` : `${holder.name} has the ${DRONES[pickState.droneIdx].name}. You fly the ${DRONES[i].name}.`; pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } else if (!mid) vr?.reload(); };
+  qchat = new QuickChat(P); P.onChat = l => { if (l.from !== P.me) sound.chat(); if (!roomUi!.open) qchat!.add(l); if (renderer.xr.isPresenting && state === 'flight') say(`${l.name}: ${l.text}`, 3.5); };
+  P.onChange = () => { if (roomUi!.open) roomUi!.render(); const l = `${P.status}${P.code}${P.players.size}${P.canStart}${P.state.drones}${P.chat.length}`; if (l !== label) { label = l; if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); } if (P.inRoom && !P.isHost && P.state.order.length && settings.v.weather !== P.state.weather) settings.set('weather', P.state.weather as 'clear'); };
   P.onGrid = slot => { const old = racing(); if (old) old.done = true; $('menu').hidden = true; onLaunch({ ...pickState, view: settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view === 'los' ? 'fpv' : settings.v.view, waypoints: [], race: slot }); launchQueued = true; };
   P.onAbort = () => { if (racing() && !racing()!.done) goHome(); };
   P.onCourse = rows => { racing()?.course(rows); beeped = 4; };
@@ -394,7 +398,7 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   joinRoom = c => { if (own) { P.status = 'error'; P.note = 'That link is for a race room in one of the built-in cities. You are in your own imported world: leave it in Settings first.'; return; } void P.enter(cleanCode(c), false); if (state === 'hub' || isQuest) roomUi!.show(); };
   const back = Party.remembered(); if (linked && linked !== back?.code) joinRoom(linked); else if (back && !own) void P.enter(back.code, back.host);
 }
-function say(t: string) { shout = t; shoutT = 2.2; }
+function say(t: string, sec = 2.2) { shout = t; shoutT = sec; }
 /** Start (or start again): only the host, only when nobody is still racing. Any other mission simply restarts. */
 function raceAgain() { if (mission && !racing() && mission.done) retryMission(); else party?.start(); }
 /** Onto the grid, or back in the air at the last ring. */
@@ -427,7 +431,8 @@ let menuOpen = false, menuSel = 0, crashT = 0, hitBy = '', rest = 0;
 interface MenuItem { label: string; act: () => void }
 function menuItems(): MenuItem[] {
   const it: MenuItem[] = [], rr = racing();
-  if (rr) { if (fm.phase !== 'crashed') it.push({ label: 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); it.push({ label: 'Leave the race', act: goHome }); return it; }
+  if (rr && talking) return [...[3, 5, 4, 0, 2].map(i => ({ label: PHRASES[i], act: () => { party!.say(i); talking = menuOpen = false; } })), { label: 'Back', act: () => { talking = false; menuSel = 0; } }];
+  if (rr) { if (fm.phase !== 'crashed') it.push({ label: 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push({ label: 'Leave the race', act: goHome }); return it; }
   if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
   it.push({ label: fm.phase === 'crashed' ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
   it.push({ label: 'Restart mission', act: retryMission });
@@ -435,7 +440,7 @@ function menuItems(): MenuItem[] {
   return it;
 }
 function menuModel(): Menu | null {
-  if (!menuOpen || state !== 'flight') return null;
+  if (!menuOpen || state !== 'flight') { talking = false; return null; }
   const it = menuItems(); menuSel = Math.min(menuSel, it.length - 1);
   return { title: racing() ? 'THE RACE GOES ON' : fm.phase === 'crashed' ? hitBy || 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
 }
@@ -554,7 +559,7 @@ function simulate(dt: number) {
 
   const eye = tmp.copy(pilot).add(new THREE.Vector3(0, 1.7, 0)), toD = fm.pos.clone().sub(eye); los.dist = toD.length();
   const blocked = world.probe(eye, toD.clone().normalize(), los.dist) < los.dist - fm.drone.radius * 2;
-  const range = VISUAL_RANGE[fm.drone.id] ?? 250;
+  const range = fm.drone.sight ?? 250;
   los.visible = !blocked && los.dist <= range; los.reason = blocked ? 'BLOCKED' : los.dist > range ? 'TOO FAR' : null;
   los.lostFor = los.visible ? 0 : los.lostFor + dt;
   if (view === 'los' && !los.visible && fm.armed) addWarn(los.lostFor > 3 ? 'VLOS RULE BROKEN' : 'CAN’T SEE DRONE');
@@ -690,7 +695,7 @@ function frame(at?: number) {
   if (droneMesh) droneMesh.visible = view === 'los'; updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); if (introT < 1.7 && view === 'fpv' && !xr) intro(dt); else if (hudCanvas.style.opacity) hudCanvas.style.opacity = ''; world.updateFence(fm.pos); world.followSun(rp); watchFps(raw, xr);
 
   $('keys').hidden = xr || !!touch || menuOpen || !!mission?.done || view === 'los' || view === 'desk'; $('keys').classList.toggle('gone', flown); menuBtn.classList.toggle('calm', airT > 2);      // the key list leaves the moment you take off, and stays away
-  if (touch) phoneUi(xr); menuBtn.hidden = !(state === 'flight' && !xr && (!touch || view === 'desk') && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
+  qchat?.show(!!party?.inRoom && !xr && !roomUi!.open, state === 'flight' && !!racing()); if (touch) phoneUi(xr); menuBtn.hidden = !(state === 'flight' && !xr && (!touch || view === 'desk') && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
   if (xr) {
     if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
     const hudOn = ++hudTick % 2 === 0;
@@ -749,7 +754,7 @@ function frame(at?: number) {
       drawLosHud(hudCtx, hudCanvas.width, hudCanvas.height, {
         visible: los.visible, reason: los.reason, lostFor: los.lostFor, dist: los.dist, alt: fm.pos.y - fm.home.y, hs: fm.speedH(), battery: fm.battery,
         marker: { x: sx * W * dpr, y: sy * H * dpr, on }, pip: { x: px * dpr, y: (H - py - ph) * dpr, w: pw * dpr, h: ph * dpr },
-        mode: `${fm.mode.id} · ${fm.mode.name.toUpperCase()}`, warnings: warnings.filter(w => !w.startsWith('CAN') && !w.startsWith('VLOS')), banner, range: VISUAL_RANGE[fm.drone.id] ?? 250,
+        mode: `${fm.mode.id} · ${fm.mode.name.toUpperCase()}`, warnings: warnings.filter(w => !w.startsWith('CAN') && !w.startsWith('VLOS')), banner, range: fm.drone.sight ?? 250,
         extras: extras(losCam), menu: menuModel()
       }, touch ? hudCanvas.width / W : 0);
     }

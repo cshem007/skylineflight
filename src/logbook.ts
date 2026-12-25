@@ -5,7 +5,7 @@ const KEY = 'skyline.logbook', RANKS: [number, string][] = [[0, 'Cadet'], [300, 
 const WORTH: Record<Medal, number> = { bronze: 100, silver: 220, gold: 400 };
 export const MEDAL_COLOR: Record<Medal, string> = { gold: '#FFC94A', silver: '#D5DEE6', bronze: '#D98E52' };
 
-const load = (): Log => { const z: Log = { flights: 0, seconds: 0, metres: 0, crashes: 0, topSpeed: 0, xp: 0, medals: {}, recent: [] }; try { return { ...z, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return z; } };
+const load = (): Log => { const z: Log = { flights: 0, seconds: 0, metres: 0, crashes: 0, topSpeed: 0, xp: 0, medals: {}, recent: [] }; try { const l: Log = { ...z, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }, was: Record<string, string> = { 'Avata 2': 'Drift', 'Mini 4 Pro': 'Wren', 'Mavic 3 Pro': 'Magpie Pro', 'Neo': 'Pebble' }; l.recent = l.recent.map(r => ({ ...r, d: was[r.d] ?? r.d })); return l; } catch { return z; } };
 export const log = load();
 export function rank(xp = log.xp) { let i = 0; while (i < RANKS.length - 1 && xp >= RANKS[i + 1][0]) i++; const [a, name] = RANKS[i], next = RANKS[i + 1]; return { name, next: next?.[1] ?? null, progress: next ? (xp - a) / (next[0] - a) : 1, left: next ? next[0] - xp : 0 }; }
 

@@ -3,10 +3,12 @@ import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
-import { chooseMission, flyLine, LINE, MISSIONS, MODE_HELP, startModeOf, type HubState } from './hub';
+import { PHRASES, type Party } from './race/party';
+import { chooseMission, nextDrone, flyLine, MISSIONS, MODE_HELP, startModeOf, type HubState } from './hub';
 import { icon, mark } from './icons';
 import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
-import { buildDrone, freeModel, setReflections, spinProps, type DroneModel } from './models';
+import { buildDrone } from './fleet';
+import { freeModel, setReflections, spinProps, type DroneModel } from './models';
 import type { PlanWp } from './plan';
 
 // The VR home screen. You stand at the launch point in the real city, with one curved panel in front of you and the drone floating in front of it.
@@ -16,10 +18,11 @@ export interface VrHost {
   groundAt(x: number, z: number): number; controls(): [string, string][];
   onChange(): void; launch(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
   /** The race room, if you are in one: what the button says, and starting (null = you cannot start). */
-  race?(): { name: string; text: string; start: (() => void) | null } | null;
+  race?(): { name: string; text: string; start: (() => void) | null; party: Party; take(i: number): void } | null;
+  /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
 }
 export interface Brief { mission: string; objectives: string[]; ready: boolean }
-type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief';
+type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief' | 'room';
 /** Where Back goes. */
 const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu' };
 interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
@@ -69,6 +72,8 @@ export class VrHub {
   showBrief(b: Brief) { this.info = b; this.page = 'brief'; this.draw(); }
   recenter() { this.placed = 0; }
   redraw() { if (this.active) this.draw(); }
+  /** The drone was changed from outside. */
+  reload() { if (this.active) { this.swap(); this.draw(); } }
 
   private swap() {
     if (this.drone) freeModel(this.drone);
@@ -133,8 +138,8 @@ export class VrHub {
   private go(p: Page) { this.page = p; this.draw(); }
   private up_() { this.go(UP[this.page] ?? 'home'); }
   private missions() { this.cur = this.host.state.missionIdx || 1; this.go('missions'); }
-  private turn(d: number) { this.pick('droneIdx', (this.host.state.droneIdx + d + DRONES.length) % DRONES.length); }
-  private play(i: number) { const was = this.host.state.droneIdx; chooseMission(this.host.state, i); this.host.onChange(); if (was !== this.host.state.droneIdx) this.swap(); this.host.launch(); }
+  private turn(d: number) { this.pick('droneIdx', nextDrone(this.host.state.droneIdx, d, this.host.free)); }
+  private play(i: number) { const was = this.host.state.droneIdx; chooseMission(this.host.state, i, this.host.free); this.host.onChange(); if (was !== this.host.state.droneIdx) this.swap(); this.host.launch(); }
   /** An icon from the shared set, drawn once it has been decoded. */
   private pic(svg: string, x: number, y: number, size: number, color = CYAN) {
     const src = 'data:image/svg+xml,' + encodeURIComponent(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('currentColor', color)); let im = this.pics.get(src);
@@ -157,24 +162,24 @@ export class VrHub {
     const home = this.page === 'home', pw = home ? HOME : W; this.box((W - pw) / 2 + 2, 2, pw - 4, H - 4, 44, 'rgba(6,12,18,.9)', 'rgba(159,230,255,.28)');
     if (!home) {
       this.btn('Back', 48, 34, 170, 72, () => this.page === 'brief' ? this.host.back() : this.up_());
-      this.T({ home: '', missions: 'Missions', options: 'Flight options', menu: 'Menu', map: 'Route map', settings: 'Settings', log: 'Pilot logbook', brief: this.info?.mission ?? '' }[this.page], 250, 85, 42, INK, 'left', 700);
+      this.T({ home: '', missions: 'Missions', options: 'Flight options', menu: 'Menu', map: 'Route map', settings: 'Settings', log: 'Pilot logbook', room: `Room ${this.host.race?.()?.party.code ?? ''}`, brief: this.info?.mission ?? '' }[this.page], 250, 85, 42, INK, 'left', 700);
     }
     if (this.page === 'menu') this.T(n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), W - 56, 85, 42, INK, 'right', 700, MONO);
-    ({ home: () => this.home_(), missions: () => this.missions_(), options: () => this.options_(), menu: () => this.menu_(), map: () => this.map_(), settings: () => this.settings_(), log: () => this.log_(), brief: () => this.brief_() })[this.page](); this.tex.needsUpdate = true;
+    ({ home: () => this.home_(), missions: () => this.missions_(), options: () => this.options_(), menu: () => this.menu_(), map: () => this.map_(), settings: () => this.settings_(), log: () => this.log_(), room: () => this.room_(), brief: () => this.brief_() })[this.page](); this.tex.needsUpdate = true;
   }
   /** One question a newcomer has: what do I press to fly? Everything else is one step away. */
   private home_() {
     const s = this.host.state, d = DRONES[s.droneIdx], C = W / 2, X = C - 544, RW = 1088, rc = this.host.race?.() ?? null;
     this.pic(mark(96), X, 32, 72); this.T('Skyline FPV', X + 90, 84, 42, INK, 'left', 700); this.btn('Exit VR', X + RW - 390, 34, 185, 76, () => this.host.exitVR()); this.btn('Menu', X + RW - 185, 34, 185, 76, () => this.go('menu'));
     this.hits.push({ x: X, y: 130, w: RW, h: 390, on: () => {}, kind: 'spin' });                    // the real drone floats in front of this space
-    this.T(d.name, C, 616, 78, INK, 'center', 700, SANS, 780); this.T(LINE[d.id] ?? d.cls, C, 668, 32, SOFT, 'center', 400, SANS, 780);
+    this.T(d.name, C, 616, 78, INK, 'center', 700, SANS, 780); this.T(d.line ?? d.cls, C, 668, 32, SOFT, 'center', 400, SANS, 780);
     for (const [k, x, n] of [[-1, X, 'left'], [1, X + RW - 120, 'right']] as const) { this.btn('', x, 546, 120, 120, () => this.turn(k)); this.pic(icon(n, 96), x + 26, 572, 68, INK); }
     this.btn('', X, 704, RW - 240, 176, () => this.play(0), { go: true }); this.T('Fly', X + (RW - 240) / 2, 792, 72, '#1A1000', 'center', 700); this.T(flyLine(s.droneIdx), X + (RW - 240) / 2, 846, 32, '#1A1000', 'center', 500, SANS, RW - 290);
     this.btn('', X + RW - 220, 704, 220, 176, () => this.go('options')); this.pic(icon('options', 96), X + RW - 142, 728, 64, INK); this.T('Options', X + RW - 110, 846, 34, INK, 'center');
     const n = rc ? 3 : 2, w = (RW - 20 * (n - 1)) / n, at = (i: number) => X + i * (w + 20), y = 902, h = 186;
     this.card('missions', 'Missions', 'Rings, photos, tricks', at(0), y, w, h, () => this.missions());
     this.card('route', 'Plan a route', 'Place points on the map', at(1), y, w, h, () => this.map());
-    if (rc) this.card('race', rc.name, rc.text, at(2), y, w, h, rc.start, !!rc.start);
+    if (rc) this.card('race', rc.start ? 'Race room' : rc.name, rc.start ? rc.text : 'Pilots, drones and chat', at(2), y, w, h, () => this.go('room'), !!rc.start);
   }
   private map() { this.sel = this.host.route().length ? 0 : -1; this.go('map'); }
   private missions_() {
@@ -182,7 +187,7 @@ export class VrHub {
     MISSIONS.forEach((m, k) => {
       if (!k) return; const i = k - 1, x = 48 + (i % 3) * (w + 34), y = 190 + Math.floor(i / 3) * (h + 34), md = log.medals[m.id], best = bestOf(m.id, d.id), sw = m.manual && !d.modes.some(q => q.id === 'M');
       this.card(m.id, m.name, m.text, x, y, w, h, () => this.play(k), k === this.cur); if (md) { g.fillStyle = MEDAL_COLOR[md]; g.beginPath(); g.arc(x + w - 44, y + 50, 14, 0, 7); g.fill(); }
-      if (sw) this.T('Switches you to the Avata 2', x + 110, y + h - 40, 31, AMBER, 'left', 500, SANS, w - 130); else if (best) this.T(`Your best: ${best}`, x + 110, y + h - 40, 31, INK, 'left', 600, SANS, w - 130);
+      if (sw) this.T('Switches you to an FPV drone', x + 110, y + h - 40, 31, AMBER, 'left', 500, SANS, w - 130); else if (best) this.T(`Your best: ${best}`, x + 110, y + h - 40, 31, INK, 'left', 600, SANS, w - 130);
     });
     this.T('Point and pull the trigger, or use the stick and press A.', W / 2, 930, 32, SOFT, 'center', 500);
   }
@@ -195,6 +200,17 @@ export class VrHub {
     row(400, 'Flight mode', MODE_HELP[st] ?? '', d.modes.filter(x => x.id !== 'C').map(x => [x.name, st === x.id, false, set('startMode', x.id as 'N')]));
     row(620, 'Weather', 'Rain brings more wind.', wx.names.map((nm, i) => [nm, settings.v.weather === wx.choices[i], false, set('weather', wx.choices[i] as string)]));
     this.btn('Fly', 850, 880, 1116, 140, () => this.play(0), { go: true, size: 54 });
+  }
+  /** The race room: who flies what, quick chat, start. */
+  private room_() {
+    const rc = this.host.race?.() ?? null; if (!rc) { this.page = 'home'; this.home_(); return; } const P = rc.party, me = P.players.get(P.me), X = 712, w = 308, g = this.g;
+    this.T('Pilots', 56, 178, 34, SOFT); P.list.forEach((p, i) => { const y = 200 + i * 62; g.fillStyle = P.color(p.id); g.beginPath(); g.arc(72, y + 26, 11, 0, 7); g.fill(); this.T(p.id === P.me ? `${p.name} (you)` : p.name, 98, y + 38, 33, INK, 'left', 700, SANS, 280); this.T(DRONES[p.drone].name, 660, y + 38, 31, SOFT, 'right', 500, SANS, 260); });
+    this.T('Drones: one of each. Point at a taken one to offer a swap.', X, 178, 31, SOFT, 'left', 500, SANS, 1280);
+    DRONES.forEach((d, i) => { const x = X + (i % 4) * (w + 14), y = 200 + Math.floor(i / 4) * 122, h = P.holder(i), mine = me?.drone === i; this.box(x, y, w, 110, 14, mine ? '#14506A' : 'rgba(20,34,46,.9)', mine ? CYAN : h ? P.color(h.id) : LINEC); this.T(d.name, x + 20, y + 48, 34, h ? SOFT : INK, 'left', 700, SANS, w - 40); this.T(h ? h.name : mine ? 'You' : 'Free', x + 20, y + 90, 31, h ? P.color(h.id) : SOFT, 'left', 500, SANS, w - 40); if (!mine) this.hits.push({ x, y, w, h: 110, on: () => h ? P.ask(i) : rc.take(i) }); });
+    PHRASES.forEach((t, i) => this.btn(t, X + (i % 4) * (w + 14), 590 + Math.floor(i / 4) * 104, w, 92, () => P.say(i), { size: 32 }));
+    this.T('Chat', 56, 742, 34, SOFT); let y = 764; if (!P.chat.length) this.T('Nobody said anything yet.', 56, 800, 31, SOFT, 'left', 500);
+    for (const l of P.chat.slice(-3)) { const can = P.open(l); this.T(l.name, 56, y + 34, 31, l.color, 'left', 700, SANS, 420); y = this.wrap(l.text, 56, y + 74, can ? 430 : 600, 31, INK) - 32; if (can) this.btn('Swap', 506, y - 96, 154, 92, () => P.accept(l), { go: true, size: 34 }); }
+    this.btn(rc.start ? 'Start race' : P.state.phase === 'race' ? 'A race is running' : P.isHost ? 'Waiting for friends' : 'The host starts the race', X, 860, 1274, 160, () => rc.start?.(), { go: !!rc.start, off: !rc.start, size: 50 });
   }
   private menu_() {
     const w = 942, h = 220, r = rank();

@@ -101,8 +101,8 @@ Sit in a working light-aircraft cockpit: open **Fly a plane** from the hangar. T
 
 | Row | Options |
 |---|---|
-| **View** | **FPV goggles** (a fixed goggles screen, comfortable) · **Line of sight** (you stand on the street with a remote) · **Immersive 360** (Avata 2 and Neo, VR only) |
-| **Start in** | Normal · Sport · Manual (acro; Avata 2 and Neo) |
+| **View** | **FPV goggles** (a fixed goggles screen, comfortable) · **Line of sight** (you stand on the street with a remote) · **Immersive 360** (FPV drones, VR only) |
+| **Start in** | Normal · Sport · Manual (acro; every drone except Wren, Magpie Pro and Beetle 6) |
 
 **Immersive 360:** your head is the drone's camera, and the flight data (speed, height, battery, mission) is a curved visor locked to your view, like HUD glasses. With a stabilised mode (N / S) the drone turns where you look and the yaw stick turns your frame of reference. In Manual the camera is a 360 camera on an acro drone: the drone rotates from your sticks and you can look around freely. Squeeze both grips to recenter.
 
@@ -135,15 +135,18 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 *Race friends* on the home screen: create a room, send the code, link or QR, and the host presses Start. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR).
 
 - **Rules** (`src/race/race.ts`): the 12 rings of the Gate run, one shared countdown, same wind for everybody. A crash puts you back at your last ring after about a second. One minute after the winner, the race closes.
-- **Bumping**: two drones that touch exchange momentum by real mass (a 958 g Mavic throws a 135 g Neo). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.
+- **Bumping**: two drones that touch exchange momentum by real mass (a 3.4 kg Goliath X8 throws a 34 g Pip). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.
+- **One of each**: no two pilots in a room fly the same drone. The host's device deals them, first come first served. Tap a taken one to offer a swap ("I want the Razor 5. You take the Drift?"); the other pilot accepts with one tap.
+- **Even speeds** (on by default, host can turn it off): `fair()` in `src/drones.ts` brings every drone to nearly the same speed, climb and push. Weight, size and turn rate stay its own.
+- **Quick chat** (`src/race/chat.ts`): eight ready-made lines, no free text. In the room, with keys 1 to 8 or the chat button during a race, and in the pause menu on Quest. At most five lines in five seconds per pilot.
 - **Network** (`src/race/party.ts`): devices connect directly with WebRTC. [Trystero](https://github.com/dmotz/trystero) (MIT) uses public Nostr relays only to let them find each other, encrypted with the room code. No server of ours, so also no fallback: some strict networks block direct connections. People in a room can technically see each other's internet address. Everything received is checked and clamped.
 - The host's city, weather and course apply to all; the others switch by themselves. If the host leaves, somebody else becomes host.
 
 ## What is simulated
 
 - **Assisted modes (C / N / S):** GPS hold, stick = target velocity, braking when you let go, tilt follows acceleration, gimbal keeps the horizon level, wind drift.
-- **Manual mode (M, Avata 2 and Neo):** rate (acro) mode. Centre stick = hover thrust, quadratic drag tuned to each drone's top speed, full wind.
-- **Obstacle braking** on Mini 4 Pro and Mavic 3 Pro in C / N (off in Sport, as on the real drones).
+- **Manual mode (M, all FPV drones):** rate (acro) mode. Centre stick = hover thrust, quadratic drag tuned to each drone's top speed, full wind.
+- **Obstacle braking** on Wren, Magpie Pro and Beetle 6 in C / N (off in Sport, as on real camera drones).
 - **Moving things are solid** (`Life.touch`): cars, buses, people, boats, birds, the helicopter and its rotor, the airship. A soft touch pushes the drone away, a hard one ends the flight and says what you hit. You can land on a standing car. Leaves, steam and the glowing rings of the race gates are not solid; the posts of the gates are. For the aircraft, trees, houses and the fire engines are solid too.
 - **Crash:** the motors stop and the drone tumbles down at 14 m/s at most, the same at every frame rate.
 - **Battery** drains with throttle; hovering lasts as long as the maker states; low-battery warning at 20 %, automatic return to home at 15 %.
@@ -151,7 +154,7 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 - **Geofence** at the edge of the city (a red wall), and the 120 m altitude ceiling.
 - **Real local time** drives sun and sky. Time and date are on every screen.
 
-- **Battery voltage:** per-cell model (Avata 2 / Mavic 3 Pro 4S, Mini 4 Pro / Neo 2S). Voltage sags under load and more when nearly empty; available power drops with it, so a tired pack climbs slower and needs more stick to hover.
+- **Battery voltage:** per-cell model (1S on the tiny Pip up to 8S on Goliath X8 and Bolt). Voltage sags under load and more when nearly empty; available power drops with it, so a tired pack climbs slower and needs more stick to hover.
 - **Air:** gusts plus turbulence; sheltered low between buildings, stronger above the rooftops. Ground effect near the floor, and prop-wash wobble when you drop fast on the throttle (manual).
 - **Sound and feel:** motors, wind past the airframe, low-battery beeps (faster when critical), gate chime, camera shutter, crash; controller vibration on Quest controllers and gamepads.
 
@@ -163,7 +166,7 @@ What works now (Stage 1 groundwork, on a placeholder building until the real mod
 
 - **Walking:** WASD + mouse (click to capture), Shift to run, stairs, collisions. Quest: point a stick forward to aim a teleport arc, release to jump; right stick left/right turns 30°.
 - **Whiteboard** in the home room, and the same screen as a **tablet** anywhere (M, or Y on Quest): time and date, building map with floor tabs (click a room to go to its door), profile (missions, current task, drone in your bag, start mode, notes).
-- **Flying** with Skyline's flight model, HUD and sounds: a 65 mm whoop by default (Neo and Avata 2 also in the bag), crash and reset, pause menu. On Quest the drone view is on the same goggles screen as the city sim.
+- **Flying** with Skyline's flight model, HUD and sounds: a 65 mm whoop by default (Pebble and Drift also in the bag), crash and reset, pause menu. On Quest the drone view is on the same goggles screen as the city sim.
 - **Rings room** test course (8 rings, best time saved) and free fly in the lobby.
 - **Controller calibration** (tablet › Controllers): Xbox and PlayStation pads in one click, any other gamepad or an RC radio in USB joystick mode step by step (move each stick, press your buttons or flip your switches), and re-binding the flying keys. Saved per controller in the browser.
 - **Building model slot:** `public/academy/building.json` → `"model"`. How to add the model and what the file needs: [`public/academy/README.md`](public/academy/README.md). Check a file with `node tools/academy/inspect.mjs model.glb`.
@@ -185,7 +188,22 @@ Stick mode (1 / 2) · stick expo · acro rates · FPV uptilt · wind strength ·
 
 Graphics *Auto* picks Low on Quest 3S (72 Hz, strong foveation, 1280×720 camera feed, no shadows), Medium on Quest 3 and High on PC.
 
-Drone specs (speeds, flight times, wind resistance) are DJI's published figures; force and rate values are tuning numbers.
+The fleet is our own: twelve drones in `src/drones.ts`, drawn in `src/fleet.ts`. Each is a real type of aircraft with the weight, speed and flight time typical for it; force and rate values are tuning numbers. Pictures for the race room are in `public/drones/` (render them again if a model changes). New drones go at the end of the list.
+
+| Drone | Type | Weight | Top speed |
+|---|---|---|---|
+| Drift | Cinewhoop | 377 g | 97 km/h |
+| Wren | Folding camera drone under 250 g | 249 g | 58 km/h |
+| Magpie Pro | Heavy camera drone | 958 g | 76 km/h |
+| Pebble | Caged palm drone | 135 g | 58 km/h |
+| Razor 5 | 5 inch freestyle | 680 g | 151 km/h |
+| Comet | 5 inch racer | 520 g | 180 km/h |
+| Gnat | 3 inch ultralight | 142 g | 119 km/h |
+| Pip | 65 mm whoop | 34 g | 50 km/h |
+| Goliath X8 | Cinema lifter, eight motors | 3.4 kg | 130 km/h |
+| Beetle 6 | Survey hexacopter | 2.1 kg | 61 km/h |
+| Nomad 7 | 7 inch long range | 1.05 kg | 144 km/h |
+| Bolt | Speed-record bullet | 740 g | 230 km/h |
 
 ## Develop
 
@@ -217,8 +235,8 @@ The city is generated in code (`src/citygen.ts`), so it has no third-party asset
 
 ## Freestyle Skypark (Manual mode)
 
-- **Missions → Freestyle Skypark**. A drone without Manual is swapped for the Avata 2. A floating arena appears over the lowest, clearest part of the city. You take off from a flat deck, so there are no streets or walls to fight.
+- **Missions → Freestyle Skypark**. A drone without Manual is swapped for an FPV drone. A floating arena appears over the lowest, clearest part of the city. You take off from a flat deck, so there are no streets or walls to fight.
 - Arena: a 12-ring tornado spiral, a power-loop pair, a 6-ring gap tunnel, a 70 m dive tower and a 7-pole slalom. The poles are solid.
 - Scoring: rings, gaps, loops, dives, close calls on poles, and flips and rolls. Flips and rolls only count in **Manual**. Manual also gives ×1.5 on everything. Chain moves within 5 s for a combo up to ×5. Rings relight after 20 s.
 - 150 s of flight. A crash banks your score. Best score is kept per drone.
-- The mission starts in Manual if the drone has it. Mini 4 Pro and Mavic 3 Pro have no Manual, so they can't do tricks.
+- The mission starts in Manual if the drone has it. Wren, Magpie Pro and Beetle 6 have no Manual, so they can't do tricks.

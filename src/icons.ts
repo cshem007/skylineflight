@@ -1,5 +1,6 @@
 // One icon set for the menus: 24 px grid, 1.8 px round strokes, takes the colour of the text around it.
 const P = {
+  chat: '<path d="M4 4.500h16a1.500 1.500 0 0 1 1.500 1.500v9.500A1.500 1.500 0 0 1 20 17h-8.500L6.500 21v-4H4a1.500 1.500 0 0 1-1.500-1.500V6A1.500 1.500 0 0 1 4 4.500z"/><path d="M7.500 10.800h.01M12 10.800h.01M16.500 10.800h.01"/>',
   missions: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/>',
   race: '<path d="M5 22V3"/><path d="M5 4h14l-3 4.5 3 4.5H5"/><path d="M9.7 4v9M14.4 4v9M5 8.5h11"/>',
   plane: '<path d="M10.2 9.3V4.6a1.8 1.8 0 0 1 3.6 0v4.7l7.7 4.6v2.3l-7.7-2.2v4.3l2.2 1.6v1.6L12 20.4l-4 1.1v-1.6l2.2-1.6V14l-7.7 2.2v-2.3z"/>',

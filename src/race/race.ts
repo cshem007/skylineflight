@@ -3,7 +3,8 @@ import { DRONES } from '../drones';
 import type { FlightModel } from '../flight';
 import type { World } from '../world';
 import { GateRun, fmt, type MissionEnv, type Objective } from '../missions';
-import { buildDrone, freeModel, setReflections, spinProps, type DroneModel } from '../models';
+import { buildDrone } from '../fleet';
+import { freeModel, setReflections, spinProps, type DroneModel } from '../models';
 import { PH, type Party, type Player, type Pose } from './party';
 
 const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;

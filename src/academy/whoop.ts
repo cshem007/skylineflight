@@ -12,4 +12,4 @@ export const WHOOP: Drone = {
   ]
 };
 /** Drones you can carry in your bag inside the building: the whoop, plus the small FPV drones from the city sim. */
-export const BAG: Drone[] = [WHOOP, ...DRONES.filter(d => d.id === 'neo' || d.id === 'avata2')];
+export const BAG: Drone[] = [WHOOP, ...DRONES.filter(d => d.id === 'pebble' || d.id === 'drift')];
