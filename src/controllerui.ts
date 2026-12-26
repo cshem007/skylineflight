@@ -67,9 +67,9 @@ export class ControllerUI {
   }
   /** The DJI remotes without a screen are not seen by the browser until you connect them here. */
   private djiRow(p: Gamepad | null) {
-    if (!dji.supported) return '<div class="dji"><p><b>DJI RC-N1, N2 or N3:</b> this browser cannot read it. Use Chrome or Edge on a computer (iPhone and iPad cannot).</p></div>';
+    if (!dji.supported) return '<div class="dji"><p><b>DJI RC-N1, N2 or N3:</b> this browser cannot read it. Use Chrome or Edge on a computer, or Chrome on an Android phone. iPhone, iPad and the headset cannot.</p></div>';
     const on = dji.state === 'on';
-    return `<div class="dji"><p>${on && p?.id === DJI_ID ? '<b>DJI remote connected.</b> Camera dial right: take off, OK. Left: come home, back.' : '<b>DJI RC-N1, N2 or N3:</b> turn it on, plug its bottom USB-C socket into this device, then connect.'}</p>${dji.note ? `<p role="status" class="bad">${dji.note}</p>` : ''}<button type="button" data-c="dji" ${dji.state === 'connecting' ? 'disabled' : ''}>${on ? 'Disconnect DJI remote' : dji.state === 'connecting' ? 'Connecting…' : 'Connect DJI remote'}</button></div>`;
+    return `<div class="dji"><p>${on && p?.id === DJI_ID ? '<b>DJI remote connected.</b> Camera dial right: take off, OK. Left: come home, back.' : '<b>DJI RC-N1, N2 or N3:</b> turn it on, plug its bottom USB-C socket into this device, then connect.'}</p>${dji.windows && !on ? '<p>First time on Windows? Install <a href="https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series" target="_blank" rel="noopener">DJI Assistant 2</a> for its driver, then close it.</p>' : ''}${dji.note ? `<p role="status" class="bad">${dji.note}</p>` : ''}<button type="button" data-c="dji" ${dji.state === 'connecting' ? 'disabled' : ''}>${on ? 'Disconnect DJI remote' : dji.state === 'connecting' ? 'Connecting…' : 'Connect DJI remote'}</button></div>`;
   }
   /** Two sticks as the player holds them. In the wizard a ghost dot shows the movement to make. */
   private sticks(p: Gamepad, t: number) {
