@@ -126,7 +126,7 @@ export class Input {
   }
   /** Some phones report a phantom gamepad (a fingerprint reader, for one), so a pad only counts once it has been used. */
   private padWins(p: Gamepad | null) {
-    if (p && (p.buttons.some(b => b.pressed) || p.axes.slice(0, 4).filter(a => Math.abs(a) > 0.35 && Math.abs(a) < 1.01).length > 0 && (p.mapping === 'standard' || p.id.startsWith('DJI')))) this.padUsed = performance.now();
+    if (p && (p.buttons.some(b => b.pressed) || p.id.startsWith('DJI') && Math.abs(p.axes[4]) > 0.35 || p.axes.slice(0, 4).filter(a => Math.abs(a) > 0.35 && Math.abs(a) < 1.01).length > 0 && (p.mapping === 'standard' || p.id.startsWith('DJI')))) this.padUsed = performance.now();
     return !!p && this.padUsed > this.touch!.last && this.padUsed >= 0;
   }
 }
