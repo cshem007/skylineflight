@@ -378,7 +378,7 @@ const racing = () => mission instanceof RaceRun ? mission : null;
 const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : createMission(cfg.missionIdx, cfg.waypoints);
 let joinRoom = (_code: string) => { };
 function setupRace(own: boolean, cityName: string, city: () => void, linked: string) {
-  const P = party = new Party(() => WORLD_ID, () => pickState.droneIdx, settings.v.weather); rivals = new Rivals(P, world); let label = '';
+  const P = party = new Party(() => WORLD_ID, () => pickState.droneIdx, settings.v.weather); rivals = new Rivals(P, world, sound); let label = '';
   roomUi = new RoomDialog(P, { drone: () => pickState.droneIdx, setDrone: i => { pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } }, cityName: () => cityName, city, own: () => own, weather: () => settings.v.weather, start: raceAgain, busy: () => state === 'flight' });
   P.onDrone = (i, holder, swapped) => { const mid = state === 'flight' || state === 'briefing'; if (holder) P.note = swapped ? `Swapped with ${holder.name}. You fly the ${DRONES[i].name} now.` : `${holder.name} has the ${DRONES[pickState.droneIdx].name}. You fly the ${DRONES[i].name}.`; pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } else if (!mid) vr?.reload(); };
   qchat = new QuickChat(P); P.onChat = l => { if (l.from !== P.me) sound.chat(); if (!roomUi!.open) qchat!.add(l); if (renderer.xr.isPresenting && state === 'flight') say(`${l.name}: ${l.text}`, 3.5); };
@@ -398,6 +398,7 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   joinRoom = c => { if (own) { P.status = 'error'; P.note = 'That link is for a race room in one of the built-in cities. You are in your own imported world: leave it in Settings first.'; return; } void P.enter(cleanCode(c), false); if (state === 'hub' || isQuest) roomUi!.show(); };
   const back = Party.remembered(); if (linked && linked !== back?.code) joinRoom(linked); else if (back && !own) void P.enter(back.code, back.host);
 }
+const STILL = new THREE.Vector3();
 function say(t: string, sec = 2.2) { shout = t; shoutT = sec; }
 /** Start (or start again): only the host, only when nobody is still racing. Any other mission simply restarts. */
 function raceAgain() { if (mission && !racing() && mission.done) retryMission(); else party?.start(); }
@@ -423,7 +424,7 @@ function raceFrame(dt: number) {
   if (!party.inRoom) { say('You left the room'); goHome(); return; }
   if (c !== null && c < 1) { const n = Math.max(0, Math.ceil(-c)); if (n < beeped && n <= 3) { beeped = n; sound.count(n === 0); input.buzz(0.3, 60); } }
   if (r.live && !r.launched) { r.launched = true; if (fm.phase === 'landed') fm.arm(); rivals.protect(1.5); }
-  rivals.update(dt, fm, r.next, menuOpen, r.done, view === 'los' ? losCam : droneCam); rivals.measure(r.gates); if (r.done) r.refresh();
+  rivals.update(dt, fm, r.next, menuOpen, r.done, view === 'los' ? losCam : droneCam, view === 'los' ? STILL : fm.vel); rivals.measure(r.gates); if (r.done) r.refresh();
 }
 
 /* ---------- pause / crash menu: resume · respawn (same drone and mode) · restart mission · exit ---------- */

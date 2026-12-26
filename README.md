@@ -139,6 +139,7 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 - **One of each**: no two pilots in a room fly the same drone. The host's device deals them, first come first served. Tap a taken one to offer a swap ("I want the Razor 5. You take the Drift?"); the other pilot accepts with one tap.
 - **Even speeds** (on by default, host can turn it off): `fair()` in `src/drones.ts` brings every drone to nearly the same speed, climb and push. Weight, size and turn rate stay its own.
 - **Quick chat** (`src/race/chat.ts`): eight ready-made lines, no free text. In the room, with keys 1 to 8 or the chat button during a race, and in the pause menu on Quest. At most five lines in five seconds per pilot.
+- **Sound**: you hear the other drones within 60 m, from the side they are on, louder when close and with a drop in pitch as they pass (`Flyby` in `src/audio.ts`). Every drone has its own voice.
 - **Network** (`src/race/party.ts`): devices connect directly with WebRTC. [Trystero](https://github.com/dmotz/trystero) (MIT) uses public Nostr relays only to let them find each other, encrypted with the room code. No server of ours, so also no fallback: some strict networks block direct connections. People in a room can technically see each other's internet address. Everything received is checked and clamped.
 - The host's city, weather and course apply to all; the others switch by themselves. If the host leaves, somebody else becomes host.
 

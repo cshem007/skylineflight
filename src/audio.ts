@@ -10,6 +10,28 @@ const VOICE: Record<string, Voice> = {
 };
 VOICE.whoop = VOICE.pip;      // the Academy's trainer
 
+/** Somebody else's drone: the same motor sound, placed left or right of you, louder when close, with the pitch drop of something flying past. */
+export class Flyby {
+  private o1: OscillatorNode; private o2: OscillatorNode; private n: AudioBufferSourceNode; private filt: BiquadFilterNode; private g: GainNode; private pan: StereoPannerNode; private V: Voice;
+  constructor(private ctx: AudioContext, noise: AudioBuffer, out: AudioNode, drone: string) {
+    const V = this.V = VOICE[drone] ?? VOICE.drift, c = ctx, og = c.createGain(), ng = c.createGain(), nf = c.createBiquadFilter();
+    this.o1 = c.createOscillator(); this.o1.type = 'sawtooth'; this.o2 = c.createOscillator(); this.o2.type = 'square'; this.o2.detune.value = V.beat; og.gain.value = 0.18;
+    this.n = c.createBufferSource(); this.n.buffer = noise; this.n.loop = true; nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.6; ng.gain.value = V.air;
+    this.filt = c.createBiquadFilter(); this.filt.type = 'lowpass'; this.filt.Q.value = 2; this.g = c.createGain(); this.g.gain.value = 0; this.pan = c.createStereoPanner();
+    this.o1.connect(og); this.o2.connect(og); og.connect(this.filt); this.n.connect(nf).connect(ng).connect(this.filt); this.filt.connect(this.g).connect(this.pan).connect(out); this.o1.start(); this.o2.start(); this.n.start(0, Math.random() * 1.9);
+  }
+  /** dist m, side -1 (left) .. 1 (right), ahead -1 (behind) .. 1, away = how fast the distance grows, m/s */
+  set(on: boolean, throttle: number, dist: number, side: number, ahead: number, away: number) {
+    const t = this.ctx.currentTime, V = this.V, doppler = 343 / (343 + Math.max(-90, Math.min(90, away * 1.5))), f = V.pitch * (1 + throttle * 2.2) * doppler;      // a touch more than real, so you notice it
+    this.o1.frequency.setTargetAtTime(f, t, 0.04); this.o2.frequency.setTargetAtTime(f * 1.5, t, 0.04);
+    this.filt.frequency.setTargetAtTime((700 + throttle * 2200) * V.bright * (ahead < 0 ? 1 + ahead * 0.4 : 1) / (1 + dist / 60), t, 0.06);      // duller from behind and from far away
+    this.g.gain.setTargetAtTime(on ? (0.28 + throttle * 0.18) / (1 + dist / 7) * Math.max(0, 1 - dist / HEAR) : 0, t, 0.05); this.pan.pan.setTargetAtTime(side * 0.9, t, 0.05);
+  }
+  stop() { const t = this.ctx.currentTime; this.g.gain.setTargetAtTime(0, t, 0.05); for (const s of [this.o1, this.o2, this.n]) s.stop(t + 0.4); this.o1.onended = () => this.pan.disconnect(); }
+}
+/** Further than this (m) you do not hear them. */
+const HEAR = 60;
+
 // All sound is synthesised: motors (pitch follows throttle), wind past the airframe,
 // and short cues (beeps, chime, shutter, crash). No audio files to download.
 export class MotorSound {
@@ -60,6 +82,9 @@ export class MotorSound {
     const w = running ? Math.min(1, airspeed / 25) : 0;
     this.windGain.gain.setTargetAtTime(w * w * 0.35, t, 0.2); this.windFilt.frequency.setTargetAtTime(300 + w * 1600, t, 0.2);
   }
+
+  /** A voice for another drone (null until sound is running). */
+  flyby(drone: string) { return this.ctx ? new Flyby(this.ctx, this.noiseBuf, this.master, drone) : null; }
 
   private tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.25, when = 0, slide = 0) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime + when;

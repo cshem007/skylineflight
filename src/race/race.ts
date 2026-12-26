@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DRONES } from '../drones';
 import type { FlightModel } from '../flight';
 import type { World } from '../world';
+import type { Flyby, MotorSound } from '../audio';
 import { GateRun, fmt, type MissionEnv, type Objective } from '../missions';
 import { buildDrone } from '../fleet';
 import { freeModel, setReflections, spinProps, type DroneModel } from '../models';
@@ -61,21 +62,21 @@ export class RaceRun extends GateRun {
   }
 }
 
-interface Rival { mesh: DroneModel; tag: THREE.Sprite; drone: number; name: string; color: string; pos: THREE.Vector3; err: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; last: Pose | null; cool: number; ph: number }
+interface Rival { mesh: DroneModel; tag: THREE.Sprite; drone: number; name: string; color: string; pos: THREE.Vector3; err: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; last: Pose | null; cool: number; ph: number; hum: Flyby | null }
 export interface Hit { who: Player; dv: THREE.Vector3; hard: boolean }
 
 /** The other drones: where they are right now, how they look, and what happens when you touch one. */
 export class Rivals {
-  private all = new Map<string, Rival>(); private sent = 0; private a = new THREE.Vector3(); private b = new THREE.Vector3(); private safeUntil = 0;
-  constructor(private party: Party, private world: World) { }
+  private all = new Map<string, Rival>(); private sent = 0; private a = new THREE.Vector3(); private b = new THREE.Vector3(); private q = new THREE.Quaternion(); private safeUntil = 0;
+  constructor(private party: Party, private world: World, private sound: MotorSound) { }
 
   clear() { for (const r of this.all.values()) this.free(r); this.all.clear(); }
-  private free(r: Rival) { freeModel(r.mesh); r.tag.removeFromParent(); r.tag.material.map?.dispose(); r.tag.material.dispose(); }
+  private free(r: Rival) { r.hum?.stop(); freeModel(r.mesh); r.tag.removeFromParent(); r.tag.material.map?.dispose(); r.tag.material.dispose(); }
   /** Nobody can bump you for a moment after you come back. */
   protect(sec: number) { this.safeUntil = performance.now() + sec * 1000; }
 
   /** Move the others, send your own place. */
-  update(dt: number, fm: FlightModel, next: number, paused: boolean, done: boolean, cam: THREE.Camera) {
+  update(dt: number, fm: FlightModel, next: number, paused: boolean, done: boolean, cam: THREE.Camera, ear: THREE.Vector3) {
     const now = performance.now(), P = this.party;
     if (now - this.sent > 48) { this.sent = now; P.sendPose({ p: fm.pos.toArray(), q: fm.quat.toArray(), v: fm.phase === 'crashed' || paused ? [0, 0, 0] : fm.vel.toArray(), next, ph: this.myPhase(fm, paused, done), thr: fm.throttleOut }); const m = P.players.get(P.me); if (m) m.pose = { at: now, p: [], q: [], v: [], next, ph: 0, thr: 0 }; }
     for (const [id, r] of this.all) if (!P.players.has(id) || !P.state.grid.includes(id) && !P.results.has(id)) { this.free(r); this.all.delete(id); }
@@ -90,8 +91,12 @@ export class Rivals {
       }
       r.err.multiplyScalar(Math.exp(-dt * 9)); r.pos.copy(at).add(r.err);
       const show = now - s.at < 3000 && s.ph !== PH.done, d = cam.position.distanceTo(r.pos), k = THREE.MathUtils.clamp(d * 0.045, 0.16, 6);
-      r.mesh.visible = r.tag.visible = show; if (!show) { r.ph = PH.done; continue; }
+      r.mesh.visible = r.tag.visible = show; if (!show) { r.ph = PH.done; r.hum?.set(false, 0, 99, 0, 0, 0); continue; }
       r.mesh.position.copy(r.pos); r.mesh.quaternion.slerp(r.q, 1 - Math.exp(-dt * 16)); spinProps(r.mesh, s.thr, s.ph !== PH.wait && s.ph !== PH.crash, dt);
+      {      // what you hear of it
+        const on = s.ph !== PH.wait && s.ph !== PH.crash, to = this.a.copy(r.pos).sub(cam.position).divideScalar(Math.max(0.1, d)), away = this.b.copy(r.vel).sub(ear).dot(to); to.applyQuaternion(this.q.copy(cam.quaternion).invert());
+        (r.hum ??= this.sound.flyby(DRONES[r.drone].id))?.set(on, s.thr, d, to.x, -to.z, away);
+      }
       r.tag.position.copy(r.pos); r.tag.position.y += 0.22; r.tag.scale.set(k * 4, k, 1); r.tag.material.opacity = s.ph === PH.crash ? 0.45 : 1;
     }
   }
@@ -125,7 +130,7 @@ export class Rivals {
     const c = document.createElement('canvas'); c.width = 384; c.height = 96; const g = c.getContext('2d')!; g.font = '700 44px "Space Grotesk", system-ui, sans-serif'; g.textAlign = 'center'; const w = Math.min(372, g.measureText(p.name).width + 48);
     g.fillStyle = 'rgba(4,10,16,.8)'; g.beginPath(); g.roundRect(192 - w / 2, 4, w, 62, 16); g.fill(); g.strokeStyle = g.fillStyle = color; g.lineWidth = 4; g.stroke(); g.beginPath(); g.moveTo(176, 70); g.lineTo(208, 70); g.lineTo(192, 92); g.fill(); g.fillStyle = '#fff'; g.fillText(p.name, 192, 51, 350);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); tag.center.set(0.5, 0); tag.renderOrder = 11; tag.visible = false; this.world.scene.add(tag);
-    return { mesh, tag, drone: p.drone, name: p.name, color, pos: new THREE.Vector3(), err: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), last: null, cool: 0, ph: PH.wait };
+    return { mesh, tag, drone: p.drone, name: p.name, color, pos: new THREE.Vector3(), err: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), last: null, cool: 0, ph: PH.wait, hum: null };
   }
 }
 /** A shove of more than this (m/s) and the drone is out of control. */
