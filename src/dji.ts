@@ -1,7 +1,8 @@
 // DJI RC-N1 / N2 / N3 (the remotes without a screen) over a USB cable.
 // They are not joysticks: they answer on a serial port in DJI's own framing ("DUML"). We ask for the stick positions
 // and hand them to the game as one more gamepad, so flying, menus and calibration need nothing special.
-// The protocol is not published by DJI; the numbers below follow community work (mDjiController and RCSimBridge).
+// The protocol is not published by DJI; the numbers below follow community work (mDjiController and RCSimBridge;
+// on Android arise-1, dji-rcn1c-flight-deck and dji-sim use the same socket, commands and offsets).
 import { saveStore, store } from './academy/controls';
 
 export const DJI_ID = 'DJI RC-N (USB)';
@@ -42,10 +43,11 @@ export function sticks(f: number[]): number[] | null {
 interface Port { open(o: { baudRate: number }): Promise<void>; close(): Promise<void>; readable: ReadableStream<Uint8Array> | null; writable: WritableStream<Uint8Array> | null; }
 interface Serial { requestPort(): Promise<Port>; getPorts(): Promise<Port[]>; }
 interface UsbEnd { direction: 'in' | 'out'; type: string; endpointNumber: number }
+interface UsbFace { interfaceNumber: number; alternates: { interfaceClass: number; endpoints: UsbEnd[] }[] }
 interface UsbDev {
-  vendorId: number; productId: number; productName?: string; configuration: { interfaces: { interfaceNumber: number; alternates: { interfaceClass: number; endpoints: UsbEnd[] }[] }[] } | null;
+  vendorId: number; productId: number; productName?: string; configuration: { interfaces: UsbFace[] } | null;
   open(): Promise<void>; close(): Promise<void>; selectConfiguration(n: number): Promise<void>; claimInterface(n: number): Promise<void>;
-  controlTransferOut(o: { requestType: 'class'; recipient: 'interface'; request: number; value: number; index: number }): Promise<unknown>;
+  controlTransferOut(o: { requestType: 'class'; recipient: 'interface'; request: number; value: number; index: number }, d?: Uint8Array): Promise<unknown>;
   transferOut(e: number, d: Uint8Array): Promise<unknown>; transferIn(e: number, n: number): Promise<{ data?: DataView }>;
 }
 interface Usb { requestDevice(o: { filters: { vendorId: number }[] }): Promise<UsbDev>; getDevices(): Promise<UsbDev[]>; }
@@ -64,34 +66,41 @@ async function serialLink(port: Port): Promise<Link> {
     close: async () => { try { await reader.cancel(); } catch { /* already gone */ } try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch { /* already gone */ } }
   };
 }
-async function usbLink(d: UsbDev): Promise<Link> {
+/** Opens channel n of the remote: anything with a way in and a way out can carry the sticks. Serial data (class 10) first, then the maker's own.
+ *  Android apps that read these remotes (arise-1, dji-rcn1c-flight-deck) try them one by one too, because only one answers. */
+async function usbLink(d: UsbDev, n: number): Promise<Link> {
   await d.open();
   try {
     if (!d.configuration) await d.selectConfiguration(1);
-    // two serial ports inside; only the first one answers. Class 2 = its control half, 10 = its data half.
-    const all = d.configuration!.interfaces, at = all.findIndex(i => i.alternates[0].interfaceClass === 10), data = all[at];
-    if (!data) throw new Error(`"${(d.productName ?? 'This device').replace(/[<>&"]/g, '')}" (${[d.vendorId, d.productId].map(n => n.toString(16).padStart(4, '0')).join(':')}) has no stick connection`);
-    const ctl = all.slice(0, at).reverse().find(i => i.alternates[0].interfaceClass === 2);
-    const end = (dir: string) => data.alternates[0].endpoints.find(e => e.direction === dir)!.endpointNumber, i = end('in'), o = end('out');
-    if (ctl) { await d.claimInterface(ctl.interfaceNumber); }
+    const all = d.configuration!.interfaces, end = (i: UsbFace, dir: string) => i.alternates[0].endpoints.find(e => e.direction === dir && e.type === 'bulk')?.endpointNumber, cls = (i: UsbFace) => i.alternates[0].interfaceClass;
+    const ways = all.filter(i => end(i, 'in') && end(i, 'out')), data = [...ways.filter(i => cls(i) === 10), ...ways.filter(i => cls(i) !== 10)][n];
+    if (!data) throw new Error(`"${(d.productName ?? 'This device').replace(/[<>&"]/g, '')}" (${[d.vendorId, d.productId].map(x => x.toString(16).padStart(4, '0')).join(':')}) has no stick connection`);
     await d.claimInterface(data.interfaceNumber);
-    if (ctl) await d.controlTransferOut({ requestType: 'class', recipient: 'interface', request: 0x22, value: 3, index: ctl.interfaceNumber }).catch(() => {});      // "a terminal is listening"
+    if (cls(data) === 10) {      // say it like a serial cable would: 115200 baud 8N1, and "a terminal is listening". The remote may ignore both.
+      const ctl = all.slice(0, all.indexOf(data)).reverse().find(i => cls(i) === 2), index = (ctl ?? data).interfaceNumber;
+      try {
+        if (ctl) await d.claimInterface(index);
+        await d.controlTransferOut({ requestType: 'class', recipient: 'interface', request: 0x20, value: 0, index }, new Uint8Array([0, 0xc2, 1, 0, 0, 0, 8]));
+        await d.controlTransferOut({ requestType: 'class', recipient: 'interface', request: 0x22, value: 3, index });
+      } catch { /* the sticks can work without it */ }
+    }
+    const i = end(data, 'in')!, o = end(data, 'out')!;
     return { read: async () => { const { data: v } = await d.transferIn(i, 4096); return v ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(); }, write: f => d.transferOut(o, f), close: () => d.close().catch(() => {}) };
   } catch (e) { await d.close().catch(() => {}); throw e; }
 }
 type Opener = () => Promise<Link>;
-const viaSerial = (p: Port): Opener => () => serialLink(p), viaUsb = (d: UsbDev): Opener => () => usbLink(d);
+const viaSerial = (p: Port): Opener => () => serialLink(p), viaUsb = (d: UsbDev): Opener[] => [0, 1, 2, 3].map(n => () => usbLink(d, n));
 /** What the browser may already use without asking. */
-async function allowed(): Promise<Opener[]> { return serial ? (await serial.getPorts()).map(viaSerial) : usb ? (await usb.getDevices()).map(viaUsb) : []; }
+async function allowed(): Promise<Opener[]> { return serial ? (await serial.getPorts()).map(viaSerial) : usb ? (await usb.getDevices()).flatMap(viaUsb) : []; }
 /** Ask first; other allowed ports follow, because the remote shows up as two and only one of them answers. */
 async function choose(): Promise<Opener[]> {
-  if (usb) return [viaUsb(await usb.requestDevice({ filters: [] }))];      // no filter: the list then shows everything the phone sees, so an empty list means cable or phone, not us
+  if (usb) return viaUsb(await usb.requestDevice({ filters: [] }));      // no filter: the list then shows everything the phone sees, so an empty list means cable or phone, not us
   const p = await serial!.requestPort(); return [viaSerial(p), ...(await serial!.getPorts()).filter(o => o !== p).map(viaSerial)];
 }
 
 const windows = /Windows/.test(navigator.userAgent), mac = /Macintosh/.test(navigator.userAgent);
 const BASICS = 'Switch the remote on, use the USB-C socket at its bottom, and a cable that carries data (many only charge).';
-const MISSING = 'Nothing was connected. ' + (android ? 'If the list was empty, the phone does not see the remote. ' + BASICS + ' Some phones need "OTG" switched on in Settings. Still empty? Use a USB-C OTG adapter with a USB-A to USB-C cable.' : 'Was the remote missing from the list? ') + (android ? '' : windows ? 'Windows needs DJI\'s driver: install DJI Assistant 2 (Consumer Drones Series) once, close it, and plug the remote in again. Then pick "DJI USB VCOM For Protocol".' : mac ? BASICS + ' Press Allow if the Mac asks about the accessory.' : BASICS);
+const MISSING = 'Nothing was connected. ' + (android ? 'If the list was empty, the phone does not see the remote. ' + BASICS + ' Some phones need "OTG" switched on in Settings. Still empty? Use a USB-C OTG adapter with a USB-A to USB-C cable. The short phone cable of the remote cannot work here.' : 'Was the remote missing from the list? ') + (android ? '' : windows ? 'Windows needs DJI\'s driver: install DJI Assistant 2 (Consumer Drones Series) once, close it, and plug the remote in again. Then pick "DJI USB VCOM For Protocol".' : mac ? BASICS + ' Press Allow if the Mac asks about the accessory.' : BASICS);
 const SILENT = 'The port opened, but the remote did not answer. ' + (android ? BASICS + ' Close the DJI Fly app.' : `If the list shows two DJI entries, connect again and pick the other one${windows ? ' ("For Protocol")' : ''}. Otherwise: ${BASICS}`);
 
 if (serial || usb) document.documentElement.classList.add('serial');
@@ -142,7 +151,7 @@ function talk(link: Link): Promise<string | null> {
     stop = () => end('');
     const poll = setInterval(() => {
       const now = performance.now();
-      if (now - (heard || began) > 3000) return void end(heard ? 'The remote stopped answering.' : SILENT);
+      if (now - (heard || began) > (heard || !usb ? 3000 : 1500)) return void end(heard ? 'The remote stopped answering.' : SILENT);
       if (heard && now - heard > 300) pad.axes.fill(0);      // never keep flying on an old stick position
       send(frame(0x01));
     }, POLL_MS);
