@@ -43,13 +43,13 @@ interface Port { open(o: { baudRate: number }): Promise<void>; close(): Promise<
 interface Serial { requestPort(): Promise<Port>; getPorts(): Promise<Port[]>; }
 interface UsbEnd { direction: 'in' | 'out'; type: string; endpointNumber: number }
 interface UsbDev {
-  vendorId: number; configuration: { interfaces: { interfaceNumber: number; alternates: { interfaceClass: number; endpoints: UsbEnd[] }[] }[] } | null;
+  vendorId: number; productId: number; productName?: string; configuration: { interfaces: { interfaceNumber: number; alternates: { interfaceClass: number; endpoints: UsbEnd[] }[] }[] } | null;
   open(): Promise<void>; close(): Promise<void>; selectConfiguration(n: number): Promise<void>; claimInterface(n: number): Promise<void>;
   controlTransferOut(o: { requestType: 'class'; recipient: 'interface'; request: number; value: number; index: number }): Promise<unknown>;
   transferOut(e: number, d: Uint8Array): Promise<unknown>; transferIn(e: number, n: number): Promise<{ data?: DataView }>;
 }
 interface Usb { requestDevice(o: { filters: { vendorId: number }[] }): Promise<UsbDev>; getDevices(): Promise<UsbDev[]>; }
-const nav = navigator as unknown as { serial?: Serial; usb?: Usb }, VENDOR = 0x2ca3;
+const nav = navigator as unknown as { serial?: Serial; usb?: Usb };
 // Chrome on Android offers Web Serial, but its list of wired ports stays empty on nearly every phone. There we talk to the USB device itself.
 // Computers need Web Serial: their own serial driver already holds the device.
 const android = /Android/.test(navigator.userAgent), serial = android ? undefined : nav.serial, usb = android ? nav.usb : undefined;
@@ -69,7 +69,9 @@ async function usbLink(d: UsbDev): Promise<Link> {
   try {
     if (!d.configuration) await d.selectConfiguration(1);
     // two serial ports inside; only the first one answers. Class 2 = its control half, 10 = its data half.
-    const all = d.configuration!.interfaces, at = all.findIndex(i => i.alternates[0].interfaceClass === 10), data = all[at], ctl = all.slice(0, at).reverse().find(i => i.alternates[0].interfaceClass === 2);
+    const all = d.configuration!.interfaces, at = all.findIndex(i => i.alternates[0].interfaceClass === 10), data = all[at];
+    if (!data) throw new Error(`"${(d.productName ?? 'This device').replace(/[<>&"]/g, '')}" (${[d.vendorId, d.productId].map(n => n.toString(16).padStart(4, '0')).join(':')}) has no stick connection`);
+    const ctl = all.slice(0, at).reverse().find(i => i.alternates[0].interfaceClass === 2);
     const end = (dir: string) => data.alternates[0].endpoints.find(e => e.direction === dir)!.endpointNumber, i = end('in'), o = end('out');
     if (ctl) { await d.claimInterface(ctl.interfaceNumber); }
     await d.claimInterface(data.interfaceNumber);
@@ -80,16 +82,16 @@ async function usbLink(d: UsbDev): Promise<Link> {
 type Opener = () => Promise<Link>;
 const viaSerial = (p: Port): Opener => () => serialLink(p), viaUsb = (d: UsbDev): Opener => () => usbLink(d);
 /** What the browser may already use without asking. */
-async function allowed(): Promise<Opener[]> { return serial ? (await serial.getPorts()).map(viaSerial) : usb ? (await usb.getDevices()).filter(d => d.vendorId === VENDOR).map(viaUsb) : []; }
+async function allowed(): Promise<Opener[]> { return serial ? (await serial.getPorts()).map(viaSerial) : usb ? (await usb.getDevices()).map(viaUsb) : []; }
 /** Ask first; other allowed ports follow, because the remote shows up as two and only one of them answers. */
 async function choose(): Promise<Opener[]> {
-  if (usb) return [viaUsb(await usb.requestDevice({ filters: [{ vendorId: VENDOR }] }))];
+  if (usb) return [viaUsb(await usb.requestDevice({ filters: [] }))];      // no filter: the list then shows everything the phone sees, so an empty list means cable or phone, not us
   const p = await serial!.requestPort(); return [viaSerial(p), ...(await serial!.getPorts()).filter(o => o !== p).map(viaSerial)];
 }
 
 const windows = /Windows/.test(navigator.userAgent), mac = /Macintosh/.test(navigator.userAgent);
 const BASICS = 'Switch the remote on, use the USB-C socket at its bottom, and a cable that carries data (many only charge).';
-const MISSING = 'Nothing was connected. Was the remote missing from the list? ' + (windows ? 'Windows needs DJI\'s driver: install DJI Assistant 2 (Consumer Drones Series) once, close it, and plug the remote in again. Then pick "DJI USB VCOM For Protocol".' : mac ? BASICS + ' Press Allow if the Mac asks about the accessory.' : BASICS);
+const MISSING = 'Nothing was connected. ' + (android ? 'If the list was empty, the phone does not see the remote. ' + BASICS + ' Some phones need "OTG" switched on in Settings. Still empty? Use a USB-C OTG adapter with a USB-A to USB-C cable.' : 'Was the remote missing from the list? ') + (android ? '' : windows ? 'Windows needs DJI\'s driver: install DJI Assistant 2 (Consumer Drones Series) once, close it, and plug the remote in again. Then pick "DJI USB VCOM For Protocol".' : mac ? BASICS + ' Press Allow if the Mac asks about the accessory.' : BASICS);
 const SILENT = 'The port opened, but the remote did not answer. ' + (android ? BASICS + ' Close the DJI Fly app.' : `If the list shows two DJI entries, connect again and pick the other one${windows ? ' ("For Protocol")' : ''}. Otherwise: ${BASICS}`);
 
 if (serial || usb) document.documentElement.classList.add('serial');
@@ -121,7 +123,7 @@ export async function connect(known?: Opener[]) {
   let note = '';
   for (const open of list) {
     let link: Link;
-    try { link = await open(); } catch (e) { note ||= `The port would not open (${(e as Error).name}). Close DJI apps and other tabs that use the remote, unplug it, plug it in and try again.`; continue; }
+    try { link = await open(); } catch (e) { note ||= `The remote would not open (${(e as Error).message}). Close DJI apps and other tabs that use the remote, unplug it, plug it in and try again.`; continue; }
     const r = await talk(link); if (r === null) return;      // it answered: from here on talk() looks after the state
     note = r;
   }
