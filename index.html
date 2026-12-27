@@ -21,7 +21,28 @@
   <canvas id="gl" aria-label="Drone camera view"></canvas>
   <canvas id="hud" aria-hidden="true"></canvas>
 
-  <main id="menu">
+  <!-- what you see while the city is built: your city, your drone, nothing to press -->
+  <div id="cover">
+    <img class="city" alt="" fetchpriority="high">
+    <div class="brand"><svg class="mark" width="34" height="34" viewBox="4 6 56 56" aria-hidden="true"><path d="M8 62V50h10v-8h11v12h7V38h11v9h9v15z" fill="#ffb020"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.500 12h18M37.500 12h18M17.500 12v4l9 5M46.500 12v4l-9 5"/></g><circle cx="32" cy="23" r="8" fill="#fff"/><circle cx="32" cy="23" r="3" fill="#07121b"/></svg><b>SKYLINE FPV</b></div>
+    <img class="drone" alt="">
+    <div class="say">
+      <h1>Fly like you mean&nbsp;it.</h1>
+      <div id="loading" role="status"><span id="loadmsg">Starting</span><span id="pct" aria-hidden="true"></span><div class="bar"><i id="bar"></i></div></div>
+    </div>
+  </div>
+  <script>
+    // before the game itself arrives: the pictures of the city and the drone you picked last time
+    (function () {
+      var g = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, m = /[#&]city=([a-z]+)/.exec(location.hash), pick = {};
+      try { pick = JSON.parse(g('skyline.pick') || '{}') || {}; } catch (e) { /* first visit */ }
+      var set = function (c, src, spare) { var i = document.querySelector('#cover ' + c); i.onload = function () { i.classList.add('in'); }; i.onerror = function () { i.onerror = null; i.src = spare; }; i.src = src; };
+      set('.city', './covers/' + (m ? m[1] : /^[a-z]+$/.test(g('skyline.capital') || '') ? g('skyline.capital') : 'meridian') + '.webp', './covers/meridian.webp');
+      set('.drone', './drones/' + (/^[a-z]+$/.test(pick.id || '') ? pick.id : 'drift') + '.webp', './drones/drift.webp');
+    })();
+  </script>
+
+  <main id="menu" hidden>
     <header class="top">
       <div class="brand"><svg class="mark" width="30" height="30" viewBox="4 6 56 56" aria-hidden="true"><path d="M8 62V50h10v-8h11v12h7V38h11v9h9v15z" fill="#ffb020"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.500 12h18M37.500 12h18M17.500 12v4l9 5M46.500 12v4l-9 5"/></g><circle cx="32" cy="23" r="8" fill="#fff"/><circle cx="32" cy="23" r="3" fill="#07121b"/></svg><b>SKYLINE FPV</b><span>flight simulator</span></div>
       <div class="time"><div id="clock">--:--:--</div><div id="date"></div></div>
@@ -31,17 +52,13 @@
       <div class="eyebrow"><span id="device">PC</span> · ready for take-off</div>
       <h1>Fly like you mean&nbsp;it.</h1>
       <p class="lede">Real drone handling over a living city. Race your own ghost, plan routes on the city table, or throw the rulebook away in Manual.</p>
-      <div id="loading" class="loading">
-        <div class="bar"><i id="bar"></i></div>
-        <div id="loadmsg">Starting</div>
-      </div>
       <div id="start" class="start" hidden>
         <button id="fly" type="button" class="primary">Fly on this screen</button>
         <button id="vr" type="button" hidden>Enter VR</button>
       </div>
       <p class="note" id="novr" hidden>No headset found here. Open this page in the browser of your Quest 3 or 3S.</p>
       <p class="note"><a href="./vr.html" style="color:#9fe6ff;font-size:15px">Or fly a drone from the flight desk, with a lever</a></p>
-      <p class="note">Altitude limit 120 m. Your local time sets the light.</p>
+      <p class="note limit">Altitude limit 120 m. Your local time sets the light.</p>
     </section>
 
     <aside class="side">

@@ -180,7 +180,7 @@ addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-a=
 const fadeEl = document.createElement('div'); fadeEl.id = 'fade'; document.body.appendChild(fadeEl);
 /** Out of black: every change of scene on a screen. */
 function fadeIn() { if (renderer.xr.isPresenting) return; fadeEl.classList.remove('go'); void fadeEl.offsetWidth; fadeEl.classList.add('go'); }
-const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringify(pickState)); } catch { /* ignore */ } if (party?.inRoom && party.players.get(party.me)?.drone !== pickState.droneIdx) party.hello(); };
+const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringify({ ...pickState, id: DRONES[pickState.droneIdx].id })); } catch { /* ignore */ } if (party?.inRoom && party.players.get(party.me)?.drone !== pickState.droneIdx) party.hello(); };
 const free = (i: number) => !party?.holder(i);
 /** Runs during the 3 s briefing: builds the drone model, compiles shaders, builds the mission course. */
 let prepared = false;
@@ -293,7 +293,8 @@ rig.add(remote);
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
   $('vr').hidden = !vrSupported; if (DESK_PAGE) { $('vr').classList.toggle('primary', vrSupported); $('fly').classList.toggle('primary', !vrSupported); if (vrSupported) $('start').prepend($('vr')); $('novr').hidden = vrSupported; } if (isQuest) { document.body.classList.add('quest'); if (vrSupported) { $('vr').classList.add('primary'); $('fly').classList.remove('primary'); $('start').prepend($('vr')); } }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
-  const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
+  const cover = document.getElementById('cover');
+  const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; if (cover) $('pct').textContent = `${Math.round(p * 100)}%`; };
   let customW: CustomWorld | null = customActive() ? await loadCustomWorld() : null;
   const linked = customW ? undefined : planFromHash()?.world;      // a shared route opens in its own city
   if (linked && (linked === worldId(null) || CAPITALS.some(c => c.id === linked))) setCapital(linked === worldId(null) ? '' : linked);
@@ -308,7 +309,7 @@ rig.add(remote);
   if (!customW) life = new Life(world, isQuest || isTouch);
   WORLD_ID = cap ? cap.id : worldId(customW); setMissionWorld(WORLD_ID);
   world.onEnv = () => { if (droneMesh) setReflections(droneMesh, world.envTex, world.envLevel); if (heroDrone) setReflections(heroDrone, studio, 1.1); };
-  if (cap) document.querySelector('#menu .note:not(:has(a))')!.textContent = 'Altitude limit 350 m in the real cities. Your local time sets the light.';
+  const limit = document.querySelector('#menu .limit'); if (cap && limit) limit.textContent = 'Altitude limit 350 m in the real cities. Your local time sets the light.';
   bar(0.9, 'Preparing the hangar');
   // a default 4-point route along the streets (never inside a building)
   const walk = world.streetWalk(world.home, 0); let far = -1, fd = 0; walk.dist.forEach((d, k) => { if (d > fd && d < 340) { fd = d; far = k; } });
@@ -318,7 +319,7 @@ rig.add(remote);
   const fallback = defaultRoute.map((p, i) => ({ x: p.x, z: p.z, alt: Math.min(ALT_LIMIT, Math.max([14, 22, 30, 18][i % 4], Math.ceil(Math.max(0, (world.groundAt(p.x, p.z) || 0) - world.home.y) + 10))), spd: 8, act: [2, 0, 4, 1][i % 4] }));
   route = savedPlan && savedPlan.world === WORLD_ID && savedPlan.wps.length ? savedPlan.wps : fallback;
   planReady = true;
-  if (planFromHash()?.world === 'city') document.querySelector('#menu .note:not(:has(a))')!.textContent = 'That shared route was made for the first city, which has been removed. Plan a new one in Meridian.';
+  if (planFromHash()?.world === 'city' && limit) limit.textContent = 'That shared route was made for the first city, which has been removed. Plan a new one in Meridian.';
   if (planFromHash() || location.hash.includes('city=') || location.hash.includes('room=')) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
   const applyPlan = (p: Plan) => { if (p.world !== WORLD_ID) return; route = p.wps; saveRoute(); flat?.close(); if (state === 'lobby') vr!.redraw(); else if (state === 'hub') hub!.render(); };
   addEventListener('hashchange', () => { const c = codeFromLink(); if (c && party && c !== party.code) { history.replaceState(null, '', location.pathname + location.search); joinRoom(c); return; } const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
@@ -348,10 +349,12 @@ rig.add(remote);
   world.setWeather(settings.v.weather as 'clear');
   setInterval(() => world.updateSky(), 60000);
   bar(1, 'Ready');
-  $('loading').hidden = true; $('start').hidden = false; resize();
+  if (!cover) $('loading').hidden = true; $('start').hidden = false; $('menu').hidden = false; resize();
   if (isQuest || DESK_PAGE) picker.mountButton(document.querySelector('#menu .panel') as HTMLElement);
   if (!isQuest && !DESK_PAGE && asked === 'quest') { showBoot(); if (vrSupported) { $('vr').classList.add('primary'); $('fly').classList.remove('primary'); $('start').prepend($('vr')); } else $('novr').hidden = false; } else if (isQuest && !DESK_PAGE) mountWorldImport(document.querySelector('#menu .panel') as HTMLElement, customW, cap?.name); else if (DESK_PAGE) showBoot(); else goHome();
   renderer.setAnimationLoop(frame);
+  // lift the cover once the hangar has really been drawn behind it
+  savePick(); if (cover) requestAnimationFrame(() => requestAnimationFrame(() => { cover.classList.add('off'); setTimeout(() => cover.remove(), 700); }));
 })();
 
 /* ---------- simulation ---------- */

@@ -76,3 +76,20 @@ summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visibl
 @media (max-width: 860px), (max-height: 560px) { [data-page=desk] #menu .clock, [data-page=desk] #clock, [data-page=desk] #date { display: none; } }
 #modes { max-width: 560px; }
 .modebtn { color: #3fd0ff !important; }
+
+/* the cover: your city at dusk and your drone, while everything is being built */
+#cover { position: fixed; inset: 0; z-index: 40; overflow: hidden; background: linear-gradient(#2b2a45, #6b4b58 48%, #04070a 78%); display: flex; flex-direction: column; justify-content: space-between; transition: opacity .6s ease;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+#cover.off { opacity: 0; pointer-events: none; }
+#cover > * { position: relative; }
+#cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(4, 7, 10, .96) 0%, rgba(4, 7, 10, .8) 24%, rgba(4, 7, 10, 0) 58%), linear-gradient(180deg, rgba(4, 7, 10, .5), transparent 20%); }
+#cover .city { position: absolute; left: 0; top: 0; width: 100%; height: 86%; object-fit: cover; opacity: 0; transition: opacity .5s; transform-origin: 50% 60%; animation: closer 24s ease-out both; }
+#cover .drone { position: absolute; z-index: 1; left: 50%; top: 12%; width: min(66vw, 38vh); margin-left: calc(min(66vw, 38vh) / -2); opacity: 0; transition: opacity .5s; filter: brightness(.92) drop-shadow(0 18px 22px rgba(4, 7, 10, .45)); animation: hover 4.5s ease-in-out infinite; }
+#cover .city.in, #cover .drone.in { opacity: 1; }
+#cover .brand, #cover .say { z-index: 1; } #cover .brand b { font-size: 17px; }
+#cover h1 { font-size: clamp(52px, min(15.5vw, 17vh), 128px); line-height: .94; letter-spacing: -.035em; max-width: 8.2ch; margin: 0 0 clamp(22px, 4vh, 40px); }
+#cover #loading { display: grid; grid-template-columns: 1fr auto; gap: 10px; font-size: 16px; color: #dbe5ed; font-variant-numeric: tabular-nums; } #cover #loading .bar { grid-column: 1 / -1; background: rgba(255, 255, 255, .2); } #cover #loading .bar i { background: var(--amber); }
+@keyframes closer { from { transform: scale(1); } to { transform: scale(1.07); } }
+@keyframes hover { 0%, 100% { transform: translateY(-5px) rotate(-1.2deg); } 50% { transform: translateY(7px) rotate(1.2deg); } }
+@media (min-aspect-ratio: 1/1) { #cover .city { height: 100%; object-position: 50% 40%; } #cover .drone { left: auto; margin: 0; right: 12%; top: 13%; width: min(34vw, 62vh); } #cover::after { background: linear-gradient(0deg, rgba(4, 7, 10, .92) 0%, rgba(4, 7, 10, .5) 34%, rgba(4, 7, 10, 0) 66%), linear-gradient(90deg, rgba(4, 7, 10, .55), transparent 60%); } }
+@media (prefers-reduced-motion: reduce) { #cover .city, #cover .drone { animation: none; } }
