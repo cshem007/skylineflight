@@ -26,7 +26,7 @@ import { settings, qualityPreset, guard } from './settings';
 import { Life } from './life';
 import { Deck } from './deck';
 import { Post } from './post';
-import { asked, modeCards, openModes } from './modes';
+import { asked, openModes } from './modes';
 import { PHRASES, cleanCode, codeFromLink, Party } from './race/party';
 import { RaceRun, Rivals, type Hit } from './race/race';
 import { RoomDialog } from './race/room';
@@ -108,7 +108,7 @@ blob.rotation.x = -Math.PI / 2;
 
 /* ---------- device detection ---------- */
 const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), isQuest3S = /Quest 3S/i.test(navigator.userAgent);
-const deviceName = isQuest ? (/Quest 3S/i.test(navigator.userAgent) ? 'Meta Quest 3S' : 'Meta Quest 3') : isTouch ? 'Phone' : 'PC';
+
 let vrSupported = false;
 const startKey = () => isQuest || input.source === 'quest' || input.source === 'gamepad' ? 'A' : 'Enter';
 const padLike = () => isQuest || input.source === 'quest' || input.source === 'gamepad';
@@ -141,12 +141,6 @@ function controlRows(): [string, string][] {
     quest: [['Left stick', 'throttle · yaw (Mode 2)'], ['Right stick', 'pitch · roll'], ['A', 'take off · land · reset'], ['B', 'return to home'], ['X', 'flight mode'], ['Y', 'FPV ↔ line of sight'], ['Grip L / R', 'camera tilt · both = recenter']]
   } as Record<string, [string, string][]>)[src];
 }
-function tickClock() {
-  const n = new Date();
-  $('clock').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-}
-if (DESK_PAGE) { setInterval(tickClock, 1000); tickClock(); }
 document.addEventListener('visibilitychange', () => { if (isTouch && document.hidden && state === 'flight' && !mission?.done && !menuOpen) { menuOpen = true; menuSel = 0; } });      // a call or another app pauses the flight
 
 /* ---------- state changes ---------- */
@@ -171,7 +165,6 @@ function onLaunch(c: LaunchConfig) {
   prepareFlight();
 }
 let briefT = 0, vrBrief: Brief | null = null;
-if (DESK_PAGE) { const n = document.createElement('div'); n.id = 'modes'; n.innerHTML = modeCards(); document.querySelector('#menu .panel h1')?.after(n); }
 addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-a=modes]')) openModes(); });
 const fadeEl = document.createElement('div'); fadeEl.id = 'fade'; document.body.appendChild(fadeEl);
 /** Out of black: every change of scene on a screen. */
@@ -284,12 +277,11 @@ rig.add(remote);
 /* ---------- boot ---------- */
 (async () => {
   const linkedRoom = codeFromLink();      // read before the address is tidied
-  if (DESK_PAGE) $('device').textContent = deviceName;
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
-  $('vr').hidden = !vrSupported; if (DESK_PAGE) { $('vr').classList.toggle('primary', vrSupported); $('fly').classList.toggle('primary', !vrSupported); if (vrSupported) $('start').prepend($('vr')); $('novr').hidden = vrSupported; } else if (!isQuest) $('novr').hidden = vrSupported; if (isQuest) { document.body.classList.add('quest'); }
+  $('vr').hidden = !vrSupported; if (!isQuest) $('novr').hidden = vrSupported; if (isQuest) { document.body.classList.add('quest'); }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
   const cover = document.getElementById('cover');
-  const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; if (cover) $('pct').textContent = `${Math.round(p * 100)}%`; };
+  const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; $('pct').textContent = `${Math.round(p * 100)}%`; };
   let customW: CustomWorld | null = customActive() ? await loadCustomWorld() : null;
   const linked = customW ? undefined : planFromHash()?.world;      // a shared route opens in its own city
   if (linked && (linked === worldId(null) || CAPITALS.some(c => c.id === linked))) setCapital(linked === worldId(null) ? '' : linked);
@@ -343,8 +335,7 @@ rig.add(remote);
   setInterval(() => world.updateSky(), 60000);
   bar(1, 'Ready');
   if (!cover) $('loading').hidden = true; $('start').hidden = false; $('menu').hidden = false; resize();
-  if (DESK_PAGE) picker.mountButton(document.querySelector('#menu .panel') as HTMLElement);
-  else { const b = $('homecity'); b.innerHTML = `${icon('pin', 22)}<span></span>`; b.lastElementChild!.textContent = customW?.name ?? cap?.name ?? 'Meridian'; b.onclick = () => picker.open(); }
+  { const b = $('homecity'); b.innerHTML = `${icon('pin', 22)}<span></span>`; b.lastElementChild!.textContent = customW?.name ?? cap?.name ?? 'Meridian'; b.onclick = () => picker.open(); }
   if (isQuest || DESK_PAGE || asked === 'quest') showBoot(); else goHome();
   renderer.setAnimationLoop(frame);
   // lift the cover once the hangar has really been drawn behind it
@@ -790,7 +781,7 @@ const lookCam = new THREE.PerspectiveCamera(44, 16 / 9, 0.05, 60);
 function deskPreview(dt: number) {
   const D = getDeck(), W = innerWidth, H = innerHeight, wide = W > 860; D.demo(still ? 0 : dt); if (heroDrone) heroDrone.visible = false; const keep = [droneCam.position.clone(), droneCam.quaternion.clone()] as const; droneCam.position.copy(heroCam.position); droneCam.quaternion.copy(heroCam.quaternion); if (frames % 2) renderFeed(goggles.rt); droneCam.position.copy(keep[0]); droneCam.quaternion.copy(keep[1]);
   if (frames < 4) goggles.hudCanvas.getContext('2d')!.clearRect(0, 0, 1920, 1080); D.recenter(0, 1.5, 0, 0); const h = world.home; D.update(dt, { alt: 38 + D.lever * 22, vs: D.lever * 5, speed: 0, heading: 0, battery: 0.86, phase: 'flying', mode: 'Normal', pos: rp.set(h.x + Math.sin(heroT * 0.05) * 90, h.y + 60 + D.lever * 40, h.z - Math.cos(heroT * 0.05) * 90), yaw: heroT * 0.05, home: h, ground: world.base(h.x, h.z), target: null, lift: 0, fly: true });
-  const a = Math.sin(heroT * 0.16) * 0.16; lookCam.aspect = W / H; lookCam.position.set(wide ? -0.62 + a : a, 1.72, wide ? 0.66 : 1.0); lookCam.lookAt(wide ? -0.42 : 0, 0.98, -0.62); if (wide) lookCam.setViewOffset(W, H, -W * 0.2, 0, W, H); else lookCam.clearViewOffset(); lookCam.fov = wide ? 46 : 62; lookCam.updateProjectionMatrix(); renderer.render(D.scene, lookCam);
+  const a = Math.sin(heroT * 0.16) * 0.16; lookCam.aspect = W / H; lookCam.position.set(wide ? -0.62 + a : a, 1.72, wide ? 0.66 : 1.0); lookCam.lookAt(wide ? -0.42 : 0, 0.98, -0.62); if (wide) lookCam.setViewOffset(W, H, -W * 0.2, 0, W, H); else lookCam.setViewOffset(W, H, 0, H * 0.24, W, H); lookCam.fov = wide ? 46 : 62; lookCam.updateProjectionMatrix(); renderer.render(D.scene, lookCam);
 }
 // the desk with a mouse or a finger
 canvas.addEventListener('pointerdown', e => { if (state === 'flight' && view === 'desk' && !menuOpen && deck?.pointer('down', e.pointerId, e.clientX, e.clientY)) { sound.start(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; } });

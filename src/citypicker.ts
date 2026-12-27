@@ -15,5 +15,4 @@ export class CityPicker {
   }
   open() { this.d.showModal(); this.d.querySelector<HTMLElement>('[aria-pressed=true]')?.focus(); }
   /** Quest page: a plain button that opens the picker. */
-  mountButton(host: HTMLElement) { const b = document.createElement('button'); b.type = 'button'; b.id = 'citybtn'; b.textContent = `City: ${CAPITALS.find(c => c.id === this.current)?.name ?? 'Meridian'}. Change`; b.onclick = () => this.open(); b.className = 'secondary'; host.append(b); const c = document.getElementById('mapcredit'); if (c) { c.classList.add('flow'); b.after(c); } }
 }

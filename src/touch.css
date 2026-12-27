@@ -29,8 +29,9 @@
 
 .touch #hubdlg .dh button, .touch #cities header button { width: 46px; height: 46px; } .touch #hubdlg { max-height: calc(100dvh - 24px); }
 /* the title card before the flight, the loading page and the route map */
-@media (max-height: 500px) { .touch #menu { gap: 10px 24px; } .touch #brief h1 { font-size: 34px; } .touch #brief p { font-size: 15px; } }
+@media (max-height: 500px) { .touch #menu { gap: 10px 24px; } .touch #menu .lede, .touch #menu .side { display: none; } .touch #brief h1 { font-size: 34px; } .touch #brief p { font-size: 15px; } }
 .touch #fp .hint { font-size: 12px; } .touch #fp .sub, .touch #fp [data-a=save], .touch #fp [data-a=paste], .touch #fp .btns label { display: none; } .touch #fp .btns { grid-template-columns: repeat(3, 1fr); padding: 8px 12px max(10px, env(safe-area-inset-bottom)); } .touch #fp .btns .go { grid-column: 1 / -1; } .touch #fp h2 { padding: 10px 16px 6px; } .touch #fp input, .touch #fp select { font-size: 16px; min-height: 40px; } .touch #fp .row button { min-width: 36px; min-height: 44px; }
+.touch #menu .controls .row { grid-template-columns: 130px minmax(0, 1fr); } .touch .controls kbd { display: block; }
 
 /* airplane */
 .touch #coach { top: max(10px, env(safe-area-inset-top)); font-size: 15px; padding: 8px 14px; line-height: 1.35; max-width: min(430px, calc(100vw - 480px)); } .touch #help, .touch #menubtn { display: none !important; }
