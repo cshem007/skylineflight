@@ -396,7 +396,7 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   };
   settings.onChange(() => { if (P.inRoom && P.isHost) P.setWeather(settings.v.weather); });
   joinRoom = c => { if (own) { P.status = 'error'; P.note = 'That link is for a race room in one of the built-in cities. You are in your own imported world: leave it in Settings first.'; return; } void P.enter(cleanCode(c), false); if (state === 'hub' || isQuest) roomUi!.show(); };
-  const back = Party.remembered(); if (linked && linked !== back?.code) joinRoom(linked); else if (back && !own) void P.enter(back.code, back.host);
+  const back = Party.remembered(); if (linked && linked !== back?.code) joinRoom(linked); else if (back && !own) void P.enter(back.code, back.host, true);
 }
 const STILL = new THREE.Vector3();
 function say(t: string, sec = 2.2) { shout = t; shoutT = sec; }
