@@ -25,13 +25,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); 
 #date { color: #c8d6e2; font-size: 13px; }
 
 .panel { display: flex; flex-direction: column; gap: 18px; min-width: 0; align-self: end; }
-.side { display: flex; flex-direction: column; gap: 14px; align-self: end; min-width: 0; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
 .rank { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .rank b { font-size: 22px; } .rank span { font: 600 14px var(--mono); color: var(--cyan); }
 .bar.xp { margin: 10px 0 6px; } .next { font-size: 13px; color: var(--muted); }
-#log dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
-#log dt { font-size: 13px; color: var(--muted); } #log dd { margin: 2px 0 0; font: 600 16px var(--mono); font-variant-numeric: tabular-nums; }
 .medals { display: flex; align-items: center; gap: 8px; } .medals em { font-style: normal; font-size: 13px; color: var(--muted); }
 .m { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 700 13px var(--mono); color: #14100a; }
 .m.g { background: #ffc94a; } .m.s { background: #d5dee6; } .m.b { background: #d98e52; }
@@ -49,17 +46,11 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .start button.primary { background: var(--cyan); color: #04121a; }
 .note { margin: 0; color: var(--muted); font-size: 13px; }
 
-.controls { display: flex; flex-direction: column; gap: 8px; }
-aside.controls { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; align-self: end; }
-.ctitle { font: 600 12px var(--mono); letter-spacing: 3px; text-transform: uppercase; color: var(--cyan); margin-bottom: 4px; }
 .row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 14px; color: #c8d6e2; }
 kbd { font: 600 12px var(--mono); padding: 4px 8px; border-radius: 6px; border: 1px solid #2a4357; background: #0c1822; color: var(--ink); text-align: center; }
 
 @media (max-width: 860px) { #menu { grid-template-columns: minmax(0, 1fr); background: rgba(4, 7, 10, .72); padding-left: 16px; padding-right: 16px; } }
 
-.lede { margin: 0; color: #b8c8d6; font-size: 16px; line-height: 1.5; max-width: 60ch; }
-
-summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; } details .controls { margin-top: 14px; max-height: 38vh; overflow: auto; } details .row { grid-template-columns: 88px minmax(0, 1fr); font-size: 13px; }
 .time, .top { text-shadow: 0 1px 8px rgba(0, 0, 0, .8); }
 
 /* scene changes: out of black, quickly */
@@ -87,9 +78,19 @@ summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visibl
 #cover .drone { position: absolute; z-index: 1; left: 50%; top: 12%; width: min(66vw, 38vh); margin-left: calc(min(66vw, 38vh) / -2); opacity: 0; transition: opacity .5s; filter: brightness(.92) drop-shadow(0 18px 22px rgba(4, 7, 10, .45)); animation: hover 4.5s ease-in-out infinite; }
 #cover .city.in, #cover .drone.in { opacity: 1; }
 #cover .brand, #cover .say { z-index: 1; } #cover .brand b { font-size: 17px; }
-#cover h1 { font-size: clamp(52px, min(15.5vw, 17vh), 128px); line-height: .94; letter-spacing: -.035em; max-width: 8.2ch; margin: 0 0 clamp(22px, 4vh, 40px); }
+#cover h1, .home h1 { font-size: clamp(52px, min(15.5vw, 17vh), 128px); line-height: .94; letter-spacing: -.035em; max-width: 8.2ch; margin: 0 0 clamp(22px, 4vh, 40px); }
 #cover #loading { display: grid; grid-template-columns: 1fr auto; gap: 10px; font-size: 16px; color: #dbe5ed; font-variant-numeric: tabular-nums; } #cover #loading .bar { grid-column: 1 / -1; background: rgba(255, 255, 255, .2); } #cover #loading .bar i { background: var(--amber); }
 @keyframes closer { from { transform: scale(1); } to { transform: scale(1.07); } }
 @keyframes hover { 0%, 100% { transform: translateY(-5px) rotate(-1.2deg); } 50% { transform: translateY(7px) rotate(1.2deg); } }
 @media (min-aspect-ratio: 1/1) { #cover .city { height: 100%; object-position: 50% 40%; } #cover .drone { left: auto; margin: 0; right: 12%; top: 13%; width: min(34vw, 62vh); } #cover::after { background: linear-gradient(0deg, rgba(4, 7, 10, .92) 0%, rgba(4, 7, 10, .5) 34%, rgba(4, 7, 10, 0) 66%), linear-gradient(90deg, rgba(4, 7, 10, .55), transparent 60%); } }
 @media (prefers-reduced-motion: reduce) { #cover .city, #cover .drone { animation: none; } }
+
+/* the start page of the headset browser: the same saying in the same place, and one big button */
+#menu.home { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; background: linear-gradient(0deg, rgba(4, 7, 10, .95) 0%, rgba(4, 7, 10, .62) 36%, rgba(4, 7, 10, 0) 72%), linear-gradient(90deg, rgba(4, 7, 10, .6), transparent 62%); }
+.home header { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .home .brand b { font-size: 17px; } .home .panel { align-self: stretch; gap: 0; }
+#homecity { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 20px 0 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .22); background: rgba(6, 12, 18, .82); color: #fff; font: 600 18px var(--display); cursor: pointer; }
+.home .start { gap: 14px; } .home .start button { height: 72px; padding: 0 32px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .28); background: rgba(6, 12, 18, .82); color: #fff; font: 600 20px var(--display); letter-spacing: 0; transition: background .16s, transform .16s; }
+.home .start button:first-child:not([hidden]), .home .start [hidden] + button { background: var(--amber); border-color: var(--amber); color: #1a1000; font-size: 26px; font-weight: 700; padding: 0 48px; }
+.home .start button:hover, #homecity:hover { background: #142636; } .home .start button:first-child:hover, .home .start [hidden] + button:hover { background: #ffc24d; } .home .start button:active, #homecity:active { transform: scale(.98); }
+.home .note { font-size: 17px; color: #dbe5ed; margin-top: 18px; } .home .links { margin: 18px 0 0; gap: 8px 32px; font-size: 18px; } .home .links a { padding: 10px 0; }
+@media (max-width: 560px) { .home .start button { flex: 1 1 100%; } }
