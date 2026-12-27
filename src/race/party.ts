@@ -82,7 +82,7 @@ export class Party {
     this.code = code; this.owed = create && back; this.rank = this.owed ? BACK : create ? 0 : NEW; this.status = 'joining'; this.note = ''; this.met = false;
     this.state = { ...this.state, city: this.world(), order: [], phase: 'lobby', round: 0, grid: [], drones: [] }; this.chat = []; this.away.clear(); this.courses.clear(); this.onChange();
     try {
-      const [{ joinRoom }, turnConfig] = await Promise.all([import('trystero'), turn()]); if (run !== this.run) return;
+      const { joinRoom } = await import('trystero'), turnConfig = turn(); if (run !== this.run) return;
       const relays = (read(localStorage, 'skyline.relays') ?? '').split(',').filter(Boolean);      // empty = the library's public list (used by the automated checks)
       const room = joinRoom({ appId: 'skyline-fpv-race-3', password: code, maxUsers: MAX, ...(turnConfig.length ? { turnConfig } : {}), ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, code);
       this.room = room;
