@@ -58,7 +58,7 @@ export class RoomDialog {
     return `<p class="lead">Same city, same 12 rings, 2 to ${MAX} pilots. You can shove each other.</p>${this.name()}
 <div class="two"><div><h3>Start a room</h3><p>You get a code and a link for your friends.</p><button type="button" class="go" data-r="create">Create room</button></div>
 <form><h3>Join a friend</h3><label>Room code<input name="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"></label><button type="submit" class="go">Join</button></form></div>
-<p class="note" role="status" hidden></p><p class="small">Only people with the code can come in. Your devices connect directly to each other, so people in the room can technically see your internet address. Play with people you know.</p>`;
+<p class="note" role="status" hidden></p><p class="small">Only people with the code can come in. Your devices connect directly to each other where the network allows it, so people in the room can technically see your internet address. Play with people you know.</p>`;
   }
   private inside() {
     return `<div class="top"><div class="code"><span>Room code</span><strong>${esc(this.party.code)}</strong><div class="row"><button type="button" data-r="copy">Copy link</button>${'share' in navigator ? '<button type="button" data-r="share">Share</button>' : ''}</div></div><div class="qr" aria-label="QR code of the room link"></div></div>

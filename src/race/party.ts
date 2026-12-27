@@ -1,9 +1,11 @@
 import type { JsonValue, MessageAction, Room } from 'trystero';
 import { DRONES } from '../drones';
 import { CAPITALS } from '../capital';
+import { relays as turn } from './turn';
 
 // A room of 2-8 friends. The devices talk to each other directly (WebRTC); public relays are only used to find each
-// other, with everything they carry encrypted by the room code. There is no server of ours.
+// other, with everything they carry encrypted by the room code. If a network blocks that, a TURN relay passes the (still
+// encrypted) data on, see turn.ts.
 // Everything that arrives is checked and clamped here: the rest of the game can trust it.
 
 export const MAX = 8;
@@ -80,9 +82,9 @@ export class Party {
     this.code = code; this.owed = create && back; this.rank = this.owed ? BACK : create ? 0 : NEW; this.status = 'joining'; this.note = ''; this.met = false;
     this.state = { ...this.state, city: this.world(), order: [], phase: 'lobby', round: 0, grid: [], drones: [] }; this.chat = []; this.away.clear(); this.courses.clear(); this.onChange();
     try {
-      const { joinRoom } = await import('trystero'); if (run !== this.run) return;
+      const [{ joinRoom }, turnConfig] = await Promise.all([import('trystero'), turn()]); if (run !== this.run) return;
       const relays = (read(localStorage, 'skyline.relays') ?? '').split(',').filter(Boolean);      // empty = the library's public list (used by the automated checks)
-      const room = joinRoom({ appId: 'skyline-fpv-race-3', password: code, maxUsers: MAX, ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, code);
+      const room = joinRoom({ appId: 'skyline-fpv-race-3', password: code, maxUsers: MAX, ...(turnConfig.length ? { turnConfig } : {}), ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, code);
       this.room = room;
       room.onError(e => {
         if (run !== this.run) return; console.warn('room:', e.code, e.message);
