@@ -28,6 +28,8 @@ export interface Space {
   id: string; name: string; kind: 'room' | 'hall'; floor: number; bounds: Bounds;
   door?: Door; spawn: Spot; pad?: Spot; whiteboard?: Whiteboard;
   mission?: string; rings?: Ring[]; freeFly?: boolean;
+  /** True shape [x, z][] for the map, when the space is not a rectangle, and where its name goes. */
+  outline?: [number, number][]; label?: [number, number];
 }
 export interface Stairs { id: string; name: string; from: number; to: number; bounds: Bounds; up: 'north' | 'south' | 'east' | 'west'; }
 export interface Railing { floor: number; from: [number, number]; to: [number, number]; }
@@ -35,6 +37,10 @@ export interface Sign { text: string; x: number; y: number; z: number; yaw: numb
 
 export interface Manifest {
   version: number; name: string; note?: string;
+  /** Text on the start screen (default: the placeholder building's). */
+  intro?: string;
+  /** "Current task" on the whiteboard, and the line under the mission list. */
+  task?: string; missionNote?: string;
   model: ModelRef | null;
   floors: Floor[]; footprint: Bounds; roofY: number; home: string;
   spaces: Space[]; stairs: Stairs[]; railings: Railing[]; signs: Sign[];

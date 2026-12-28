@@ -59,9 +59,11 @@ function home(p: Panel, b: BoardModel) {
   for (const s of spaces) {
     const [a, c, d, e] = s.bounds, hov = p.hover === `go:${s.id}`, here = b.you.space === s.id;
     g.fillStyle = s.kind === 'hall' ? (hov ? '#1d3646' : '#13232f') : (hov ? '#245069' : s.mission ? '#2c2a16' : '#183448');
-    g.fillRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
-    g.strokeStyle = hov ? C.cyan : s.kind === 'hall' ? '#2a4658' : '#3d6a86'; g.lineWidth = hov ? 6 : 3; g.strokeRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
-    const cx = X((a + d) / 2), cz = Z((c + e) / 2);
+    // a space with a real outline (not a rectangle) is drawn in its true shape
+    if (s.outline) { g.beginPath(); s.outline.forEach(([px, pz], i) => i ? g.lineTo(X(px), Z(pz)) : g.moveTo(X(px), Z(pz))); g.closePath(); g.fill(); }
+    else g.fillRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
+    g.strokeStyle = hov ? C.cyan : s.kind === 'hall' ? '#2a4658' : '#3d6a86'; g.lineWidth = hov ? 6 : 3; if (s.outline) g.stroke(); else g.strokeRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
+    const cx = X(s.label ? s.label[0] : (a + d) / 2), cz = Z(s.label ? s.label[1] : (c + e) / 2);
     p.text(s.name, cx, cz - 6, s.kind === 'hall' ? 34 : 40, here ? C.amber : C.ink, 'center', 700);
     const sub = s.mission === 'rings' ? 'Mission: fly through rings' : s.freeFly ? 'Free fly zone' : s.id === b.m.home ? 'Whiteboard' : '';
     if (sub) p.text(sub, cx, cz + 34, 26, C.muted, 'center', 500);
@@ -102,10 +104,10 @@ function profile(p: Panel, b: BoardModel) {
   p.text('Fly through rings', x + 48, yy, 30, C.ink, 'left', 600);
   p.text(pr.rings.completed ? `best ${fmt(pr.rings.best ?? 0)}` : pr.rings.runs ? 'not finished yet' : 'not tried', x + w - 40, yy, 30, pr.rings.completed ? C.green : C.muted, 'right', 600, MONO); yy += 40;
   p.text(`${pr.rings.runs} runs · ${pr.rings.completed} finished${pr.rings.last ? ` · last ${fmt(pr.rings.last)}` : ''}`, x + 48, yy, 26, C.muted, 'left', 500); yy += 44;
-  p.text('10 more rooms come with the real building', x + 48, yy, 26, '#5f7384', 'left', 500); yy += 66;
+  p.text(b.m.missionNote ?? '10 more rooms come with the real building', x + 48, yy, 26, '#5f7384', 'left', 500); yy += 66;
 
   p.text('Current task', x + 32, yy, 32, C.ink, 'left', 700); yy += 46;
-  const task = !pr.rings.runs ? 'Go to the Rings room on floor 1 and fly the course. The stairs are on the east side of the lobby.'
+  const task = !pr.rings.runs ? b.m.task ?? 'Go to the Rings room on floor 1 and fly the course. The stairs are on the east side of the lobby.'
     : !pr.rings.completed ? 'Finish the rings course without crashing. Normal mode is gentler; switch with M.'
       : `Beat your best time (${fmt(pr.rings.best ?? 0)}). Try Sport mode, or Manual if you are brave.`;
   yy = p.para(task, x + 48, yy, w - 90, 28, '#c8d6e2') + 30;
