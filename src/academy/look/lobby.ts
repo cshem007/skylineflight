@@ -29,7 +29,7 @@ const ICONS = {
   code: 'M16 13 5 24l11 11M32 13l11 11-11 11M27 8l-6 32',
   rescue: 'M8 22a16 12 0 0 1 32 0zM24 22v4M18 30l-6 12M30 30l6 12M24 32v10'
 };
-/** Numbers and order as in Carmel's first plan. */
+/** Numbers and order as in the first plan. */
 export const MISSIONS: Omit<MissionCard, 'space' | 'state'>[] = [
   { n: 1, name: 'Lasers', what: 'Cross the room without touching a beam.', icon: 'laser' },
   { n: 2, name: 'Drone arm', what: 'Pick things up and put each one in its place.', icon: 'arm' },
