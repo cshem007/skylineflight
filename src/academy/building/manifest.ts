@@ -30,6 +30,10 @@ export interface Space {
   mission?: string; rings?: Ring[]; freeFly?: boolean;
   /** Rooms with more than the ring course: gate middles for lasers and trivia, places where people sit for the rescue. */
   lasers?: Spot[]; trivia?: Ring[]; rescue?: Spot[];
+  /** Balls to reach in the free part of the lesson; where the statue to film stands; ids of the rooms that get a parcel. */
+  learn?: Ring[]; shot?: Spot[]; delivery?: string[];
+  /** Three boxes, then the blocks to sort; the building site, then its five blocks. Blocks stand on the furniture under them. */
+  sort?: Spot[]; build?: Spot[];
   /** Where the room's standing screen goes, when the game should not look for a place next to the door. yaw: the way the screen looks (0 = south). */
   screen?: Spot;
   /** True shape [x, z][] for the map, when the space is not a rectangle, and where its name goes. */

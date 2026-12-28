@@ -21,11 +21,14 @@ export class Guide {
     let g = this.grids.get(floor); if (g) return g;
     g = new Map(); this.grids.set(floor, g);
     const y = floorY(this.m, floor), sp = this.m.spaces.filter(s => s.floor === floor), gates = (this.m.doors ?? []).filter(d => Math.abs(d.y - y) < 0.5).map(d => [d.hinge[0] + d.along[0] * d.w / 2, d.hinge[1] + d.along[1] * d.w / 2]);
+    // an open door hangs in the way: go around the leaf, not through it
+    const leaves = (this.m.doors ?? []).filter(d => Math.abs(d.y - y) < 0.5).map(d => ({ d, x: Math.cos(d.open) * d.along[0] + Math.sin(d.open) * d.along[1], z: Math.cos(d.open) * d.along[1] - Math.sin(d.open) * d.along[0] }));
+    const inLeaf = (x: number, z: number) => leaves.some(({ d, x: a, z: b }) => { const u = x - d.hinge[0], v = z - d.hinge[1], s = Math.max(0, Math.min(d.w, u * a + v * b)); return Math.hypot(u - a * s, v - b * s) < 0.28; });
     const x0 = Math.min(...sp.map(s => s.bounds[0])), x1 = Math.max(...sp.map(s => s.bounds[2])), z0 = Math.min(...sp.map(s => s.bounds[1])), z1 = Math.max(...sp.map(s => s.bounds[3]));
     for (let ix = Math.floor(x0 / S); ix * S < x1; ix++) for (let iz = Math.floor(z0 / S); iz * S < z1; iz++) {
       const x = ix * S, z = iz * S;
       if (!sp.some(s => inSpace(s, x, z)) && !gates.some(d => Math.hypot(d[0] - x, d[1] - z) < 0.6)) continue;
-      if (this.phys.standFree(x, y, z)) g.set(this.key(ix, iz), { x, y, z, floor, wall: 0 });
+      if (this.phys.standFree(x, y, z) && !inLeaf(x, z)) g.set(this.key(ix, iz), { x, y, z, floor, wall: 0 });
     }
     // keep away from walls and tables where there is space to
     for (const [k, c] of g) { const ix = Math.floor(k / 8192) - 4096, iz = k % 8192 - 4096; let n = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (!g.has(this.key(ix + a, iz + b))) n++; c.wall = n; }
