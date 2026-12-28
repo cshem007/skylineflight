@@ -14,7 +14,15 @@ export interface FlyExtras {
   steps?: { done: number; total: number } | null;
   /** The game draws a square picture in the bottom right corner (30 % of the height, 3 % margin): keep it free. */
   corner?: boolean;
+  /** The end of a mission: stars (null = this mission has none), what more stars take, your best, and what to do next. */
+  end?: { stars: number | null; age: number; need: string | null; best: string | null; items: string[]; sel: number; hint: string } | null;
+  /** Before take-off: what this mission is about. */
+  brief?: string | null;
+  /** A word for a moment under the cross, with its age in seconds. */
+  pop?: { text: string; good: boolean | null; age: number } | null;
 }
+/** Seconds after the result comes up at which each star lands. */
+export const STAR_AT = [0.35, 0.65, 0.95];
 export const flyMenuRects: { x: number; y: number; w: number; h: number }[] = [];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -93,6 +101,8 @@ export function drawFlyHud(g: CanvasRenderingContext2D, W: number, H: number, s:
   }
   // you, standing there with the radio
   if (x.you && up(1.2)) { const px = x.you.x * w, py = x.you.y * h; g.fillStyle = T.hot; g.beginPath(); g.moveTo(px - 11, py - 16); g.lineTo(px + 11, py - 16); g.lineTo(px, py); g.fill(); O('you', px, py - 26, 26, 'center', '#fff', UI, 700); }
+  // how that ring went
+  if (x.pop && x.pop.age < 1.1 && !s.extras?.result) { const k = outExpo(x.pop.age / 0.25); g.save(); g.globalAlpha = 1 - clamp01((x.pop.age - 0.75) / 0.35); O(x.pop.text, cx, cy + 116 + (1 - k) * 16, 40, 'center', x.pop.good === null ? '#fff' : x.pop.good ? '#7dffb0' : '#ffc2b0', UI, 700); g.restore(); }
   // warnings
   s.warnings.forEach((t2, i) => { if (blink) O(t2, cx, cy + 130 + i * 44, 36, 'center', '#ff6a55'); });
   // start checks, line by line, then they go
@@ -100,10 +110,13 @@ export function drawFlyHud(g: CanvasRenderingContext2D, W: number, H: number, s:
     const list = [['VIDEO', 'OK'], ['BATTERY', `${(s.cellV ?? 4.2).toFixed(2)}V`], ['PROPS', 'OK'], ['RADIO LINK', '100%']]; g.globalAlpha = 1 - clamp01((boot - 2.4) / 0.3);
     list.forEach(([a, b], i) => { if (up(0.7 + i * 0.22)) { O(a, cx - 24, cy + 118 + i * 42, 28, 'right'); O(b, cx + 24, cy + 118 + i * 42, 28, 'left'); } }); g.globalAlpha = 1;
   } else if (s.banner && !s.menu && !s.extras?.result) { const key = /(?:^|·\s*)press (\S+) to (.+)$/i.exec(s.banner); if (key) plate(g, `${key[1]}: ${key[2][0].toUpperCase()}${key[2].slice(1)}`, cx, h - 150); else if (/^\S{1,6}: /.test(s.banner)) plate(g, s.banner, cx, h - 150); else hint(g, s.banner, cx, m + 118); }
-  if (s.extras?.result) result(g, w, h, s); else if (s.menu) menu(g, w, h, s);
+  if (x.brief && boot >= 2.7 && !s.menu && !s.extras?.result) hint(g, x.brief, cx, m + 118);
+  // a weak picture, but never over a menu you have to read
+  g.restore(); drawStatic(g, W, H, boot < 0.75 ? 0 : clamp01((0.35 - s.signal) * 1.4)); g.save(); g.scale(u, u);
+  if (s.extras?.result) result(g, w, h, s, x.end ?? null); else if (s.menu) menu(g, w, h, s);
   if (s.fps != null) O(`${Math.round(s.fps)} fps`, w - m, m + 66, 22, 'right');
   g.restore();
-  drawStatic(g, W, H, boot < 0.28 ? 1 : boot < 0.75 ? (0.75 - boot) * (Math.sin(boot * 70) * 0.5 + 1.1) : clamp01((0.35 - s.signal) * 1.4));
+  if (boot < 0.75) drawStatic(g, W, H, boot < 0.28 ? 1 : (0.75 - boot) * (Math.sin(boot * 70) * 0.5 + 1.1));
 }
 
 /** "[Enter] take off": the key as a key, the rest as words. The label starts with the key name before a colon, or has none. */
@@ -138,9 +151,17 @@ function menu(g: CanvasRenderingContext2D, w: number, h: number, s: HudState) {
   const m = s.menu!, crashed = /crash/i.test(m.title), ch = 208 + m.items.length * 92, [x, y] = sheet(g, w, h, 720, ch);
   g.textAlign = 'left'; g.font = `700 54px ${UI}`; g.fillStyle = T.ink; g.fillText(crashed ? 'You crashed' : 'Paused', x + 44, y + 86); rows(g, w, h, x + 44, y + 122, 632, m.items, m.sel); g.font = `500 24px ${UI}`; g.fillStyle = T.muted; g.fillText(m.hint, x + 44, y + ch - 34);
 }
-function result(g: CanvasRenderingContext2D, w: number, h: number, s: HudState) {
-  const r = s.extras!.result!, ch = 300 + r.rows.length * 54, [x, y] = sheet(g, w, h, 760, ch); g.fillStyle = r.success ? T.hot : T.ink; g.beginPath(); g.roundRect(x, y, 760, 150, [20, 20, 0, 0]); g.fill();
-  g.textAlign = 'left'; fit(g, r.title, 672, 60, 700); g.fillStyle = r.success ? T.ink : '#fff'; g.fillText(r.title, x + 44, y + 96);
-  r.rows.forEach(([a, b], i) => { const ly = y + 214 + i * 54; g.font = `500 32px ${UI}`; g.fillStyle = T.muted; g.textAlign = 'left'; g.fillText(a, x + 44, ly); fit(g, b, 640 - g.measureText(a).width, 32, 700); g.fillStyle = T.ink; g.textAlign = 'right'; g.fillText(b, x + 716, ly); });
-  g.textAlign = 'left'; fit(g, s.extras!.resultKey ?? '', 672, 26, 500); g.fillStyle = T.muted; g.fillText(s.extras!.resultKey ?? '', x + 44, y + ch - 40);
+/** A star, points up, r = outer radius. */
+export function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string | null, line?: string) {
+  g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? r * 0.46 : r; g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); g.lineJoin = 'round';
+  if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = line; g.lineWidth = r * 0.14; g.stroke(); }
+}
+function result(g: CanvasRenderingContext2D, w: number, h: number, s: HudState, e: FlyExtras['end']) {
+  const r = s.extras!.result!, cw = 760, stars = e?.stars ?? null, big = r.success && stars !== null, head = big ? 236 : 150, notes = [e?.best, e?.need].filter(Boolean) as string[], items = e?.items ?? [];
+  const ch = head + 34 + r.rows.length * 50 + (notes.length ? notes.length * 36 + 14 : 0) + items.length * 92 + 66, [x, y] = sheet(g, w, h, cw, ch); g.fillStyle = r.success ? T.hot : T.ink; g.beginPath(); g.roundRect(x, y, cw, head, [20, 20, 0, 0]); g.fill();
+  g.textAlign = 'left'; fit(g, r.title, 672, 60, 700); g.fillStyle = r.success ? T.ink : '#fff'; g.fillText(r.title, x + 44, y + 92);
+  if (big) for (let i = 0; i < 3; i++) { const sx = x + 82 + i * 88, sy = y + 168; star(g, sx, sy, 34, 'rgba(20,22,27,.2)'); const k = clamp01((e!.age - STAR_AT[i]) / 0.28); if (i < stars! && k > 0) star(g, sx, sy, 34 * (k < 0.6 ? 0.4 + k * 1.4 : 1.24 - (k - 0.6) * 0.6), '#fff'); }
+  let ly = y + head + 54; r.rows.forEach(([a, b]) => { g.font = `500 30px ${UI}`; g.fillStyle = T.muted; g.textAlign = 'left'; g.fillText(a, x + 44, ly); fit(g, b, 640 - g.measureText(a).width, 30, 700); g.fillStyle = T.ink; g.textAlign = 'right'; g.fillText(b, x + 716, ly); ly += 50; });
+  g.textAlign = 'left'; if (notes.length) { ly += 2; for (const t of notes) { fit(g, t, 672, 26, 500); g.fillStyle = T.ink; g.fillText(t, x + 44, ly); ly += 36; } ly += 12; }
+  if (items.length) rows(g, w, h, x + 44, ly - 28, 672, items, e!.sel); fit(g, e?.hint ?? s.extras!.resultKey ?? '', 672, 24, 500); g.fillStyle = T.muted; g.fillText(e?.hint ?? s.extras!.resultKey ?? '', x + 44, y + ch - 30);
 }

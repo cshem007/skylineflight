@@ -26,6 +26,9 @@ export class RingsMission extends RoomMission {
   id = 'academy-rings'; name = 'Fly through rings';
   objectives = ['Fly through the rings in order.', 'The timer starts at take-off.', 'A crash ends the run.'];
   rings: Ring[] = []; next = 0;
+  /** Rings passed near the middle. */ exact = 0;
+  /** Your best run's time at each ring, to compare with. */ rival: number[] | null = null;
+  private flash: { ring: Ring; t: number } | null = null;
   private prev = new THREE.Vector3();
 
   /** ground: the floor height under a ring (for its pole). */
@@ -54,20 +57,28 @@ export class RingsMission extends RoomMission {
     });
   }
   setup(env: Env) { this.prev.copy(env.fm.pos); }
+  /** Through a ring: it lights up, and you hear and read how it went. off = distance from the middle. */
+  private pass(g: Ring, off: number) {
+    g.split = this.elapsed; const was = this.rival?.[this.next], d = was === undefined ? null : this.elapsed - was, exact = off < g.r * 0.35; if (exact) this.exact++; this.next++; this.paint(); this.flash = { ring: g, t: 0 }; this.events.push('gate');
+    this.pop = d !== null ? { text: `${Math.abs(d).toFixed(1)} s ${d <= 0 ? 'ahead' : 'behind'}`, good: d <= 0 } : exact ? { text: 'Dead centre', good: true } : null;
+  }
+  /** Seconds at every ring, once the run is over. */
+  get splits() { return this.rings.map(r => +(r.split ?? 0).toFixed(2)); }
   update(dt: number, env: Env) {
     const f = env.fm; if (f.armed) this.elapsed += dt;
     const g = this.rings[this.next];
     if (g) {
       const a = this.prev.clone().sub(g.pos).dot(g.n), b = f.pos.clone().sub(g.pos).dot(g.n);
-      if (a < 0 && b >= 0) { const t = a / (a - b), hit = this.prev.clone().lerp(f.pos, t); if (hit.distanceTo(g.pos) < g.r) { g.split = this.elapsed; this.next++; this.paint(); this.events.push('gate'); } }
+      if (a < 0 && b >= 0) { const t = a / (a - b), hit = this.prev.clone().lerp(f.pos, t); if (hit.distanceTo(g.pos) < g.r) this.pass(g, hit.distanceTo(g.pos)); }
     }
     this.prev.copy(f.pos);
     if (this.next >= this.rings.length && this.rings.length && !this.done) {
       const t = +this.elapsed.toFixed(2);
-      this.finish(true, t, [['Time', fmt(t)], ['Rings', `${this.rings.length} / ${this.rings.length}`], ['Average split', `${(t / this.rings.length).toFixed(2)} s`], ['Drone', f.drone.name]], 'Course complete', true, f.drone.id);
+      this.finish(true, t, [['Time', fmt(t)], ['Rings', `${this.rings.length} / ${this.rings.length}`], ['Dead centre', `${this.exact} / ${this.rings.length}`], ['Drone', f.drone.name]], 'Course complete', true, f.drone.id);
       this.onDone?.(true, t, fmt(t), true);
     }
     this.rings.forEach((r, i) => { if (i === this.next) r.torus.rotation.z += dt; });
+    if (this.flash) { const f = this.flash, k = (f.t += dt) / 0.45, m = f.ring.disc.material as THREE.MeshBasicMaterial; m.color.set(GREEN); m.opacity = Math.max(0, 0.5 * (1 - k)); f.ring.torus.scale.setScalar(1 + 0.18 * Math.sin(Math.min(1, k) * Math.PI)); if (k >= 1) this.flash = null; }
   }
   onCrash(env: Env) {
     this.finish(false, 0, [['Reason', `Crashed before ring ${this.next + 1}`], ['Rings', `${this.next} / ${this.rings.length}`], ['Time', fmt(this.elapsed)]], 'Run over', true, env.fm.drone.id);

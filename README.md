@@ -172,6 +172,11 @@ What works now (Stage 1 groundwork, on a placeholder building until the real mod
 - **Controller calibration** (tablet › Controllers): Xbox and PlayStation pads in one click, any other gamepad or an RC radio in USB joystick mode step by step (move each stick, press your buttons or flip your switches), and re-binding the flying keys. Saved per controller in the browser.
 - **Building model slot:** `public/academy/building.json` → `"model"`. How to add the model and what the file needs: [`public/academy/README.md`](public/academy/README.md). Check a file with `node tools/academy/inspect.mjs model.glb`.
 
+- **A course of 12 lessons** (`src/academy/course.ts`): the start page asks for a name and one button starts the next lesson in its room. One to three stars per lesson, nothing is locked, a licence to print after the last one. Star times are estimates from an autopilot, still to be tuned with real students. Several pilots can share a computer, each with their own progress (`profile.ts`).
+- **Feedback in the air:** on a ring course your best run flies next to you as a ghost and every ring says how far ahead or behind you are; walls make a bump you hear and feel.
+- **For teachers** (`teacher.html`, `src/academy/class/`): open a class, students type its code, and their stars, crashes and calls for help show up live. No account and no server of ours: WebRTC from the student to the teacher, results saved in the teacher's browser, export as CSV. Students are never connected to each other, and the code is made from the teacher's key, so nobody else can pose as the teacher. Where a network blocks this, students copy their results and the teacher pastes them. Not solved: progress stays on the computer a student used.
+- **Tests** (dev server on port 5199): `node tools/academy/test/rooms.mjs`, `course.mjs`, `class.mjs`. Nothing has been tested on a real Quest, with a real controller, or by students yet.
+
 Plan: `docs/academy-plan.md` (PR #1).
 
 ## A living city and a smooth picture

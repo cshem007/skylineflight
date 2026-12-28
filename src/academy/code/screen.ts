@@ -4,20 +4,22 @@ import { BlockEditor, HUE, UNIT } from './blocks';
 import { Keyboard } from '../ui/keyboard';
 import { Panel, C, MONO } from '../ui/panel';
 import { LEVELS, HOVER, type Report } from '../missions/code';
+import { mine } from '../profile';
 
 // The code screen: goal and map on the left, your program in the middle, blocks or a keyboard to make it with.
 // It takes presses in its own pixels, from the mouse or from a controller ray.
 const KEY = 'academy.code', W = 2048, H = 1152;
 interface Save { level: number; done: boolean[]; mode: 'blocks' | 'text'; src: string[]; }
-function load(): Save { const d: Save = { level: 0, done: LEVELS.map(() => false), mode: 'blocks', src: LEVELS.map(l => l.start) }; try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Save | null; if (s) return { level: Math.min(LEVELS.length - 1, s.level | 0), mode: s.mode === 'text' ? 'text' : 'blocks', done: d.done.map((_, i) => !!s.done?.[i]), src: d.src.map((t, i) => typeof s.src?.[i] === 'string' ? s.src[i] : t) }; } catch { /* storage blocked or broken: start fresh */ } return d; }
+function load(): Save { const d: Save = { level: 0, done: LEVELS.map(() => false), mode: 'blocks', src: LEVELS.map(l => l.start) }; try { const s = JSON.parse(localStorage.getItem(mine(KEY)) ?? 'null') as Save | null; if (s) return { level: Math.min(LEVELS.length - 1, s.level | 0), mode: s.mode === 'text' ? 'text' : 'blocks', done: d.done.map((_, i) => !!s.done?.[i]), src: d.src.map((t, i) => typeof s.src?.[i] === 'string' ? s.src[i] : t) }; } catch { /* storage blocked or broken: start fresh */ } return d; }
 export interface Go { run: (level: number, program: Stmt[], text: string) => void; close: () => void; /** Fly the room's other mission; null when there is none. */ other: { label: string; run: () => void } | null; click: () => void; }
 
 export class CodeScreen {
   panel = new Panel(W, H); s = load(); text = new TextEditor(); blocks = new BlockEditor(); keys = new Keyboard(k => { this.text.key(k); }); go!: Go;
   private report: Report | null = null; private note = ''; private down: { id: string | null; x: number; y: number; from: BlockOp | null } | null = null; private sure = 0; private last = 0;
   constructor() { this.text.changed = () => this.edited(); this.blocks.changed = () => this.edited(); this.open(this.s.level); }
-  private save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* storage blocked */ } }
+  private save() { try { localStorage.setItem(mine(KEY), JSON.stringify(this.s)); } catch { /* storage blocked */ } }
   private edited() { this.s.src[this.s.level] = this.s.mode === 'text' ? this.text.text : toText(this.blocks.list); this.report = this.report && { ...this.report, line: null }; this.note = ''; this.save(); }
+  /** Another pilot sits down. */ reload() { this.s = load(); this.open(this.s.level); }
   get solved() { return this.s.done.filter(Boolean).length; }
   open(level: number) { this.s.level = level; this.report = null; this.note = ''; this.mode(this.s.mode); this.save(); }
   private mode(m: 'blocks' | 'text') {

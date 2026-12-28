@@ -11,6 +11,7 @@
 // shut   doors that were not scanned: they stay shut, carry a sign, and pressing E says why; the elevator goes both ways
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
+import { pilot } from './pilot.mjs';
 const args = process.argv.slice(2), url = args.find(a => a.startsWith('http')) ?? 'http://localhost:5199/academy.html', want = args.filter(a => !a.startsWith('http'));
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let failed = 0; const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
@@ -170,18 +171,6 @@ function desk(p) {
   const flew = async () => { await p.waitForFunction(() => __academy.state === 'fly' && __academy.mission?.done, null, { timeout: 200000 }); const r = await p.evaluate(() => __academy.mission.report); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForFunction(() => __academy.state === 'ui', null, { timeout: 15000 }); await p.waitForTimeout(150); return r; };
   const write = async t => { await p.evaluate(t => { const c = __academy.code; c.act('mode text'); c.text.set(t); c.edited(); }, t); await p.waitForTimeout(60); }, info = r => JSON.stringify({ title: r.title, text: r.text, line: r.line });
   return { st, at, mid, hit, row, drag, flew, write, info };
-}
-/** A simple autopilot on the sticks, installed in the page. */
-function pilot() {
-  const a = __academy, V = a.THREE.Vector3; let goal = null, eye = null; window.face = p => { eye = p; }; Object.assign(window, { sleep: ms => new Promise(r => setTimeout(r, ms)), until: async (f, s) => { const t = performance.now(); while (!f() && performance.now() - t < s * 1000) await sleep(8); } });
-  a.input.override = () => {
-    const s = { throttle: 0, yaw: 0, pitch: 0, roll: 0 }, f = a.fm;
-    if (goal && f.phase === 'flying') { const d = goal.clone().sub(f.pos), v = f.vel, c = Math.cos(f.yaw), n = Math.sin(f.yaw), k = (x) => Math.max(-0.5, Math.min(0.5, x)), wx = d.x * 1.6 - v.x * 0.5, wz = d.z * 1.6 - v.z * 0.5; s.pitch = k((wx * -n + wz * -c) / 3); s.roll = k((wx * c - wz * n) / 3); s.throttle = Math.max(-1, Math.min(1, d.y * 2.5)); if (eye) { let e = Math.atan2(f.pos.x - eye.x, f.pos.z - eye.z) - f.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); s.yaw = Math.max(-1, Math.min(1, -e * 2)); } if (window.down) s.throttle = -0.8; }
-    return { source: 'keyboard', sticks: s, buttons: { arm: false, rth: false, mode: false, view: false, recenter: false, tiltUp: false, tiltDown: false, menu: false } };
-  };
-  window.goTo = async (p, r) => { goal = p; await until(() => a.fm.pos.distanceTo(p) < r || a.fm.phase === 'crashed' || a.mission?.done, 9); };
-  window.aim = p => { goal = p; };
-  window.inPoly = (o, x, z) => { let i = false; for (let k = 0, j = o.length - 1; k < o.length; j = k++) { const [ax, az] = o[k], [bx, bz] = o[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) i = !i; } return i; }; void V;
 }
 const queue = want.length ? want : Object.keys(tests), lane = async () => { for (let k; (k = queue.shift());) await tests[k]().catch(e => check(k, false, e.message.split('\n')[0])); };
 await Promise.all([lane(), lane(), lane()]);

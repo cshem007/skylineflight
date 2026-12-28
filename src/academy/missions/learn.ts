@@ -56,6 +56,6 @@ export class LearnMission extends RoomMission {
   }
   onCrash() { this.crashes++; this.held = 0; }
   hint() { return this.steps[this.step]?.say ?? null; }
-  objective(): Objective { const s = this.steps[this.step]; return { title: `LESSON ${Math.min(this.step + 1, this.steps.length)} / ${this.steps.length}`, detail: s?.name ?? 'Done', progress: s?.hold ? Math.min(1, this.held / s.hold) : this.step / this.steps.length }; }
+  objective(): Objective { const s = this.steps[this.step]; return { title: `STEP ${Math.min(this.step + 1, this.steps.length)} / ${this.steps.length}`, detail: s?.name ?? 'Done', progress: s?.hold ? Math.min(1, this.held / s.hold) : this.step / this.steps.length }; }
   target() { const s = this.steps[this.step]; return s ? s.ball ?? s.look ?? null : null; }
 }

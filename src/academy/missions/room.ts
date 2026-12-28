@@ -24,6 +24,9 @@ export const KINDS: Record<Kind, { name: string; goal: string }> = {
   bench: { name: 'Build a drone', goal: 'Put a drone together from its parts, then see if it flies' }
 };
 
+/** good: true = better than before or very exact, false = behind, null = just so you know. */
+export interface Pop { text: string; good: boolean | null }
+
 export abstract class RoomMission extends Mission {
   abstract readonly kind: Kind;
   /** The room is dark; the drone has a lamp. */
@@ -32,6 +35,8 @@ export abstract class RoomMission extends Mission {
   readonly down: boolean = false; readonly tilt: number = 0;
   /** One line at the bottom of the picture: what to do now. */
   hint(_env: RoomEnv): string | null { return null; }
+  /** A word for the middle of the picture, for a moment: "Perfect", "0.8 s ahead". The game takes it away once it is shown. */
+  pop: Pop | null = null;
   /** Called when a run ends. best: how to write this result, lower: a smaller score is better. */
   onDone: ((success: boolean, score: number, text: string, lower: boolean) => void) | null = null;
 }
