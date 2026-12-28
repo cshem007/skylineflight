@@ -29,7 +29,7 @@ def b(P): return [r(v) for v in P.bounds]
 def o(P): return [[r(x), r(z)] for x, z in list(P.exterior.coords)[:-1]]
 def at(p, **k): return dict(x=r(p[0]), z=r(p[1]), **k)
 ring = lambda x, y, h: at(px3(x, y), h=h); Y3 = floor3.Y; W_, E_ = r(math.pi / 2), r(-math.pi / 2)
-spaces = [dict(id='room6', name='Room 6 (home)', kind='room', floor=3, bounds=b(r6.P), door=at(px3(186.75, 520.5), width=.95, height=2.03), spawn=at(px3(196, 614), yaw=E_), whiteboard=at(px3(139.5, 614), y=1.55, yaw=E_, width=2.3)),
+spaces = [dict(id='room6', name='Room 6 (home)', kind='room', floor=3, bounds=b(r6.P), door=at(px3(186.75, 520.5), width=.95, height=2.03), spawn=at(px3(196, 614), yaw=E_), whiteboard=dict(x=-16.965, z=1.715, y=1.58, yaw=E_, width=2.26)),
           dict(id='hall3', name='Hall, floor 3', kind='hall', floor=3, bounds=b(hall3.P), outline=o(hall3.P), label=[*map(r, px3(640, 385))], freeFly=True, spawn=at(px3(480, 470), yaw=E_), pad=at(px3(560, 478), yaw=E_)),
           dict(id='rings', name='Hall rings', kind='hall', floor=3, bounds=[*(r(v) for v in px3(1000, 430)), *(r(v) for v in px3(1172, 512))], mission='rings', label=[*map(r, px3(1100, 385))], spawn=at(px3(1150, 480), yaw=W_), pad=at(px3(1115, 480), yaw=W_), rings=[ring(1030, 480, 1.2), ring(940, 476, 1.7), ring(850, 482, 1.2), ring(760, 476, 1.7), ring(650, 480, 1.3), ring(540, 484, 1.8), ring(420, 470, 1.3)])]
 # doors the game can swing, rooms that were not scanned, and the two elevator doors

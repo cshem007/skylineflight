@@ -10,6 +10,10 @@ COURSES = dict(          # pad, then rings (x, y, height)
     room4=(f2, (985, 180), [(1070, 165, 1.3), (1150, 125, 1.5), (1120, 65, 1.4), (1030, 75, 1.7), (945, 90, 1.4), (945, 165, 1.3)]),
     art=(f2, (1030, 800), [(1040, 870, 1.2), (1045, 960, 1.6), (1080, 1050, 1.4), (1150, 1020, 1.7), (1155, 920, 1.3), (1150, 820, 1.6)]),
     glass=(f2, (1050, 490), [(1105, 490, 1.3), (1155, 525, 1.6), (1115, 575, 1.4), (1055, 560, 1.7)]))
+# the room's own mission: gate middles (lasers), three answer rings (trivia), places where a person can sit (rescue: x, y, the way they look)
+LASERS = dict(room2=(f2, [(365, 1130), (440, 1095), (505, 1175), (450, 1240), (380, 1280), (325, 1215)]))
+TRIVIA = dict(room3=(f2, [(1125, 1148, 1.35), (1125, 1210, 1.35), (1125, 1262, 1.35)]))
+RESCUE = dict(room4=(f2, [(930, 70, -1.6), (1188, 100, 1.6), (1120, 191, 0), (1232, 148, 1.6), (925, 205, -.8)]))
 # where the standing screen goes when there is no free wall next to the door: (x, y, yaw), yaw = the way it looks
 SCREENS = dict(room3=(f2, 850, 1045, 1.571)); LIFT_SCREENS = {2: (f2, 420, 1000, -2.47), 3: (f3, 478, 278, 3.142)}
 def screen(k, r): f, x, y, yaw = k; return dict(x=r(f(x, y)[0]), z=r(f(x, y)[1]), yaw=yaw)
@@ -21,3 +25,5 @@ def add(spaces, r):
         if s['id'] in SCREENS: s['screen'] = screen(SCREENS[s['id']], r)
         f, pad, rings = c; p, q = f(*pad), f(*rings[0][:2])
         s.update(mission='rings', pad=dict(x=r(p[0]), z=r(p[1]), yaw=r(math.atan2(p[0] - q[0], p[1] - q[1]))), rings=[dict(x=r(f(x, y)[0]), z=r(f(x, y)[1]), h=h) for x, y, h in rings])
+        for kind, table in (('lasers', LASERS), ('trivia', TRIVIA), ('rescue', RESCUE)):
+            if s['id'] in table: f, pts = table[s['id']]; s['mission'] = kind; s[kind] = [dict(x=r(f(*q[:2])[0]), z=r(f(*q[:2])[1]), **(dict(h=q[2]) if kind == 'trivia' else dict(yaw=q[2]) if kind == 'rescue' else {})) for q in pts]

@@ -28,6 +28,8 @@ export interface Space {
   id: string; name: string; kind: 'room' | 'hall'; floor: number; bounds: Bounds;
   door?: Door; spawn: Spot; pad?: Spot; whiteboard?: Whiteboard;
   mission?: string; rings?: Ring[]; freeFly?: boolean;
+  /** Rooms with more than the ring course: gate middles for lasers and trivia, places where people sit for the rescue. */
+  lasers?: Spot[]; trivia?: Ring[]; rescue?: Spot[];
   /** Where the room's standing screen goes, when the game should not look for a place next to the door. yaw: the way the screen looks (0 = south). */
   screen?: Spot;
   /** True shape [x, z][] for the map, when the space is not a rectangle, and where its name goes. */
