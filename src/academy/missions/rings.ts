@@ -13,7 +13,7 @@ const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THRE
 const TUBE = 0.02;      // the ring's own thickness; r is the free opening
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
-function number(n: number) {
+export function number(n: number) {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
   g.fillStyle = '#FFB020'; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill();
   g.font = '700 66px "JetBrains Mono", monospace'; g.fillStyle = '#04121a'; g.textAlign = 'center'; g.fillText(String(n), 64, 86);

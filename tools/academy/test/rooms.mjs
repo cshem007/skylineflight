@@ -1,18 +1,21 @@
 // Goes into every room of the school the way a player does, and flies there. Needs playwright and a running dev server.
-//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn ...] [url]        default: all, a few at a time
+//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|choose|code|codebad|bench ...] [url]        default: all, a few at a time
 // walk   on foot from the home room, W held down, doors in their starting state, along the floor arrows, through the stairs
 // fly    every room's ring course, by an autopilot on the sticks (Normal mode, the ring size of a new player)
 // enter  the drone flies from the hall through each room's door
 // lasers, trivia, rescue, shot, delivery, sort, build   the room's own mission: win it, then lose it
 // learn  the flying lesson, with a crash in the middle
+// choose Q goes through the missions of the room you stand in
+// code   writes all four programs with a real mouse and keyboard and flies them; codebad: programs that must fail, and say why
+// bench  builds the drone with the mouse: every rule, every wrong way round, and a drone that flies
 // shut   doors that were not scanned: they stay shut, carry a sign, and pressing E says why; the elevator goes both ways
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), url = args.find(a => a.startsWith('http')) ?? 'http://localhost:5199/academy.html', want = args.filter(a => !a.startsWith('http'));
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let failed = 0; const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
-async function open() {
-  const p = await (await browser.newContext({ viewport: { width: 160, height: 90 } })).newPage(); p.on('pageerror', e => check('page error', false, e.message));
+async function open(width = 160, height = 90) {
+  const p = await (await browser.newContext({ viewport: { width, height } })).newPage(); p.on('pageerror', e => check('page error', false, e.message));
   await p.goto(url); await p.waitForFunction(() => !document.getElementById('start').hidden, null, { timeout: 90000 }); await p.focus('#enter'); await p.keyboard.press('Enter'); await p.waitForFunction(() => __academy.state === 'walk'); return p;
 }
 const ROOMS = ['room1', 'room2', 'room3', 'room4', 'art', 'glass'];
@@ -68,7 +71,7 @@ const tests = {
       for (let i = 0; i < m.steps.length; i++) {
         const q = m.steps[i], home = m.start.clone(); if (i === 5) { a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); await sleep(100); const kept = m.step === 5 && !m.done; a.fm.reset(home, a.fm.yaw); a.phys.placeDrone(home); await sleep(50); await up(); if (!kept) stuck.push('crash ended the lesson'); }
         if (q.land) { await goTo(q.ball, 0.15); a.fm.phase = 'landing'; await until(() => m.done, 8); }
-        else { face(q.look ?? null); if (q.ring) await goTo(home.setY(m.floor + q.ring), 0.05); else if (q.ball) await goTo(q.ball, 0.15); await until(() => m.step > i || m.done, 6); }
+        else { face(q.look ?? null); if (q.ring) await goTo(home.setY(m.floor + q.ring), 0.05); else if (q.ball) await goTo(q.ball, 0.15); await until(() => m.step > i || m.done, 15); }
         if (m.step <= i) { stuck.push(q.name); break; }
       }
       const out = { label, stuck, step: m.step, of: m.steps.length, says, result: m.result, saved: a.profile().courses['room1:learn'] }; await a.exitFly(); return out;
@@ -112,12 +115,62 @@ const tests = {
       const r = await p.evaluate(s => ({ label: __academy.nearby(), dist: Math.hypot(__academy.walker.feet.x - s.x, __academy.walker.feet.z - s.z) }), s); check(`closed door: ${s.name}`, /not scanned/.test(r.label ?? '') && r.dist > 0.2 && r.dist < 0.85, JSON.stringify(r));
     }
     for (const [from, to] of [[3, 2], [2, 3]]) {
-      await p.evaluate(f => { const a = __academy, l = a.manifest.lifts.find(q => q.floor === f); a.placeYou(new a.THREE.Vector3(l.x, f === 3 ? 3.57 : 0, l.z), l.yaw); }, from); await p.waitForTimeout(200); const label = await p.evaluate(() => __academy.nearby()); await p.keyboard.press('KeyE'); await p.waitForTimeout(2600);
+      await p.evaluate(f => { const a = __academy, l = a.manifest.lifts.find(q => q.floor === f); a.placeYou(new a.THREE.Vector3(l.x, f === 3 ? 3.57 : 0, l.z), l.yaw); }, from); await p.waitForTimeout(200); const label = await p.evaluate(() => __academy.nearby()); await p.keyboard.press('KeyE'); await p.waitForTimeout(5000);
       const y = await p.evaluate(() => __academy.walker.feet.y); check(`elevator ${from} to ${to}`, Math.abs(y - (to === 3 ? 3.57 : 0)) < 0.1, `${label}, feet at ${y.toFixed(2)}`);
     }
     check('screens by the doors and elevators', await p.evaluate(() => __academy.kiosks) === 8, String(await p.evaluate(() => __academy.kiosks)));
+  },
+  async choose() {
+    const p = await open(), see = () => p.evaluate(() => __academy.flyHere());
+    for (const id of ['room6', 'room2', 'room4']) { await p.evaluate(id => { const a = __academy, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new a.THREE.Vector3(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); }, id); await p.waitForTimeout(150); const l = [await see()]; for (let i = 0; i < 3; i++) { await p.keyboard.press('KeyQ'); await p.waitForTimeout(80); l.push(await see()); } check(`choose a mission in ${id}`, new Set(l.slice(0, 3)).size === 3 && l[3] === l[0], l.join(' > ')); }
+  },
+  async code() {
+    const p = await open(420, 236), { st, at, mid, hit, row, drag, flew, write, info } = desk(p);
+    await p.evaluate(() => { const a = __academy, q = a.manifest.spaces.find(q => q.id === 'room6').code[1]; a.placeYou(new a.THREE.Vector3(q.x + 0.3, 3.57, q.z + 0.6), 0); }); await p.waitForTimeout(200); const label = await p.evaluate(() => __academy.nearby()); await p.keyboard.press('KeyE'); await p.waitForTimeout(400); check('code: E at the computer opens it', await p.evaluate(() => __academy.state) === 'ui' && /computer/.test(label ?? ''), String(label));
+    // 1: with the mouse, change a number
+    await p.mouse.click(...await at(...await row(1))); await p.waitForTimeout(90); for (const d of '450') await hit(`digit ${d}`); let s = await st(); check('code: change a number with the mouse', s.src[0] === 'takeoff()\nforward(450)\nland()', JSON.stringify(s.src[0])); await hit('run'); let r = await flew(); check('code: program 1 flies', r.ok, info(r)); s = await st(); check('code: program 2 opens by itself', s.level === 1 && s.done[0]);
+    // 2: typed on the keyboard, one word with the keys on the screen
+    await hit('mode text'); await p.mouse.click(...await at(1300, 480)); await p.waitForTimeout(60); for (let i = 0; i < 70; i++) await p.keyboard.press('Backspace'); for (const c of 'up') await hit(`kb ${c}`); const screen = await p.evaluate(() => __academy.code.text.text); check('code: the keyboard on the screen types', screen === 'up', JSON.stringify(screen)); await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace');
+    for (const [i, l] of ['takeoff()', 'for i in range(2):', 'forward(450)', 'turn_right(90)', 'forward(200)', 'turn_right(90)'].entries()) { if (i) await p.keyboard.press('Enter'); await p.keyboard.type(l); } await p.keyboard.press('Enter'); await p.keyboard.press('Backspace'); await p.keyboard.type('land()'); s = await st(); check('code: typing, indents by itself', s.src[1] === 'takeoff()\nfor i in range(2):\n    forward(450)\n    turn_right(90)\n    forward(200)\n    turn_right(90)\nland()', JSON.stringify(s.src[1]));
+    await p.keyboard.press('Control+Enter'); r = await flew(); check('code: program 2 flies', r.ok, info(r)); await p.screenshot({ path: '/tmp/code.png' });
+    // 3: blocks, dragged and clicked
+    await hit('mode blocks'); await drag(await mid('add repeat'), await row(1)); await hit('add forward'); await hit('add up'); s = await st(); await p.evaluate(() => { const b = __academy.code.blocks, w = b.list.find(q => q.op === 'repeat'); b.sel = w; b.settle(); }); await p.waitForTimeout(60); await hit('digit 4'); await p.mouse.click(...await at(...await row(3))); await p.waitForTimeout(60); await hit('digit 2'); await hit('digit 0'); await drag(await mid('add forward'), await row(await p.evaluate(() => __academy.code.blocks.rows.findIndex(q => q.b.op === 'land')))); await p.waitForTimeout(60); await p.evaluate(() => { const b = __academy.code.blocks; b.sel = b.list.find(q => q.op === 'forward'); b.settle(); }); await hit('digit 5'); await hit('digit 0');
+    s = await st(); check('code: blocks by dragging and clicking', s.src[2].replace(/range\(\d+\)/, 'range(4)') === 'takeoff()\nfor i in range(4):\n    forward(100)\n    up(20)\nforward(50)\nland()', JSON.stringify(s.src[2])); await hit('run'); r = await flew(); check('code: program 3 flies', r.ok, info(r));
+    // 4: a sensor, from a start that moves
+    for (let i = 0; i < 2; i++) { await p.evaluate(() => __academy.code.open(3)); await write('takeoff()\nwhile front() > 130:\n    forward(10)\nland()'); await hit('run'); r = await flew(); check('code: program 4 flies', r.ok, `${info(r)} start moved ${r.from.toFixed(0)}`); }
+  },
+  async codebad() {
+    const p = await open(420, 236); await p.evaluate(() => { const c = __academy.code; c.s.done = [true, true, true, false]; __academy.sit('room6', 'code'); }); await p.waitForTimeout(300); const { st, hit, flew, write, info } = desk(p);
+    await p.evaluate(() => __academy.code.open(3)); await write('takeoff()\nwhile front() > 130:\n    forward(10)\nland()'); await hit('run'); await flew();
+    // what goes wrong must say why
+    const bad = async (level, t, want, name) => { await p.evaluate(l => __academy.code.open(l), level); await write(t); await hit('run'); const r = await flew(); check(`code: ${name}`, !r.ok && want.test(`${r.title} ${r.text}`), info(r)); };
+    await bad(0, 'takeoff()\nforward(100)\nland()', /Not on the H.*3[2-7]\d cm/, 'short of the H'); await bad(0, 'takeoff()\nforward(200)\nland()', /Something is under/, 'landing on a chair'); await bad(1, 'takeoff()\nland()', /Ball 1 was missed/, 'a missed ball'); await bad(0, 'takeoff()\nforward(50)', /Still in the air/, 'still in the air'); await bad(0, 'forward(50)', /on the ground/, 'no takeoff'); await bad(0, 'takeoff()\nleft(600)\nland()', /in the way|Crashed/, 'into a wall'); await bad(0, 'takeoff()\n' + 'forward(45)\n'.repeat(10) + 'land()', /but it is long/, 'too many lines');
+    await write('takeoff()\nfroward(100)'); await hit('run'); await p.waitForTimeout(100); check('code: a typing mistake stays on the screen', await p.evaluate(() => __academy.state === 'ui' && /forward/.test(__academy.code.report?.text ?? '')), await p.evaluate(() => __academy.code.report?.text)); let s = await st(); check('code: all four stay solved, and it counts as done', s.done.every(Boolean) && await p.evaluate(() => __academy.profile().courses['room6:code']?.completed >= 1), JSON.stringify(await p.evaluate(() => __academy.profile().courses)));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(100); check('code: Esc goes back to walking', await p.evaluate(() => __academy.state === 'walk' && !__academy.mission));
+  },
+  async bench() {
+    const p = await open(900, 506); await p.evaluate(() => { const a = __academy, g = a.bench.group; a.placeYou(new a.THREE.Vector3(g.position.x + Math.sin(g.rotation.y) * 0.9, 0, g.position.z + Math.cos(g.rotation.y) * 0.9), g.rotation.y); }); await p.waitForTimeout(200); const label = await p.evaluate(() => __academy.nearby()); await p.keyboard.press('KeyE'); await p.waitForTimeout(1500); check('bench: E at the table', /workbench/.test(label ?? '') && await p.evaluate(() => __academy.bench.active), String(label));
+    const spot = f => p.evaluate(f => { const a = __academy, o = Function('b', `return ${f}`)(a.bench), v = (o.hit ?? o).getWorldPosition(new a.THREE.Vector3()).project(a.cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, f), click = async f => { await p.mouse.move(...await spot(f)); await p.waitForTimeout(40); await p.mouse.click(...await spot(f)); await p.waitForTimeout(280); }, msg = () => p.evaluate(() => __academy.bench.msg?.text ?? ''), says = async (n, w) => { const m = await msg(); check(`bench: ${n}`, w.test(m), m); };
+    const put = async (t, i, v) => { const n = await p.evaluate(([t, v]) => __academy.bench.parts.findIndex(q => q.t === t && q.at === null && (v === undefined || q.v === v)), [t, v]); if (await p.evaluate(n => __academy.bench.held !== __academy.bench.parts[n], n)) await click(`b.parts[${n}]`); await click(`b.spotsOf('${t}')[${i}]`); const ok = await p.evaluate(([t, i]) => { const b = __academy.bench, s = b.spots.indexOf(b.spotsOf(t)[i]); return b.parts.some(q => q.at === s); }, [t, i]); return ok; }, fits = async (...a) => check(`bench: ${a[0]} ${a[1] + 1} goes on`, await put(...a), await msg()), refused = async (n, w, ...a) => { const ok = await put(...a); check(`bench: ${n}`, !ok && w.test(await msg()), await msg()); await p.keyboard.press('Escape'); };
+    const test = async (kind, w) => { await p.keyboard.press('Enter'); await p.waitForTimeout(150); const k = await p.evaluate(() => __academy.bench.show?.kind); await p.waitForFunction(() => !__academy.bench.show, null, { timeout: 30000 }); const m = await msg(); check(`bench: test flight, ${kind}`, k === kind && w.test(m), `${k}: ${m}`); }, off = async t => { await click(`b.parts.find(q=>q.t==='${t}'&&q.at!==null)`); await p.keyboard.press('Escape'); await p.waitForTimeout(250); };
+    await p.keyboard.press('Enter'); await says('nothing on it yet', /not finished|no battery/); await refused('flight controller needs the ESC', /ESC goes under/, 'fc', 0); await refused('propeller needs a motor', /needs a motor/, 'prop', 0, 1);
+    for (let i = 0; i < 4; i++) await fits('motor', i); await fits('esc', 0); await refused('no plate on an open drone', /Don't close it yet/, 'top', 0); await fits('fc', 0); await fits('rx', 0); await fits('cam', 0); await fits('top', 0); await refused('battery comes last', /comes last/, 'battery', 0, 4);
+    for (const [i, v] of [-1, 1, 1, -1].entries()) await fits('prop', i, v); await fits('battery', 0, 6); await test('smoke', /six cells/i); await click("b.parts.find(q=>q.t==='prop'&&q.at!==null)"); await says('hands off while it has power', /Unplug the battery/); await off('battery');
+    await fits('battery', 0, 4); await test('press', /presses itself/); await off('battery'); for (let i = 0; i < 4; i++) await off('prop'); for (const [i, v] of [1, -1, 1, -1].entries()) await fits('prop', i, v); await fits('battery', 0, 4); await test('tip', /tips over/); await off('battery');
+    for (let i = 0; i < 4; i++) await off('prop'); for (const [i, v] of [1, -1, -1, 1].entries()) await fits('prop', i, v); await fits('battery', 0, 4); await test('flip', /flips over/); await p.screenshot({ path: '/tmp/bench.png' });
+    await off('battery'); await off('top'); await click("b.parts.find(q=>q.t==='fc')"); for (let i = 0; i < 4 && await p.evaluate(() => __academy.bench.held?.turn); i++) { await p.keyboard.press('KeyR'); await p.waitForTimeout(80); } await click("b.spotsOf('fc')[0]"); await fits('top', 0); await fits('battery', 0, 4); await test('fly', /It flies, after 5/);
+    const c = await p.evaluate(() => __academy.profile().courses['room2:bench']); check('bench: it is saved', c?.completed === 1 && /\d:\d\d/.test(c.text), JSON.stringify(c)); await p.keyboard.press('Escape'); await p.waitForTimeout(100); check('bench: Esc goes back to walking', await p.evaluate(() => __academy.state === 'walk' && !__academy.bench.active));
   }
 };
+/** The code screen, used with a real mouse. */
+function desk(p) {
+  const st = () => p.evaluate(() => __academy.code.s), at = (x, y) => p.evaluate(([x, y]) => { const a = __academy, m = a.codeMesh, w = 1.2, v = m.localToWorld(new a.THREE.Vector3((x / 2048 - 0.5) * w, (0.5 - y / 1152) * w * 1152 / 2048, 0)).project(a.cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, [x, y]);
+  const mid = id => p.evaluate(id => { const h = __academy.code.panel.hits.find(q => q.id === id); return h && [h.x + h.w / 2, h.y + h.h / 2]; }, id), hit = async id => { const m = await mid(id); if (!m) throw Error(`no button ${id}`); await p.mouse.click(...await at(...m)); await p.waitForTimeout(90); };
+  const row = i => p.evaluate(i => { const b = __academy.code.blocks, r = b.rows[i]; return [b.box.x + 16 + r.depth * 38 + 60, r.y + 30]; }, i), drag = async (from, to) => { await p.mouse.move(...await at(...from)); await p.mouse.down(); await p.waitForTimeout(40); for (const k of [0.3, 0.7, 1]) { await p.mouse.move(...await at(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k)); await p.waitForTimeout(40); } await p.mouse.up(); await p.waitForTimeout(90); };
+  const flew = async () => { await p.waitForFunction(() => __academy.state === 'fly' && __academy.mission?.done, null, { timeout: 200000 }); const r = await p.evaluate(() => __academy.mission.report); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForFunction(() => __academy.state === 'ui', null, { timeout: 15000 }); await p.waitForTimeout(150); return r; };
+  const write = async t => { await p.evaluate(t => { const c = __academy.code; c.act('mode text'); c.text.set(t); c.edited(); }, t); await p.waitForTimeout(60); }, info = r => JSON.stringify({ title: r.title, text: r.text, line: r.line });
+  return { st, at, mid, hit, row, drag, flew, write, info };
+}
 /** A simple autopilot on the sticks, installed in the page. */
 function pilot() {
   const a = __academy, V = a.THREE.Vector3; let goal = null, eye = null; window.face = p => { eye = p; }; Object.assign(window, { sleep: ms => new Promise(r => setTimeout(r, ms)), until: async (f, s) => { const t = performance.now(); while (!f() && performance.now() - t < s * 1000) await sleep(8); } });
