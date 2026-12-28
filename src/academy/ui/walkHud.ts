@@ -15,7 +15,7 @@ export function drawWalkHud(g: CanvasRenderingContext2D, W: number, H: number, s
   const now = performance.now(); if (!s.minimal) { if (now - last > 600) since = now; last = now; }      // comes in again after a flight or the whiteboard
   drawWalk(g, W, H, {
     place: short(s.place), floor: parseInt(s.floor.replace(/\D/g, '')) || 0, drone: { name: s.drone, battery: 1, ok: true, picture: s.picture }, goal: s.goal, map: s.map, prompt: s.prompt, toast: s.toast,
-    keys: s.hints.split(' · ').map(t => { const i = t.lastIndexOf(' '); return [t.slice(0, i), t.slice(i + 1)] as [string, string]; }), age: (now - since) / 1000, crosshair: s.crosshair, tip: s.minimal ? s.hints : null
+    keys: s.hints.split(' · ').map(t => { const i = t.lastIndexOf(' '); return [t.slice(0, i), t.slice(i + 1)] as [string, string]; }), age: (now - since) / 1000, crosshair: s.crosshair, tip: s.minimal ? s.hints || null : null
   });
 }
 

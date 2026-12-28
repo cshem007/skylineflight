@@ -79,7 +79,7 @@ export function drawLobby(p: Panel, b: LobbyModel) {
   const s = b.missions.find(c => c.n === b.sel) ?? b.missions[0], sy = 466, at = s.rooms.find(r => r.id === b.room) ?? s.rooms[0]; g.fillStyle = T.ink; g.fillRect(x, sy, w, mh - sy);
   X(s.name, x + 36, sy + 78, 56, '#fff', 'left', 700, w - 320); para(g, s.what, x + 36, sy + 120, w - 330, 28, T.dim);
   if (at) {
-    box(LW - 266, sy + 30, 230, 88, hov('start') ? '#ff6a44' : T.hot); X(at.here ? 'Fly it here' : 'Go there', LW - 151, sy + 86, 36, T.ink, 'center', 700, 210); p.region('start', LW - 266, sy + 30, 230, 88);
+    box(LW - 266, sy + 30, 230, 88, hov('start') ? '#ff6a44' : T.hot); X(at.here ? 'Start here' : 'Go there', LW - 151, sy + 86, 36, T.ink, 'center', 700, 210); p.region('start', LW - 266, sy + 30, 230, 88);
     if (b.way && !at.here) { box(LW - 266, sy + 128, 230, 56, hov('way') ? '#474f5d' : '#2c313b', 12); X('Walk, with arrows', LW - 151, sy + 165, 24, '#fff', 'center', 600, 214); p.region('way', LW - 266, sy + 128, 230, 56); }
     const cols = 4, cg = 10, cw = (w - 72 - cg * (cols - 1)) / cols, ch = 64;
     s.rooms.slice(0, 8).forEach((r, i) => { const cx = x + 36 + (i % cols) * (cw + cg), cy = sy + 206 + Math.floor(i / cols) * (ch + cg), on = r === at, id = `room:${r.id}`; box(cx, cy, cw, ch, on ? '#fff' : hov(id) ? '#474f5d' : '#2c313b', 12); X(r.name, cx + 14, cy + 28, 24, on ? T.ink : '#fff', 'left', 600, cw - 28); X(r.best ?? (r.done ? 'done' : 'not yet'), cx + 14, cy + 54, 23, on ? T.muted : T.dim, 'left', 500, cw - 28); p.region(id, cx, cy, cw, ch); });

@@ -37,11 +37,17 @@ abstract class ArmMission extends RoomMission {
     let h = this.below(x, y, z); for (const t of this.things) if (t !== not && t.state !== 'held' && Math.abs(x - t.at.x) < t.size.x / 2 + r && Math.abs(z - t.at.z) < t.size.z / 2 + r && t.at.y + t.size.y < y + 0.08) h = Math.max(h, t.at.y + t.size.y); return h;
   }
   private letGo(to: Slot | null) { const t = this.held!; this.held = null; this.still = 0; this.free = false; t.vy = 0; t.to = to; t.back = 1.2; t.state = to ? 'done' : 'fall'; }
+  /** Close to where the tip has to go, the drone moves slowly: on a keyboard every key is a full stick, and nobody holds still that way. */
+  private steady(f: RoomEnv['fm'], tip: THREE.Vector3) {
+    const h = this.held, to = h ? [this.slot(h)?.at] : this.things.filter(t => t.state === 'rest').map(t => t.at); let d = 9;
+    for (const p of to) if (p && tip.y - p.y - (h?.size.y ?? 0) < 0.6) d = Math.min(d, Math.hypot(p.x - tip.x, p.z - tip.z));
+    const v = Math.hypot(f.vel.x, f.vel.z), top = 0.3 + Math.max(0, d - 0.08) * 1.8; if (v > top) { f.vel.x *= top / v; f.vel.z *= top / v; }
+  }
   update(dt: number, env: RoomEnv) {
     const f = env.fm; if (f.armed) this.elapsed += dt;
     // a drone with a load flies slowly
     const v = Math.hypot(f.vel.x, f.vel.z); if (!f.manual && v > 1.3) { f.vel.x *= 1.3 / v; f.vel.z *= 1.3 / v; } if (!f.manual && f.vel.y < -0.7) f.vel.y = -0.7;
-    const yaw = -f.heading() * Math.PI / 180, tip = f.pos.clone(); tip.y -= ARM; this.arm.position.copy(f.pos); this.arm.rotation.y = yaw;
+    const yaw = -f.heading() * Math.PI / 180, tip = f.pos.clone(); tip.y -= ARM; if (!f.manual && f.phase === 'flying') this.steady(f, tip); this.arm.position.copy(f.pos); this.arm.rotation.y = yaw;
     const low = this.held ? tip.y - this.held.size.y : tip.y, under = this.top(tip.x, low + 0.02, tip.z, this.held, this.held ? 0.02 : 0);
     if (low < under && f.phase === 'flying') f.vel.y = Math.max(f.vel.y, (under - low) * 9);                 // what hangs under the drone cannot go through a table
     if (this.held) {

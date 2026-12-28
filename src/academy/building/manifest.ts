@@ -34,6 +34,8 @@ export interface Space {
   learn?: Ring[]; shot?: Spot[]; delivery?: string[];
   /** Three boxes, then the blocks to sort; the building site, then its five blocks. Blocks stand on the furniture under them. */
   sort?: Spot[]; build?: Spot[];
+  /** Where programs start (yaw = forward), then a computer to write them at; the middle of the table with the drone parts (yaw = the way you face there). */
+  code?: Spot[]; bench?: Spot[];
   /** Where the room's standing screen goes, when the game should not look for a place next to the door. yaw: the way the screen looks (0 = south). */
   screen?: Spot;
   /** True shape [x, z][] for the map, when the space is not a rectangle, and where its name goes. */

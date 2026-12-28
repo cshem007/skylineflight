@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { Mission } from '../../missions';
 import type { FlightModel } from '../../flight';
 
+/** Missions that start at a screen or a table instead of in the air. */
+export const SEATED: Kind[] = ['code', 'bench'];
 /** What a mission inside a room gets to see each frame. */
 export type RoomEnv = { fm: FlightModel; /** The drone's camera. */ cam?: THREE.Camera; /** The "let go" button went down. */ drop?: boolean };
-export type Kind = 'rings' | 'lasers' | 'trivia' | 'rescue' | 'learn' | 'shot' | 'delivery' | 'sort' | 'build';
+export type Kind = 'rings' | 'lasers' | 'trivia' | 'rescue' | 'learn' | 'shot' | 'delivery' | 'sort' | 'build' | 'code' | 'bench';
 /** A room's own mission comes before the rings, which every room has. */
-export const OWN_FIRST: Kind[] = ['learn', 'lasers', 'trivia', 'rescue', 'shot', 'delivery', 'sort', 'build', 'rings'];
+export const OWN_FIRST: Kind[] = ['learn', 'lasers', 'trivia', 'rescue', 'shot', 'delivery', 'sort', 'build', 'bench', 'code', 'rings'];
 /** Words for the screens and menus. */
 export const KINDS: Record<Kind, { name: string; goal: string }> = {
   rings: { name: 'Fly through rings', goal: 'Fly through the rings in order' },
@@ -17,7 +19,9 @@ export const KINDS: Record<Kind, { name: string; goal: string }> = {
   shot: { name: 'The impressive shot', goal: 'Film the golden drone in one smooth circle' },
   delivery: { name: 'Fast delivery', goal: 'Bring three parcels to other rooms, against the clock' },
   sort: { name: 'Pick and place', goal: 'Use the arm to bring each block to the box of its colour' },
-  build: { name: 'Build with the drone', goal: 'Stack five blocks into a gate with the arm' }
+  build: { name: 'Build with the drone', goal: 'Stack five blocks into a gate with the arm' },
+  code: { name: 'Code a drone', goal: 'Write a program, and the drone flies it. Four programs, each a bit harder' },
+  bench: { name: 'Build a drone', goal: 'Put a drone together from its parts, then see if it flies' }
 };
 
 export abstract class RoomMission extends Mission {
