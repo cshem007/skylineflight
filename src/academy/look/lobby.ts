@@ -2,17 +2,19 @@ import type { Panel } from '../ui/panel';
 import type { Manifest, Space } from '../building/manifest';
 import { T, UI } from './theme';
 
-// The lobby on the home room's whiteboard: the school as a glass model you can click, who you are, what is in your bag, and the 11 missions.
-// Drawn on the same Panel as the current whiteboard (2048 x 1152), so clicks work the same with a mouse and with a VR controller.
-// Click ids: go:<space>, floor:<n>, mission:<n>, start, drone:-1 / drone:1, page:controllers, close.
+// The lobby on the home room's whiteboard: the school as a glass model you can click, who you are, what is in your bag, and the 11 missions with your best results.
+// Drawn on the same Panel as the other pages (2048 x 1152), so clicks work the same with a mouse and with a VR controller.
+// Click ids: go:<space>, floor:<n>, mission:<n>, room:<space>, start, way, drone:-1 / drone:1, mode:-1 / mode:1, page:<id>, close.
 
 export const LW = 2048, LH = 1152;
-export interface MissionCard { n: number; name: string; what: string; icon: IconName; space: string | null; state: 'ready' | 'done' | 'soon'; best?: string | null }
+/** A room where a mission can be flown. best: how your best run reads. */
+export interface MissionRoom { id: string; name: string; floor: number; best: string | null; done: boolean; here: boolean }
+export interface MissionCard { n: number; name: string; what: string; icon: IconName; rooms: MissionRoom[] }
 export interface LobbyModel {
-  m: Manifest; floor: number; you: { x: number; z: number; yaw: number; floor: number };
+  m: Manifest; mapped: { name: string; w: number; d: number } | null; floor: number; you: { x: number; z: number; yaw: number; floor: number };
   pilot: { name: string; place: string; picture: HTMLCanvasElement | null; flights: number; minutes: number; crashes: number };
-  drone: { name: string; cls: string; picture: HTMLCanvasElement | null; checks: [string, boolean, string][] };
-  missions: MissionCard[]; sel: number; vr?: boolean;
+  drone: { name: string; cls: string; picture: HTMLCanvasElement | null; mode?: string; note: { text: string; kind: 'ok' | 'info' | 'todo'; id?: string } };
+  missions: MissionCard[]; sel: number; room: string | null; way: boolean; pages: boolean; vr?: boolean;
 }
 type IconName = keyof typeof ICONS;
 /** One set of line icons, 48 x 48, one stroke. */
@@ -30,7 +32,7 @@ const ICONS = {
   rescue: 'M8 22a16 12 0 0 1 32 0zM24 22v4M18 30l-6 12M30 30l6 12M24 32v10'
 };
 /** Numbers and order as in the first plan. */
-export const MISSIONS: Omit<MissionCard, 'space' | 'state'>[] = [
+export const MISSIONS: Omit<MissionCard, 'rooms'>[] = [
   { n: 1, name: 'Lasers', what: 'Cross the room without touching a beam.', icon: 'laser' },
   { n: 2, name: 'Drone arm', what: 'Pick things up and put each one in its place.', icon: 'arm' },
   { n: 3, name: 'Build it', what: 'Stack the parts until they match the drawing.', icon: 'build' },
@@ -51,34 +53,44 @@ export function drawLobby(p: Panel, b: LobbyModel) {
   const btn = (id: string, t: string, x: number, y: number, w: number, h: number, on = false, size = 28) => { box(x, y, w, h, on ? T.ink : hov(id) ? T.line : T.wash, 12); X(t, x + w / 2, y + h / 2 + size * 0.35, size, on ? '#fff' : T.ink, 'center'); p.region(id, x, y, w, h); };
 
   /* the school: a full blue field, edge to edge on the left */
-  const mw = 1330, mh = 830; g.fillStyle = T.schoolWash; g.fillRect(0, 0, mw, mh); g.save(); g.beginPath(); g.rect(0, 0, mw, mh); g.clip(); school(p, b, 40, 196, mw - 80, mh - 226); g.restore();
+  const mw = 1330, mh = 830; g.fillStyle = T.schoolWash; g.fillRect(0, 0, mw, mh);
+  if (b.mapped) { const q = b.mapped, k = Math.min((mw - 200) / (q.w || 1), 500 / (q.d || 1)), w = q.w * k, h = q.d * k; g.fillStyle = '#fff'; g.fillRect((mw - w) / 2, 210, w, h); g.strokeStyle = T.school; g.lineWidth = 4; g.strokeRect((mw - w) / 2, 210, w, h); X(`${q.name}: no room map yet`, mw / 2, 210 + h / 2, 32, T.ink, 'center'); }
+  else { g.save(); g.beginPath(); g.rect(0, 0, mw, mh); g.clip(); school(p, b, 40, 196, mw - 80, mh - 246); g.restore(); }
   const now = new Date(); X(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }), 44, 118, 104, T.ink, 'left', 700); X(now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }), 48, 162, 32, T.ink, 'left', 500);
-  let fx = mw - 40; for (const f of [...b.m.floors]) { fx -= 158; btn(`floor:${f.id}`, `Floor ${f.id}`, fx, 40, 146, 64, b.floor === f.id); }
-  X('Click a room to go to its door', 48, mh - 34, 26, T.ink, 'left', 500);
+  const floors = b.mapped ? [] : b.m.floors, names = floors.map(f => /\d/.test(f.name) ? `Floor ${f.id}` : f.name); let fx = mw - 40; if (floors.length > 1) [...floors].reverse().forEach((f, i) => { g.font = `600 28px ${UI}`; const t = [...names].reverse()[i], w = g.measureText(t).width + 56; fx -= w; btn(`floor:${f.id}`, t, fx, 40, w, 64, b.floor === f.id); fx -= 12; });
+  X(b.mapped ? 'Walk and fly around it freely' : 'Click a room to go to its door', 48, mh - 36, 26, T.ink, 'left', 500);
+  if (b.pages) { btn('page:controllers', 'Controls', mw - 386, mh - 84, 166, 56, false, 26); btn('page:building', 'Building', mw - 206, mh - 84, 166, 56, false, 26); }
 
   /* the pilot */
-  const x = mw, w = LW - mw; g.fillStyle = T.school; g.fillRect(x, 0, w, 270); if (b.pilot.picture) g.drawImage(b.pilot.picture, x + 6, 0, 270, 270);
-  X(b.pilot.name, x + 290, 92, 48, '#fff', 'left', 700, 290); X(b.pilot.place, x + 292, 132, 28, '#fff', 'left', 500);
-  [[String(b.pilot.flights), 'flights'], [String(b.pilot.minutes), 'min in the air'], [String(b.pilot.crashes), 'crashes']].reduce((sx, [a, c]) => { X(a, sx, 206, 46, '#fff', 'left', 700); X(c, sx, 238, 22, '#fff', 'left', 500); g.font = `500 22px ${UI}`; return sx + Math.max(100, g.measureText(c).width + 32); }, x + 290);
+  const x = mw, w = LW - mw, ph = 222; g.fillStyle = T.school; g.fillRect(x, 0, w, ph); if (b.pilot.picture) g.drawImage(b.pilot.picture, x + 14, 0, ph, ph);
+  X(b.pilot.name, x + 256, 72, 46, '#fff', 'left', 700, 320); X(b.pilot.place, x + 258, 108, 26, '#fff', 'left', 500, 330);
+  [[String(b.pilot.flights), 'flights'], [String(b.pilot.minutes), 'min in the air'], [String(b.pilot.crashes), 'crashes']].reduce((sx, [a, c]) => { X(a, sx, 166, 42, '#fff', 'left', 700); X(c, sx, 196, 24, '#fff', 'left', 500); return sx + Math.max(104, g.measureText(c).width + 34); }, x + 258);
   box(LW - 88, 28, 60, 60, hov('close') ? '#3a63d2' : 'rgba(255,255,255,.16)', 12); g.strokeStyle = '#fff'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(LW - 70, 46); g.lineTo(LW - 46, 70); g.moveTo(LW - 46, 46); g.lineTo(LW - 70, 70); g.stroke(); p.region('close', LW - 92, 24, 68, 68);
 
-  /* the bag */
-  const by = 296; X('In your bag', x + 36, by + 32, 28, T.muted, 'left', 500); box(x + 36, by + 50, 190, 170, T.wash); if (b.drone.picture) g.drawImage(b.drone.picture, x + 46, by + 50, 170, 170);
-  X(b.drone.name, x + 250, by + 82, 36, T.ink, 'left', 700, w - 420); X(b.drone.cls, x + 250, by + 114, 24, T.muted, 'left', 500, w - 290); btn('drone:-1', '‹', LW - 164, by + 44, 60, 56, false, 40); btn('drone:1', '›', LW - 96, by + 44, 60, 56, false, 40);
-  b.drone.checks.forEach(([n, ok, v], i) => { const cx = x + 250 + (i % 2) * 215, cy = by + 162 + (i >> 1) * 44; g.strokeStyle = ok ? T.ok : T.bad; g.lineWidth = 5; g.beginPath(); if (ok) { g.moveTo(cx, cy - 8); g.lineTo(cx + 7, cy); g.lineTo(cx + 20, cy - 17); } else { g.moveTo(cx + 2, cy - 16); g.lineTo(cx + 18, cy); g.moveTo(cx + 18, cy - 16); g.lineTo(cx + 2, cy); } g.stroke(); X(`${n} `, cx + 32, cy, 26, T.ink, 'left', 500); const nw = g.measureText(`${n} `).width; X(v, cx + 32 + nw, cy, 26, ok ? T.muted : T.bad, 'left', 600, 175 - nw); });
+  /* the bag: which drone, how it starts, what it needs */
+  const by = ph + 24, dx = x + 256, arrows = (id: string, y: number) => { btn(`${id}:-1`, '‹', LW - 164, y, 60, 56, false, 40); btn(`${id}:1`, '›', LW - 96, y, 60, 56, false, 40); };
+  box(x + 36, by, 196, 196, T.wash); if (b.drone.picture) g.drawImage(b.drone.picture, x + 44, by + 8, 180, 180);
+  X('In your bag', dx, by + 22, 24, T.muted, 'left', 500); X(b.drone.name, dx, by + 60, 36, T.ink, 'left', 700, w - 446); X(b.drone.cls, dx, by + 90, 24, T.muted, 'left', 500, w - 446); arrows('drone', by + 22);
+  if (b.drone.mode) { X('Starts in ', dx, by + 142, 28, T.muted, 'left', 500); const q = g.measureText('Starts in ').width; X(b.drone.mode, dx + q, by + 142, 28, T.ink, 'left', 600, w - 446 - q); arrows('mode', by + 104); }
+  const nt = b.drone.note, ny = by + 188; if (nt.kind === 'ok') { g.strokeStyle = T.ok; g.lineWidth = 5; g.beginPath(); g.moveTo(dx, ny - 9); g.lineTo(dx + 8, ny); g.lineTo(dx + 22, ny - 19); g.stroke(); }
+  X(nt.text, dx + (nt.kind === 'ok' ? 34 : 0), ny, 26, nt.kind === 'todo' ? T.hotDeep : T.ink, 'left', nt.kind === 'todo' ? 600 : 500, LW - 40 - dx); if (nt.id) { const q = Math.min(g.measureText(nt.text).width, LW - 40 - dx); if (hov(nt.id)) { g.fillStyle = T.hotDeep; g.fillRect(dx, ny + 6, q, 3); } p.region(nt.id, dx - 8, ny - 32, q + 16, 46); }
 
-  /* the mission you picked */
-  const s = b.missions.find(c => c.n === b.sel) ?? b.missions[0], sy = 544; g.fillStyle = T.ink; g.fillRect(x, sy, w, mh - sy);
-  X(s.name, x + 36, sy + 72, 56, '#fff', 'left', 700, w - 200); icon(g, s.icon, LW - 122, sy + 24, 84, '#fff'); para(g, s.what, x + 36, sy + 112, w - 190, 30, T.dim);
-  const at = s.space ? b.m.spaces.find(q => q.id === s.space) : null; X(at ? `${at.name}, floor ${at.floor}${s.best ? ` · best ${s.best}` : ''}` : 'Its room is not open yet', x + 36, sy + 236, 26, '#fff', 'left', 500, w - 330);
-  if (s.state !== 'soon') { const o = hov('start'); box(LW - 266, sy + 168, 230, 90, o ? '#ff6a44' : T.hot); X('Go there', LW - 151, sy + 225, 36, T.ink, 'center', 700); p.region('start', LW - 266, sy + 168, 230, 90); }
+  /* the mission you picked, and where to fly it */
+  const s = b.missions.find(c => c.n === b.sel) ?? b.missions[0], sy = 466, at = s.rooms.find(r => r.id === b.room) ?? s.rooms[0]; g.fillStyle = T.ink; g.fillRect(x, sy, w, mh - sy);
+  X(s.name, x + 36, sy + 78, 56, '#fff', 'left', 700, w - 320); para(g, s.what, x + 36, sy + 120, w - 330, 28, T.dim);
+  if (at) {
+    box(LW - 266, sy + 30, 230, 88, hov('start') ? '#ff6a44' : T.hot); X(at.here ? 'Fly it here' : 'Go there', LW - 151, sy + 86, 36, T.ink, 'center', 700, 210); p.region('start', LW - 266, sy + 30, 230, 88);
+    if (b.way && !at.here) { box(LW - 266, sy + 128, 230, 56, hov('way') ? '#474f5d' : '#2c313b', 12); X('Walk, with arrows', LW - 151, sy + 165, 24, '#fff', 'center', 600, 214); p.region('way', LW - 266, sy + 128, 230, 56); }
+    const cols = 4, cg = 10, cw = (w - 72 - cg * (cols - 1)) / cols, ch = 64;
+    s.rooms.slice(0, 8).forEach((r, i) => { const cx = x + 36 + (i % cols) * (cw + cg), cy = sy + 206 + Math.floor(i / cols) * (ch + cg), on = r === at, id = `room:${r.id}`; box(cx, cy, cw, ch, on ? '#fff' : hov(id) ? '#474f5d' : '#2c313b', 12); X(r.name, cx + 14, cy + 28, 24, on ? T.ink : '#fff', 'left', 600, cw - 28); X(r.best ?? (r.done ? 'done' : 'not yet'), cx + 14, cy + 54, 23, on ? T.muted : T.dim, 'left', 500, cw - 28); p.region(id, cx, cy, cw, ch); });
+  } else X('Not open yet', x + 36, sy + 238, 28, '#fff', 'left', 600);
 
   /* all eleven, one strip */
-  const n = b.missions.length, gap = 10, tw = (LW - 80 - gap * (n - 1)) / n, ty = mh + 78, th = LH - ty - 34; X('Missions', 40, mh + 54, 36, T.ink, 'left', 700); const open = b.missions.filter(c => c.state !== 'soon').length; X(`${b.missions.filter(c => c.state === 'done').length} done, ${open} open, ${n} in all`, LW - 40, mh + 52, 26, T.muted, 'right', 500);
+  const n = b.missions.length, gap = 10, tw = (LW - 80 - gap * (n - 1)) / n, ty = mh + 78, th = LH - ty - 34, dones = (c: MissionCard) => c.rooms.filter(r => r.done).length; X('Missions', 40, mh + 54, 36, T.ink, 'left', 700); const open = b.missions.filter(c => c.rooms.length); X(`${open.filter(c => dones(c) === c.rooms.length).length} done, ${open.length} open, ${n} in all`, LW - 40, mh + 52, 26, T.muted, 'right', 500);
   b.missions.forEach((c, i) => {
-    const tx = 40 + i * (tw + gap), on = c.n === s.n, soon = c.state === 'soon', id = `mission:${c.n}`; box(tx, ty, tw, th, on ? T.ink : hov(id) ? T.line : c.state === 'done' ? T.schoolWash : T.wash);
-    const col = on ? '#fff' : soon ? '#68717d' : T.ink; icon(g, c.icon, tx + 16, ty + 18, 56, c.state === 'ready' && !on ? T.hotDeep : col); X(String(c.n), tx + tw - 16, ty + 50, 30, col, 'right', 700);
-    X(c.name, tx + 16, ty + th - 58, 26, col, 'left', 600, tw - 28); X(c.state === 'done' ? c.best ?? 'done' : soon ? 'not open yet' : 'open', tx + 16, ty + th - 24, 22, on ? '#fff' : c.state === 'ready' ? T.hotDeep : '#68717d', 'left', 500, tw - 28); p.region(id, tx, ty, tw, th);
+    const tx = 40 + i * (tw + gap), on = c.n === s.n, soon = !c.rooms.length, d = dones(c), id = `mission:${c.n}`; box(tx, ty, tw, th, on ? T.ink : hov(id) ? T.line : d ? T.schoolWash : T.wash);
+    const col = on ? '#fff' : soon ? '#68717d' : T.ink; icon(g, c.icon, tx + 16, ty + 18, 56, !soon && !d && !on ? T.hotDeep : col); X(String(c.n), tx + tw - 16, ty + 50, 30, col, 'right', 700);
+    X(c.name, tx + 16, ty + th - 58, 25, col, 'left', 600, tw - 28); X(soon ? 'not open yet' : c.rooms.length > 1 ? `${d} of ${c.rooms.length} rooms` : d ? c.rooms[0].best ?? 'done' : 'open', tx + 16, ty + th - 24, 24, on ? '#fff' : soon ? '#68717d' : d ? T.ink : T.hotDeep, 'left', 500, tw - 28); p.region(id, tx, ty, tw, th);
   });
   p.end();
 }
@@ -94,12 +106,12 @@ function school(p: Panel, b: LobbyModel, bx: number, by: number, bw: number, bh:
   let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity; for (const s of b.m.spaces) for (const [x, z] of shape(s)) for (const e of [0, WALL]) { const [u, v] = raw(x, z, lift(s.floor) + e); a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
   const k = Math.min(bw / (a1 - a0), bh / (b1 - b0)), ox = bx + (bw - (a1 - a0) * k) / 2 - a0 * k, oy = by + (bh - (b1 - b0) * k) / 2 - b0 * k, P = (x: number, z: number, y: number): [number, number] => { const [u, v] = raw(x, z, y); return [ox + u * k, oy + v * k]; };
   const poly = (o: [number, number][]) => { g.beginPath(); o.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
-  const goal = b.missions.find(c => c.n === b.sel)?.space;
+  const picked = b.missions.find(c => c.n === b.sel)?.rooms ?? [], goal = (picked.find(r => r.id === b.room) ?? picked[0])?.id, drawn = b.m.spaces.some(s => s.outline);
   for (const f of floors) {
     const on = f.id === b.floor, y = lift(f.id), list = b.m.spaces.filter(s => s.floor === f.id).sort((s, t) => (s.kind === 'hall' ? 0 : 1) - (t.kind === 'hall' ? 0 : 1)); g.globalAlpha = on ? 1 : 0.42; g.lineJoin = 'round';
     for (const s of list) { const o = shape(s).map(([x, z]) => P(x, z, y)); g.save(); g.translate(0, 0.5 * k); poly(o); g.fillStyle = '#93abdf'; g.fill(); g.restore(); }
     for (const s of list) {
-      if (s.kind === 'hall' && !s.outline) continue;       // a course inside a hall is not a room of its own
+      if (drawn && s.kind === 'hall' && !s.outline) continue;       // a course inside a hall is not a room of its own
       const o = shape(s), hover = on && p.hover === `go:${s.id}`, target = on && s.id === goal, floor = o.map(([x, z]) => P(x, z, y)); poly(floor); g.fillStyle = target ? T.hot : hover ? '#b9caf7' : s.kind === 'hall' ? '#f3f6fe' : '#ffffff'; g.fill();
       if (s.kind === 'room') for (const [[x0, z0], [x1, z1]] of o.map((q, i) => [q, o[(i + 1) % o.length]] as [[number, number], [number, number]]).sort((a, c) => (a[0][0] + a[1][0]) * si + (a[0][1] + a[1][1]) * co - (c[0][0] + c[1][0]) * si - (c[0][1] + c[1][1]) * co)) { poly([P(x0, z0, y), P(x1, z1, y), P(x1, z1, y + WALL), P(x0, z0, y + WALL)]); g.fillStyle = 'rgba(23,70,196,.13)'; g.fill(); g.beginPath(); g.moveTo(...P(x0, z0, y + WALL)); g.lineTo(...P(x1, z1, y + WALL)); g.strokeStyle = T.school; g.lineWidth = 3.5; g.stroke(); }
       else { poly(floor); g.strokeStyle = '#7f9be0'; g.lineWidth = 2.5; g.stroke(); }

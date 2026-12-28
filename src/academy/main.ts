@@ -7,7 +7,7 @@ import { buildDrone } from '../fleet';
 import { spinProps, type DroneModel } from '../models';
 import { type HudState, type Menu } from '../hud';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Avatar } from './look/avatar';
+import { Avatar, pose } from './look/avatar';
 import { Takeoff } from './look/takeoff';
 import { drawFlyHud, drawGoggles, flyMenuRects, type FlyExtras } from './look/flyHud';
 import { GearSound } from './look/sound';
@@ -25,8 +25,9 @@ import { Physics } from './physics';
 import { Walker } from './walker';
 import { BAG, WHOOP } from './whoop';
 import { loadProfile, saveProfile, RING_SIZES } from './profile';
-import { controlsOverride, firstPad, profileFor, store as ctlStore, Wizard, useStandard, forgetPad, resetKeys, standardProfile, padSticks, keyName, DEFAULT_KEYS } from './controls';
-import { Panel } from './ui/panel';
+import { controlsOverride, firstPad, profileFor, store as ctlStore, Wizard, useStandard, forgetPad, resetKeys, standardProfile, padSticks, keyName, padName, DEFAULT_KEYS } from './controls';
+import { Panel, PAPER } from './ui/panel';
+import { MISSIONS, type LobbyModel } from './look/lobby';
 import { drawBoard, W as BW, H as BH, type Page, type BoardModel } from './ui/whiteboard';
 import { drawWalkHud, drawWrist, type WalkInfo } from './ui/walkHud';
 import { RingsMission } from './missions/rings';
@@ -91,12 +92,12 @@ const hasXR = () => renderer.xr.isPresenting;
 const lockMouse = () => { try { (canvas.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => { /* a click starts it */ }); } catch { /* same */ } };
 
 /* ---------- screens: whiteboard (home room) + tablet (anywhere) share one canvas ---------- */
-const board = new Panel(BW, BH);
+const board = new Panel(BW, BH, PAPER);
 let boardWall: THREE.Mesh | null = null;
 const tablet = board.mesh(1.2); tablet.visible = false; scene.add(tablet);
 // held close to your face: always draw it on top, or in a narrow hall it disappears into the wall
 { const m = tablet.material as THREE.Material; m.depthTest = false; m.depthWrite = false; m.transparent = true; tablet.renderOrder = 15; }
-let page: Page = 'home', floorTab = 0, uiOn: 'wall' | 'tablet' | null = null;
+let page: Page = 'home', floorTab = 0, cardSel = 0, cardRoom: string | null = null, uiOn: 'wall' | 'tablet' | null = null;
 const wizard = new Wizard();
 const wrist = new Panel(1024, 512); const wristMesh = wrist.mesh(0.16); wristMesh.visible = false;
 const promptSprite = (() => { const p = new Panel(1024, 160); const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: p.tex, toneMapped: false, depthTest: false, transparent: true })); m.scale.set(0.9, 0.14, 1); m.renderOrder = 20; m.visible = false; m.userData.p = p; scene.add(m); return m; })();
@@ -123,14 +124,13 @@ let outdoor: OutdoorWorld | null = null;
 const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
 function tickClock() {
   const n = new Date();
-  $('clock').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('clock').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 }
 setInterval(tickClock, 1000); tickClock();
 let vrSupported = false;
 
 (async () => {
-  $('device').textContent = isQuest ? (isQuest3S ? 'Meta Quest 3S' : 'Meta Quest') : 'PC';
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
   try {
     // ?building=<name> loads academy/building-<name>.json (another model to try); the default is the scanned school, ?building=placeholder is building.json
@@ -139,7 +139,7 @@ let vrSupported = false;
     bar(0.05, `Reading ${file}`);
     man = await loadManifest(`${import.meta.env.BASE_URL}academy/${file}`);
     floorTab = spaceById(man, man.home)?.floor ?? 0;
-    if (man.intro) { document.querySelector('.lede')!.textContent = man.intro; document.querySelector('.eyebrow + h1')!.textContent = man.name; }
+    if (man.intro) { $('about').textContent = man.intro; }
     bar(0.1, 'Starting physics'); await phys.init();
     const dropped = await loadDropped();
     try { bld = await loadBuilding(man, dropped, bar); }
@@ -157,10 +157,12 @@ let vrSupported = false;
     if (bld.mapped && man.doors) { phys.world.step(); placeKiosks(); }
     placeBoard();
     spawnHome();
-    drawBoard(board, boardModel());
     applyQuality();
     avatar = new Avatar({ env: new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture }); avatar.radio.visible = true; scene.add(avatar.root);
     renderer.compile(scene, cam); avatar.root.removeFromParent();
+    { avatar.apply(pose({ head: [0.04, -0.3, 0] })); avatar.root.traverse(o => { o.frustumCulled = false; }); face = portrait(renderer, avatar.root, 444, new THREE.Vector3(0.55, 1.62, -1.5), new THREE.Vector3(0, 1.53, 0), 24); }
+    pickFor(spaceById(man, man.home) ?? null); if (man.home === 'room6') setTitle();
+    drawBoard(board, boardModel());
     bar(1, 'Ready');
     $('loading').hidden = true; $('start').hidden = false; $('vr').hidden = !vrSupported;
     if (isQuest && vrSupported) { $('vr').classList.add('primary'); $('enter').classList.remove('primary'); }
@@ -241,10 +243,26 @@ function spawnHome() {
   walker.place(new THREE.Vector3(c.x, b.max.y + 0.5, c.z), 0);       // nothing found: stand on top
 }
 
+/* ---------- the start page: the pilot in room 6, with the drone over one hand ---------- */
+const TITLE = { at: new THREE.Vector3(-15.05, 3.57, 0.85), yaw: -1.95, from: new THREE.Vector3(-13.15, 5.02, 1.75), to: new THREE.Vector3(-15.6, 4.72, 0.95) };
+let titleDrone: DroneModel | null = null;
+function setTitle() {
+  titleDrone = buildDrone('pip'); titleDrone.scale.setScalar(2.4); scene.add(titleDrone, avatar.root); avatar.root.position.copy(TITLE.at); avatar.root.rotation.y = TITLE.yaw;
+  avatar.body.visible = true; avatar.wear(1); avatar.setGoggles(0); avatar.radio.visible = false;
+}
+function titleStep(now: number, dt: number) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, s = calm ? 0 : Math.sin(now / 2600), y = calm ? 0 : Math.sin(now / 700) * 0.02, w = innerWidth, h = innerHeight, d = titleDrone!;
+  avatar.apply(pose({ head: [0.02, 0.18 + s * 0.12, 0], chest: [-0.02 + (calm ? 0 : Math.sin(now / 900) * 0.008), 0, 0], handR: [0.36, 1.15, -0.33], elbowR: [1, -0.9, 0.5] })); avatar.root.updateMatrixWorld(true);
+  d.position.copy(avatar.root.localToWorld(new THREE.Vector3(0.42, 1.36 + y, -0.44))); d.rotation.set(s * 0.06, TITLE.yaw + 0.5, s * 0.08); spinProps(d, 0.5, true, dt);
+  cam.position.copy(TITLE.from).add(new THREE.Vector3(s * 0.06, 0, s * 0.1)); cam.lookAt(TITLE.to); cam.fov = 44; cam.aspect = w / h; cam.setViewOffset(w, h, w <= 860 ? 0 : -Math.min(w * 0.44, 640) / 2, 0, w, h);
+  renderer.render(scene, cam);
+}
+function endTitle() { if (!titleDrone) return; titleDrone.removeFromParent(); titleDrone = null; avatar.root.removeFromParent(); avatar.body.visible = true; cam.clearViewOffset(); cam.view = null; cam.fov = 72; cam.updateProjectionMatrix(); }
+
 /* ---------- start buttons, VR ---------- */
 $('enter').onclick = e => { (e.currentTarget as HTMLElement).blur(); start(); lockMouse(); };
 $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
-function start() { if (state !== 'boot') return; gear.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); say(boardWall ? (man.doors ? 'You are in your home room. F: fly here. Or follow the arrows to the next room.' : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
+function start() { if (state !== 'boot') return; endTitle(); gear.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); say(boardWall ? (man.doors ? 'You are in your home room. F: fly here. Or follow the arrows to the next room.' : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
 async function enterVR() {
   try {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
@@ -276,7 +294,7 @@ interface Hand { ray: THREE.Group; grip: THREE.Group; hand: string; laser: THREE
 const hands: Hand[] = [];
 for (let i = 0; i < 2; i++) {
   const ray = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
-  const laser = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x3fd0ff }));
+  const laser = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0xff4a1c }));
   laser.visible = false; ray.add(laser); rig.add(ray, grip);
   const h: Hand = { ray, grip, hand: '', laser }; hands.push(h);
   ray.addEventListener('connected', (e: { data?: XRInputSource }) => { h.hand = e.data?.handedness ?? ''; if (h.hand === 'left') grip.add(wristMesh); });
@@ -300,7 +318,7 @@ function openUi(mode: 'wall' | 'tablet') {
   uiOn = mode; state = 'ui'; board.hover = null;
   if (mode === 'tablet') placeTablet();
   if (document.pointerLockElement) document.exitPointerLock();
-  const sp = currentSpace(); floorTab = sp ? sp.floor : floorAt(man, youPos().y).id;
+  const sp = currentSpace(); pickFor(sp); floorTab = sp ? sp.floor : floorAt(man, youPos().y).id;
 }
 function closeUi() { uiOn = null; tablet.visible = false; wizard.close(); state = 'walk'; uiCam = null; if (!hasXR()) lockMouse(); }
 function placeTablet() {
@@ -320,6 +338,9 @@ function act(id: string | null) {
   if (k === 'close') closeUi();
   else if (k === 'page') { page = v as Page; wizard.close(); }
   else if (k === 'floor') floorTab = +v;
+  else if (k === 'mission') pickCard(+v);
+  else if (k === 'room') pickCard(cardSel, v);
+  else if (k === 'start' || k === 'way') goMission(k === 'way');
   else if (k === 'go') { const sp = spaceById(man, v); if (sp) { closeUi(); void teleportTo(sp); } }
   else if (k === 'drone') { const i = BAG.findIndex(d => d.id === profile.drone); profile.drone = BAG[(i + +v + BAG.length) % BAG.length].id; saveProfile(profile); }
   else if (k === 'mode') { const order: ('N' | 'S' | 'M')[] = ['N', 'S', 'M'], i = order.indexOf(settings.v.startMode); settings.set('startMode', order[(i + +v + 3) % 3]); }
@@ -337,16 +358,44 @@ function act(id: string | null) {
     else if (v === 'save' && wizard.save()) say('Controls saved in this browser.');
   } else if (k === 'model') { if (v === 'load') pickModel(); else if (v === 'clear') void clearDropped().then(() => location.reload()); }
 }
-function boardModel(): BoardModel {
-  const pad = firstPad(), you = youPos(), sp = currentSpace();
-  const d = BAG.find(x => x.id === profile.drone) ?? WHOOP;
-  const mode = d.modes.find(m => m.id === settings.v.startMode) ?? d.modes[0];
-  const times = Object.entries(profile.courses).filter(([k]) => !k.includes(':')).map(([, c]) => c.best).filter((v): v is number => v !== null), best = times.length ? Math.min(...times) : null;
+/* ---------- the lobby: missions, where they are, your results ---------- */
+const CARD: Record<number, Kind> = { 1: 'lasers', 2: 'sort', 3: 'build', 4: 'delivery', 5: 'shot', 6: 'learn', 7: 'trivia', 8: 'rings', 11: 'rescue' };
+const roomsOf = (n: number) => { const k = CARD[n]; return k && bld.mapped ? man.spaces.filter(s => kindsOf(s).includes(k)) : []; };
+/** Choose a mission, and one of its rooms (else the one you are in, the first unfinished one, or the first). */
+function pickCard(n: number, room?: string) {
+  const l = roomsOf(n), here = currentSpace()?.id, k = CARD[n]; cardSel = n;
+  const s = l.find(s => s.id === room) ?? l.find(s => s.id === here) ?? l.find(s => !profile.courses[courseKey(s, k)]?.completed) ?? l[0]; cardRoom = s?.id ?? null; if (s) floorTab = s.floor;
+}
+/** The mission this place offers now. */
+function pickFor(s: Space | null) { const k = s && kindOf(s), n = k && Object.keys(CARD).find(n => CARD[+n] === k); if (n) pickCard(+n, s!.id); else pickCard(cardSel || 8); }
+/** Keyboard on the lobby: left and right choose a mission, up and down one of its rooms, Enter goes there. */
+function boardKey(code: string) {
+  if (page !== 'home') return false; const l = roomsOf(cardSel), i = l.findIndex(s => s.id === cardRoom), step = (d: number) => pickCard((cardSel - 1 + d + MISSIONS.length) % MISSIONS.length + 1);
+  if (code === 'ArrowRight') step(1); else if (code === 'ArrowLeft') step(-1); else if (code === 'ArrowDown' && l.length) pickCard(cardSel, l[(i + 1) % l.length].id); else if (code === 'ArrowUp' && l.length) pickCard(cardSel, l[(i - 1 + l.length) % l.length].id);
+  else if (code === 'Enter') { if (l.length) goMission(false); } else return false; gear.play('tap'); return true;
+}
+/** Fly the chosen mission: at once when you are in its room, else go to the door (or let the arrows lead you). */
+function goMission(walk: boolean) {
+  const s = roomsOf(cardSel).find(s => s.id === cardRoom); if (!s) return;
+  profile.pick[s.id] = CARD[cardSel]; saveProfile(profile); drawKiosks(); const here = currentSpace()?.id === s.id; closeUi();
+  if (here) { void enterFly(s); return; } if (man.doors) guide.aim(s); if (walk) say(`Arrows to ${s.name}, floor ${s.floor}`); else void teleportTo(s);
+}
+function lobbyModel(): LobbyModel {
+  const you = youPos(), sp = currentSpace(), short = (t: string) => t.replace(/,.*| \(home\)/g, ''), f = bld.mapped ? floorAt(man, you.y).id : 0, pad = firstPad(), d = BAG.find(x => x.id === profile.drone) ?? WHOOP, mode = d.modes.find(m => m.id === settings.v.startMode) ?? d.modes[0], size = bld.bounds.getSize(new THREE.Vector3());
+  const note: LobbyModel['drone']['note'] = pad && !profileFor(pad) ? { text: `${padName(pad)} is not set up yet`, kind: 'todo', id: 'page:controllers' } : profile.lastCrash ? { text: `Last crash: ${new Date(profile.lastCrash).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}`, kind: 'info' } : { text: 'Ready to fly', kind: 'ok' };
   return {
-    page, floorTab, m: man, building: bld, you: { x: you.x, z: you.z, yaw: youYaw(), floor: floorAt(man, you.y).id, space: sp?.id ?? null },
-    profile, droneName: d.name, startMode: `${mode.name}${mode.id !== settings.v.startMode ? ` (no ${settings.v.startMode} on this drone)` : ''}`, bestRings: best,
-    pad, padProfile: profileFor(pad), keys: ctlStore.keys, stickMode: settings.v.stickMode, wizard, sticks: input.sticks,
-    source: input.source === 'gamepad' ? (pad ? 'gamepad' : 'gamepad') : input.source === 'quest' ? 'Quest controllers' : 'keyboard', vr: hasXR(), canPickFile: true
+    m: man, mapped: bld.mapped ? null : { name: bld.name, w: size.x, d: size.z }, floor: floorTab, you: { x: you.x, z: you.z, yaw: youYaw(), floor: f },
+    pilot: { name: 'Pilot', place: sp ? `${short(sp.name)}${/floor/i.test(sp.name) || man.floors.length < 2 ? '' : `, floor ${f}`}` : bld.name, picture: face, flights: profile.flights, minutes: Math.round(profile.secondsFlown / 60), crashes: profile.crashes },
+    drone: { name: d.name, cls: d.cls, picture: bagPicture(), mode: `${mode.name}${mode.id !== settings.v.startMode ? ` (no ${settings.v.startMode} here)` : ''}`, note },
+    missions: MISSIONS.map(c => ({ ...c, rooms: roomsOf(c.n).map(s => { const q = profile.courses[courseKey(s, CARD[c.n])]; return { id: s.id, name: short(s.name), floor: s.floor, best: q && q.best !== null ? q.text ?? `${q.best.toFixed(1)} s` : null, done: !!q?.completed, here: sp?.id === s.id }; }) })),
+    sel: cardSel, room: cardRoom, way: !!man.doors, pages: true, vr: hasXR()
+  };
+}
+function boardModel(): BoardModel {
+  const pad = firstPad();
+  return {
+    page, lobby: lobbyModel(), building: bld, pad, padProfile: profileFor(pad), keys: ctlStore.keys, stickMode: settings.v.stickMode, wizard, sticks: input.sticks,
+    source: input.source === 'gamepad' ? 'gamepad' : input.source === 'quest' ? 'Quest controllers' : 'keyboard', vr: hasXR(), canPickFile: true
   };
 }
 
@@ -418,7 +467,7 @@ const above = (p: THREE.Vector3, h = 1.4) => p.clone().add(new THREE.Vector3(0, 
 /** Something to use here: a door, the elevator, the whiteboard. */
 function nearby(): Act | null {
   const p = youPos(); if (!bld.mapped) return null;
-  const c = doors.shutNear(p, 1.3), d = doors.nearest(p, 1.7); if (d?.shut && !(c && Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(d.center.x - p.x, d.center.z - p.z))) return { label: `Open the door: ${d.name}`, run: () => { d.want = 1; }, at: above(d.center) };
+  const c = doors.shutNear(p, 1.3), d = doors.nearest(p, 1.7, youYaw()); if (d?.shut && !(c && Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(d.center.x - p.x, d.center.z - p.z))) return { label: `Open the door: ${d.name}`, run: () => { d.want = 1; }, at: above(d.center) };
   const l = man.lifts?.find(l => l.floor === floorAt(man, p.y).id && Math.hypot(p.x - l.x, p.z - l.z) < 0.9), to = l && man.lifts!.find(o => o.floor !== l.floor);
   if (l && to) return { label: `Elevator to floor ${to.floor}`, run: () => void ride(l.floor, to), at: above(p) };
   if (c) return { label: `${c.name} is closed: not scanned yet`, run: () => say(`${c.name} is not in the simulator yet. Press G for arrows to a room you can fly in.`, 4), at: new THREE.Vector3(c.x, c.y + 1.6, c.z) };
@@ -454,7 +503,7 @@ addEventListener('keydown', e => {
   if (state === 'ui' && wizard.step >= 0 && wizard.device === 'keyboard' && !wizard.reviewing) { wizard.key(e.code); e.preventDefault(); return; }
   if (e.repeat) return;
   if (state === 'walk') { if (e.code === 'KeyE') useOrFly(); else if (e.code === 'KeyF') flyHere()?.run(); else if (e.code === 'KeyG') aimCycle(); else if (e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); openUi('tablet'); } }
-  else if (state === 'ui') { if (e.code === 'Escape' || e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); if (wizard.step >= 0) wizard.close(); else closeUi(); } }
+  else if (state === 'ui') { if (e.code === 'Escape' || e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); if (wizard.step >= 0) wizard.close(); else closeUi(); } else if (boardKey(e.code)) e.preventDefault(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -851,6 +900,7 @@ function frame() {
     input.xrGamepads = pads; vrButtons();
   }
   input.update();
+  if (state === 'boot' && titleDrone) { titleStep(now, dt); return; }
   if (state === 'boot') { cam.position.set(walker.feet.x, walker.feet.y + 1.62, walker.feet.z); cam.rotation.set(0, walker.yaw + Math.sin(now / 4000) * 0.4, 0, 'YXZ'); renderer.render(scene, cam); return; }
 
   if (state === 'takeoff') { guide.group.visible = false; doors.update(dt, [youPos()], null); takeoffStep(dt, xr); return; }
@@ -890,7 +940,7 @@ function frame() {
   const info: WalkInfo = {
     place: sp?.name ?? (bld.mapped ? '' : bld.name), floor: f ? `FLOOR ${f.id}` : '', drone: (BAG.find(d => d.id === profile.drone) ?? WHOOP).name,
     prompt: [use && `${padHeld ? 'A' : 'E'} · ${use.label}`, fly && `${padHeld ? 'X' : 'F'} · ${fly.label}`].filter(Boolean).join('      ') || null,
-    hints: state === 'ui' ? (uiOn === 'wall' ? 'Click the whiteboard · Esc back to walking' : 'Click the tablet · M or Esc close') : input.source === 'gamepad' ? 'Left stick walk · right stick look · A use · X fly · Y arrows · Start tablet' : 'WASD walk · mouse or arrows look · Shift run · E use · F fly · G arrows · M tablet',
+    hints: state === 'ui' ? (uiOn === 'wall' ? 'Click the whiteboard · or arrow keys and Enter · Esc back to walking' : 'Click the tablet · or arrow keys and Enter · M or Esc close') : input.source === 'gamepad' ? 'Left stick walk · right stick look · A use · X fly · Y arrows · Start tablet' : 'WASD walk · mouse or arrows look · Shift run · E use · F fly · G arrows · M tablet',
     crosshair: state === 'walk', toast: toast?.text ?? null, minimal: state === 'ui', picture: bagPicture(), goal: goalInfo(you),
     map: f ? { m: man, floor: f.id, x: you.x, z: you.z, yaw: youYaw(), path: guide.target && guide.path.length > 1 ? guide.path.filter(q => Math.abs(q.y - floorY(man, f.id)) < 0.3).map(q => [q.x, q.z] as [number, number]) : undefined } : null
   };
@@ -908,12 +958,14 @@ function frame() {
     drawWalkHud(hud, hudEl.width, hudEl.height, info); if (offT < 1) { offT += dt / 0.75; drawGoggles(hud, hudEl.width, hudEl.height, 1 - smooth(offT)); }
   }
 }
+/** The pilot's picture for the lobby, made at the start. */
+let face: HTMLCanvasElement | null = null;
 /** A small picture of the drone in your bag, made once per drone. */
 const pictures = new Map<string, HTMLCanvasElement>();
 function bagPicture() {
-  const id = profile.drone; let c = pictures.get(id); if (c || hasXR()) return c ?? null;
+  const id = profile.drone; let c = pictures.get(id); if (c || renderer.xr.isPresenting) return c ?? null;
   const m = buildDrone(id === 'whoop' ? 'pip' : id), s = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).length();
-  c = portrait(renderer, m, 200, new THREE.Vector3(0.75, 0.75, -1.1).multiplyScalar(s), new THREE.Vector3(), 38); pictures.set(id, c); return c;
+  c = portrait(renderer, m, 360, new THREE.Vector3(0.75, 0.75, -1.1).multiplyScalar(s), new THREE.Vector3(), 38); pictures.set(id, c); return c;
 }
 /** The room the floor arrows lead to: how far along the way, and which side of you the way goes. */
 function goalInfo(you: THREE.Vector3): WalkInfo['goal'] {
@@ -927,8 +979,8 @@ function glideToBoard(dt: number) {
   if (!uiCam) { uiCam = cam.clone(); }
   const w = (boardWall.geometry as THREE.PlaneGeometry).parameters.width, h = w * BH / BW, aspect = innerWidth / innerHeight;
   const fitH = h / 2 / Math.tan(THREE.MathUtils.degToRad(uiCam.fov / 2)), fitW = w / 2 / Math.tan(Math.atan(Math.tan(THREE.MathUtils.degToRad(uiCam.fov / 2)) * aspect));
-  const dist = Math.max(fitH, fitW) * 1.08, n = new THREE.Vector3(0, 0, 1).applyQuaternion(boardWall.quaternion);
-  const goal = boardWall.position.clone().addScaledVector(n, dist), k = 1 - Math.exp(-dt * 7);
+  const dist = Math.max(fitH * 1.15, fitW * 1.04), n = new THREE.Vector3(0, 0, 1).applyQuaternion(boardWall.quaternion);
+  const goal = boardWall.position.clone().addScaledVector(n, dist).setY(boardWall.position.y - Math.max(0, dist / fitH - 1) * h * 0.24), k = 1 - Math.exp(-dt * 7);
   uiCam.position.lerp(goal, k); uiCam.quaternion.slerp(boardWall.quaternion, k);
 }
 

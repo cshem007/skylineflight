@@ -64,7 +64,11 @@ export class Doors {
   update(dt: number, bodies: THREE.Vector3[], drone: THREE.Vector3 | null) {
     let moved = false; for (const d of this.list) { if (drone && !d.want && d.near(drone, 2)) d.want = 1; moved = d.update(dt, bodies) || moved; } return moved;
   }
-  nearest(p: THREE.Vector3, r: number) { return this.list.filter(d => d.near(p, r)).sort((a, b) => a.center.distanceTo(p) - b.center.distanceTo(p))[0] ?? null; }
+  /** The closest door; with a yaw, a door you look at wins over one beside you. */
+  nearest(p: THREE.Vector3, r: number, yaw?: number) {
+    const far = (d: Door) => { const x = d.center.x - p.x, z = d.center.z - p.z, l = Math.hypot(x, z) || 1; return yaw === undefined ? l : l + (1 + (x * Math.sin(yaw) + z * Math.cos(yaw)) / l) * 0.8; };
+    return this.list.filter(d => d.near(p, r)).sort((a, b) => far(a) - far(b))[0] ?? null;
+  }
   shutNear(p: THREE.Vector3, r: number) { return this.shut.find(s => Math.abs(p.y - s.y) < 1.5 && Math.hypot(p.x - s.x, p.z - s.z) < r) ?? null; }
 }
 /** Red and white tape sign across a door that does not open. */
