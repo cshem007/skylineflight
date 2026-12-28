@@ -83,10 +83,10 @@ def hall(g, L):
     for v in (52, 876): q.tube(M['white_metal'], [(X(v), .25, .05), (X(v), 1.95, .05)], .028, 8)
     q.box(M['black'], (X(700), 1.98, .03), (.32, .06, .05)); q.solid((0, 1.21, -.05), (2.85, 2.42, .08)); daylight(L, q, 2.7, 2.3, 3.4, 7); terrace(g, q)
     # doors
-    e, a, b, h = holes['d5']; door(e.at((a + b) / 2), b - a, h, 'd5', hinge='r'); e, a, b, h = holes['boys']; door(e.at((a + b) / 2), b - a, h, 'd_boys', grille=True); e, a, b, h = holes['girls']; door(e.at((a + b) / 2), b - a, h, 'd_girls', hinge='r', grille=True)
-    e, a, b, h = holes['prep']; door(e.at((a + b) / 2), b - a, h, 'd_prep'); e, a, b, h = holes['robot']; door(e.at((a + b) / 2), b - a, h, 'd_robot'); door(E.at(1.83), .96, 2.13, 'd_lab', hinge='r')
-    e = r.wall(at(161, 497)); q = e.at(e.L / 2, 0, .004); q.box(M['door'], (0, 1.02, .012), (.93, 2.02, .03)); q.panel(M['d6'], (0, 1.02, .0285), .93, 2.02, cuts=2); q.box(M['handle'], (.38, 1.03, .03), (.045, .23, .012)); q.tube(M['handle'], [(.38, 1.06, .03), (.38, 1.06, .065), (.27, 1.055, .065)], .009, 6); q.box(M['steel'], (-.3, 1.95, .05), (.2, .05, .05))
-    e, a, b = lift; q = e.at((a + b) / 2)                                                 # lift
+    e, a, b, h = holes['d5']; door(e.at((a + b) / 2), b - a, h, 'd5', hinge='r', shut='Room 5'); e, a, b, h = holes['boys']; door(e.at((a + b) / 2), b - a, h, 'd_boys', grille=True, shut='Toilets'); e, a, b, h = holes['girls']; door(e.at((a + b) / 2), b - a, h, 'd_girls', hinge='r', grille=True, shut='Toilets')
+    e, a, b, h = holes['prep']; door(e.at((a + b) / 2), b - a, h, 'd_prep', shut='Preparation room'); e, a, b, h = holes['robot']; door(e.at((a + b) / 2), b - a, h, 'd_robot', shut='Robotics room'); door(E.at(1.83), .96, 2.13, 'd_lab', hinge='r', shut='Lab')
+    e, a, b, h = holes['room6']; door(e.at((a + b) / 2), b - a, h, 'd6', open=1.5, hinge='r', leaf='room6')
+    e, a, b = lift; q = e.at((a + b) / 2); g.lifts.append((3, q.pt((0, 0, .75)), math.atan2(q.R[0, 2], q.R[2, 2])))                                                 # lift
     q.panel(M['lift'], (-.215, 1.05, -.1), .43, 2.1, fit=False, solid=True); q.panel(M['lift'], (.215, 1.05, -.1), .43, 2.1, fit=False, solid=True); q.box(M['dark'], (0, 1.05, -.097), (.006, 2.1, .004))
     for x in (-.45, .45): q.box(M['steel_brushed'], (x, 1.09, -.05), (.05, 2.18, .13))
     q.box(M['steel_brushed'], (0, 2.14, -.05), (.95, .08, .13)); q.box(M['white_metal'], (0, 2.4, .02), (.3, .12, .04)); q.box(M['screen_off'], (0, 2.4, .042), (.14, .07, .004)); p = r.wall(at(505, 619)).at(.25, 1.1); p.box(M['steel_brushed'], (0, 0, .008), (.1, .24, .016)); p.box(M['lamp'], (0, .03, .018), (.03, .03, .004))

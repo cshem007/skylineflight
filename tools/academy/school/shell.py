@@ -84,17 +84,25 @@ def louvre(p, w, h, mat='teal', slats=8, depth=.05):
     for y in (b / 2, h - b / 2): p.box(m, (0, y, .0), (w - 2 * b, b, .05))
     p.panel(M['dark'], (0, h / 2, -depth), w - b, h - b, fit=False, solid=True); n = slats
     for i in range(n): p.box(m, (0, b + (h - 2 * b) * (i + .5) / n, -.012), (w - 2 * b, .006, .055), tilt=.65)
-def door(p, w, h, face=None, open=0.0, hinge='l', grille=False, mat='door', depth=.0, frame='door', solid=True, back=None):
-    """Steel door in its frame. face: material with the printed strip. open: angle in radians, towards you."""
+def moving(g, room, hinge, along, turn, w, h):
+    """Start drawing a door leaf that the game moves: hinge point, direction from the hinge when closed, turn from closed to the scanned pose."""
+    g.part = 'DOOR_' + room; g.doors[g.part] = dict(room=room, hinge=(hinge[0], hinge[2]), y=hinge[1], along=(along[0], along[2]), open=turn, w=w, h=h)
+def door(p, w, h, face=None, open=0.0, hinge='l', grille=False, mat='door', depth=.0, frame='door', solid=True, back=None, leaf=None, shut=None):
+    """Steel door in its frame. face: material with the printed strip. open: angle in radians, towards you.
+    leaf: id of the room it opens; the leaf becomes the node DOOR_<id>, which the game swings. shut: name of a room that was not scanned; the game says so on its door."""
     f = M[frame]; t = .055
     for x in (-w / 2 + t / 2, w / 2 - t / 2): p.box(f, (x, h / 2, -depth + .01), (t, h, .11))
     p.box(f, (0, h - t / 2, -depth + .01), (w - 2 * t, t, .11)); lw, lh = w - 2 * t, h - t - .008; k = -1 if hinge == 'l' else 1
-    c = p.pt((k * lw / 2, 0, -depth + .03)); yaw = math.atan2(p.R[0, 2], p.R[2, 2]) - open * (1 if hinge == 'l' else -1); q = Place(p.g, c[0], c[2], yaw, c[1]); mx = -k * lw / 2
+    c = p.pt((k * lw / 2, 0, -depth + .03)); yaw0 = math.atan2(p.R[0, 2], p.R[2, 2]); yaw = yaw0 - open * (1 if hinge == 'l' else -1)
+    if leaf: moving(p.g, leaf, c, p.R @ np.array([-k, 0., 0]), yaw - yaw0, lw, lh)
+    if shut: p.g.shut.append((shut, p.pt((0, 0, .03)), yaw0, w, h))
+    q = Place(p.g, c[0], c[2], yaw, c[1]); mx = -k * lw / 2
     q.box(M[mat], (mx, lh / 2 + .008, 0), (lw, lh, .042), solid=solid)
     if face: q.panel(M[face], (mx, lh / 2 + .008, .0225), lw, lh, cuts=3); r = Place(p.g, c[0], c[2], yaw + math.pi, c[1]); r.panel(M[back or face], (-mx, lh / 2 + .008, .0225), lw, lh, cuts=2)
     hx = -k * (lw - .07)
     for sg in (1, -1): q.box(M['handle'], (hx, 1.03, sg * .026), (.045, .23, .012)); q.tube(M['handle'], [(hx, 1.06, sg * .03), (hx, 1.06, sg * .062), (hx + k * .11, 1.055, sg * .062)], .009, 6)
     q.box(M['steel'], (-k * .16, lh - .06, .045), (.2, .05, .045)); q.tube(M['steel'], [(-k * .24, lh - .06, .05), (-k * .36, lh - .02, .16), (-k * .10, lh + .02, .08)], .008, 4)
+    p.g.part = None if leaf else p.g.part
     if grille:
         for i in range(12): q.box(M[mat], (mx, .18 + i * .045, .03), (lw * .72, .006, .03), tilt=.6)
         q.panel(M['grey'], (mx, .43, .0235), lw * .72, .56, fit=False)

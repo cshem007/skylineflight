@@ -4,7 +4,7 @@ import math
 import numpy as np
 from kit import Place
 from looks import ALL as M
-from shell import cuts, runs, Room, window, louvre, door
+from shell import cuts, runs, Room, window, louvre, door, moving
 from things import *
 from floor3 import S, lights, daylight, cyl_front, stair_frame
 K = 23.08; H = 2.63; TILE = 1.205
@@ -105,10 +105,10 @@ def hall(g, L):
     for a, b, y0, y1, k in wn: window(W.at((a + b) / 2, y0), b - a, y1 - y0, panes=k, handles=k > 1 and y1 - y0 > .5); daylight(L, W.at((a + b) / 2, y0), b - a, y1 - y0, 3.0)
     window(s.on(905, 578, 1.13), 1.48, .89); daylight(L, s.on(905, 578, 1.13), 1.48, .89, 3.2)
     q = small.at(2.21, 1.70); window(q, .62, .46, panes=1, handles=False); q.panel(M['frost'], (0, .23, -.09), .5, .36, fit=False); q.box(M['black'], (.27, .22, .0), (.03, .16, .05))
-    for k, (e, c, w, h, hinge, op) in dr.items(): door(e.at(c), w, h, k, open=op, hinge=hinge, grille=k == 'd_girls')
+    for k, (e, c, w, h, hinge, op) in dr.items(): door(e.at(c), w, h, k, open=op, hinge=hinge, grille=k == 'd_girls', **(dict(shut='Toilets') if k == 'd_girls' else dict(leaf='room' + k[1])))
     for d in (-.02, .02): I.at(LI - .50, 2.42).box(M['green_paint'], (0, 0, .004), (.98, .34, .006)) if d > 0 else None
     # elevator
-    e, a, b = lift; q = e.at((a + b) / 2)
+    e, a, b = lift; q = e.at((a + b) / 2); g.lifts.append((2, q.pt((0, 0, .75)), math.atan2(q.R[0, 2], q.R[2, 2])))
     for x in (-.215, .215): q.panel(M['lift'], (x, 1.05, -.1), .43, 2.1, fit=False, solid=True)
     q.box(M['dark'], (0, 1.05, -.097), (.006, 2.1, .004)); [q.box(M['steel_brushed'], (x, 1.09, -.05), (.05, 2.18, .13)) for x in (-.45, .45)]; q.box(M['steel_brushed'], (0, 2.14, -.05), (.95, .08, .13)); q.box(M['white_metal'], (0, 2.42, .16), (1.2, .4, .3))
     def pad(q, w, d, z=.03): fgrid(g, M['tactile'], q.pt((-w / 2, .006, z)), q.R @ np.array([1., 0, 0]), q.R @ np.array([0, 0, 1.]), [0, w], [0, d], (0, 1, 0), solid=False)
@@ -212,7 +212,7 @@ def room4(g, L):
 def art(g, L):
     h = 2.69; s = Spot(g, ART, h); s.hole(704, 645, .98, 0, 2.01, .115); w = [win(s, L, 693, 741, .98, .99, 1.14, 2.6, panes=1), win(s, L, 588, 741, 1.01, .99, 1.14, 2.6, panes=1), win(s, L, 645, 741, 1.1, 1.0, 1.14, .5), win(s, L, 541, 741, .95, 1.0, 1.14, .5)]
     s.r.build(M['room_floor2'], M['ceiling'], M['plaster'], skirt=M['dark_skirting'], floor_rot=ROT, org=tuple(P(704, 610.5))); [f() for f in w]
-    door(s.on(704, 645), .98, 2.01, 'd_art', open=1.5, hinge='l'); exit_sign(s.on(704, 645, 2.42, .05), hang=False); roller(s.on(645, 741, 1.1, .02), 1.16, 1.1); roller(s.on(541, 741, 1.1, .02), 1.0, 1.1)
+    door(s.on(704, 645), .98, 2.01, 'd_art', open=1.5, hinge='l', leaf='art'); exit_sign(s.on(704, 645, 2.42, .05), hang=False); roller(s.on(645, 741, 1.1, .02), 1.16, 1.1); roller(s.on(541, 741, 1.1, .02), 1.0, 1.1)
     vent(s.on(672, 741, 2.3)); vent(s.on(612, 741, 2.3)); vent(s.on(483.5, 700, 2.36), .12); wall_clock(s.on(627, 741, 2.08), .13); [board(s.on(x, 741, 1.2), .95, .62, f'art{i}', 'white_metal', tray=False) for i, x in enumerate((670.6, 616, 565))]
     e = s.e(680, 623); lockers(e.at(e.L / 2), e.L, 2.2, 4, split=1.1); clutter(e.at(e.L / 2, 0, -.2), 1.9, .35, .34, 6, 77, 2.22, 0) if False else None
     q = s.on(739.5, 728, 0, .0); cabinet(s.on(718, 731), .8, 2.0, .5); clutter(s.on(718, 731), .75, .45, .4, 3, 12, 2.0, .25); drum(s.at(716, 682)); drum(s.at(494, 731, -.5), .36); [easel(s.on(739.5, y, 0, .32 + .05 * i, .1 * i)) for i, y in enumerate((686, 691, 696, 701, 706))]; desk(s.on(739.5, 718), .9, .5); shell_chair(s.at(727, 716, -1.4), 'grey_seat')
@@ -249,7 +249,7 @@ def glass(g, L):
         f = sub(q, X(x), 0, op * sg); m = sg * .455; f.panel(M['pane'], (m, 1.13, 0), .9, 2.2, fit=False, solid=True); [f.box(st, (m, y, 0), (.9, .06, .03)) for y in (.04, 2.22)]
         for z in (-.05, .05): f.tube(st, [(sg * .8, .55, z), (sg * .8, 1.75, z)], .014, 8)
         for y in (1.5, 1.02): [cyl_front(sub(f, m, .003 * k, 0 if k > 0 else math.pi, y), M['red'], .085, .002, 20) for k in (1, -1)]
-    leaf(1.2, 1, 0); leaf(3.03, -1, 1.35); [cyl_front(sub(q, X(.6), .003 * k, 0 if k > 0 else math.pi, y), M['red'], .085, .002, 20) for y in (1.5, 1.02) for k in (1, -1)]
+    leaf(1.2, 1, 0); moving(g, 'glass', q.pt((X(3.03), 0, 0)), q.R @ np.array([-1., 0, 0]), -1.35, .9, 2.2); leaf(3.03, -1, 1.35); g.part = None; [cyl_front(sub(q, X(.6), .003 * k, 0 if k > 0 else math.pi, y), M['red'], .085, .002, 20) for y in (1.5, 1.02) for k in (1, -1)]
     curtain(sub(q, X(.95), .1), .6, 2.28, 'grey_curtain'); curtain(sub(q, X(3.65), .1), .7, 2.28, 'grey_curtain'); f = sub(q, X(.24), -.03, math.pi); f.panel(M['glass_sign'], (0, 1.25, 0), .26, 1.9)
     round_speaker(s.at(800, 690, 0, H)); detector(s.at(830, 700, 0, H)); lights(L, g, [tuple(P(x, y)) for x, y in ((780, 668), (825, 668), (780, 715), (835, 715))], H - .004, 8.0, yaw=A0); return s.r
 
@@ -288,7 +288,7 @@ def build(g, L):
     M['leaf_flat'] = M['green_box']; r = dict(hall2=hall(g, L), room1=room1(g, L), room2=room2(g, L), room3=room3(g, L), room4=room4(g, L), art=art(g, L), glass=glass(g, L)); stairs2(g, L); return r
 def spaces(R, r):
     b = lambda Q: [r(v) for v in Q.bounds]; at = lambda x, y, turn=None, **k: dict(x=r(P(x, y)[0]), z=r(P(x, y)[1]), **({} if turn is None else dict(yaw=r(A0 + turn))), **k); o = lambda Q: [[r(x), r(z)] for x, z in list(Q.exterior.coords)[:-1]]; h = R['hall2'].P
-    names = dict(room1=('Room 1', D(-.04, .82), (400, 185), 1.6), room2=('Room 2', tuple(np.array(P3) + U1 * K * .5), (450, 275), 2.4), room3=('Room 3', (477, 563), (456, 580), 2.8), room4=('Room 4', (954.5, 598), (985, 650), -1.2), art=('Art room', (706, 645), (640, 660), 1.5), glass=('Glass room', (792, 641), (800, 672), math.pi))
+    names = dict(room1=('Room 1', D(-.04, .82), (400, 185), 1.6), room2=('Room 2', tuple(np.array(P3) + U1 * K * .5), (450, 275), 2.4), room3=('Room 3', (477, 563), (456, 580), 2.8), room4=('Room 4', (954.5, 598), (985, 650), -1.2), art=('Art room', (706, 645), (640, 660), 1.5), glass=('Glass room', (804.4, 641), (800, 672), math.pi))
     out = [dict(id='hall2', name='Hall, floor 2', kind='hall', floor=2, bounds=b(h), outline=o(h), label=[*map(r, P(*D(10, -3.2)))], freeFly=True, spawn=at(*D(14.5, 1.3), .7), pad=at(*D(16.5, 1.3), .7))]
     for k, (n, d, sp, yaw) in names.items(): out.append(dict(id=k, name=n, kind='room', floor=2, bounds=b(R[k].P), outline=o(R[k].P), label=[r(R[k].P.representative_point().x if k == 'room4' else R[k].P.centroid.x), r(R[k].P.centroid.y)], door=at(*d, width=.95, height=2.04), spawn=at(*sp, yaw)))
     return out
