@@ -6,7 +6,7 @@ import { Goggles } from '../goggles';
 import { buildDrone } from '../fleet';
 import { spinProps, type DroneModel } from '../models';
 import { drawHud, menuRects, type HudState, type Menu } from '../hud';
-import { settings, qualityPreset } from '../settings';
+import { settings, guard, qualityPreset } from '../settings';
 import { inspectGlb } from '../worldimport';
 import { loadManifest, floorAt, spaceAt, entrance, floorY, space as spaceById, type Manifest, type Space } from './building/manifest';
 import { loadBuilding, type Building } from './building/loader';
@@ -22,6 +22,7 @@ import { drawWalkHud, drawWrist, type WalkInfo } from './ui/walkHud';
 import { RingsMission } from './missions/rings';
 import { buildOutdoor, shadeScan, outdoorSky, padMarker, type Outdoor, type OutdoorWorld } from './building/outdoor';
 import '../style.css';
+import { isTouch } from '../touch';
 
 // Drone Academy: one state machine. Each state owns its camera and input.
 //   walk  first person on foot (PC: WASD + mouse; VR: teleport)
@@ -124,6 +125,8 @@ let vrSupported = false;
     bar(1, 'Ready');
     $('loading').hidden = true; $('start').hidden = false; $('vr').hidden = !vrSupported;
     if (isQuest && vrSupported) { $('vr').classList.add('primary'); $('enter').classList.remove('primary'); }
+    else if (isTouch && !matchMedia('(any-pointer: fine)').matches) warn('The academy needs a keyboard or a gamepad. Open this page on a laptop, a PC or a Quest.');
+    else $('enter').focus({ preventScroll: true });      // Enter starts
     resize(); renderer.setAnimationLoop(frame);
   } catch (e) { console.error(e); bar(0, 'Could not start'); warn((e as Error).message); }
 })();
@@ -187,9 +190,19 @@ async function enterVR() {
     session.addEventListener('end', () => { input.xrGamepads = {}; wristMesh.visible = false; promptSprite.visible = false; if (state === 'ui') closeUi(); resize(); });
   } catch (e) { $('vr').textContent = 'VR could not start'; console.warn(e); }
 }
+/** Graphics on Auto, on a PC or laptop: 3 s below 45 frames a second = one step down (preset by preset, then a softer picture). */
+let slowT = 0, sharpness = 1;
+function watchFps(raw: number) {
+  if (settings.v.quality !== 'auto' || raw > 0.5 || document.hidden || state === 'boot' || hasXR()) return;
+  slowT = 1 / raw < 45 ? slowT + raw : Math.max(0, slowT - raw * 2);
+  if (slowT < 3) return;
+  slowT = -4;
+  if (qualityPreset(isQuest, isQuest3S).name !== 'low') guard.drop++; else if (sharpness > 0.6) sharpness -= 0.2; else return;
+  applyQuality(); resize();
+}
 function applyQuality() {
   const q = qualityPreset(isQuest, isQuest3S);
-  if (!hasXR()) renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio));
+  if (!hasXR()) renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio) * (settings.v.quality === 'auto' ? sharpness : 1));
   goggles.setQuality(q.feed[0], q.feed[1], q.samples); goggles.setScale(settings.v.screen);
   renderer.xr.setFoveation(q.foveation);
 }
@@ -647,6 +660,7 @@ let last = performance.now(), fpsAvg = 60, frames = 0, boardTick = 0, hudTick = 
 function frame() {
   frames++;
   const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; if (raw > 0) fpsAvg = fpsAvg * 0.95 + 0.05 / raw;
+  watchFps(raw);
   const xr = hasXR();
   if (xr) {
     const pads: typeof input.xrGamepads = {};
@@ -689,7 +703,7 @@ function frame() {
   const info: WalkInfo = {
     place: sp?.name ?? (bld.mapped ? '' : bld.name), floor: f ? `FLOOR ${f.id}` : '', drone: (BAG.find(d => d.id === profile.drone) ?? WHOOP).name,
     prompt: act ? `${xr ? 'A' : input.source === 'gamepad' ? 'A' : 'E'} · ${act.label}` : null,
-    hints: state === 'ui' ? (uiOn === 'wall' ? 'Click the whiteboard · Esc back to walking' : 'Click the tablet · M or Esc close') : input.source === 'gamepad' ? 'Left stick walk · right stick look · A use · Start tablet' : 'WASD walk · mouse look · Shift run · E use · M tablet',
+    hints: state === 'ui' ? (uiOn === 'wall' ? 'Click the whiteboard · Esc back to walking' : 'Click the tablet · M or Esc close') : input.source === 'gamepad' ? 'Left stick walk · right stick look · A use · Start tablet' : 'WASD walk · mouse or arrows look · Shift run · E use · M tablet',
     crosshair: state === 'walk', toast: toast?.text ?? null, minimal: state === 'ui'
   };
   if (xr) {

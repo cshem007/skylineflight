@@ -105,3 +105,11 @@ summary { font: 600 14px var(--display); cursor: pointer; } summary:focus-visibl
 @media (max-width: 860px) { [data-page=desk] .home { background: linear-gradient(0deg, rgba(4, 7, 10, .96) 52%, rgba(4, 7, 10, 0) 78%); } [data-page=desk] .home h1 { max-width: none; font-size: clamp(34px, 10vw, 52px); } .how { gap: 12px; margin-bottom: 24px; } .how li { font-size: 16px; } }
 .home .start[hidden] ~ #novr { display: none; }
 @media (max-height: 500px) { #menu.home { gap: 12px; } .home .start button { height: 58px; flex: none; } .home .links { margin-top: 8px; } .home #novr { display: none; } }
+
+/* academy start page: the button is always on screen, also on a laptop with a low window */
+[data-page=academy] #menu { overflow: auto; grid-template-columns: minmax(280px, 1fr) minmax(0, 620px); }
+[data-page=academy] aside.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
+[data-page=academy] aside.controls > div:not(.row) { display: flex; flex-direction: column; gap: 8px; } [data-page=academy] aside.controls > .row { grid-column: 1 / -1; }
+@media (max-width: 1100px) { [data-page=academy] #menu { grid-template-columns: minmax(0, 1fr); align-content: end; } }
+@media (max-width: 560px) { [data-page=academy] aside.controls { grid-template-columns: 1fr; } }
+@media (max-height: 760px) { [data-page=academy] #menu { gap: 14px 24px; padding-top: 18px; padding-bottom: 18px; } [data-page=academy] .panel { gap: 12px; } [data-page=academy] h1 { font-size: 40px; } [data-page=academy] .lede { font-size: 15px; } [data-page=academy] aside.controls { padding: 14px 16px; } [data-page=academy] aside.controls .row { font-size: 13px; grid-template-columns: 100px minmax(0, 1fr); } }
