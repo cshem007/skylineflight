@@ -6,6 +6,6 @@ export default defineConfig({
   build: {
     target: 'es2022', chunkSizeWarningLimit: 4000,
     // five pages: the city sim (index.html), the VR flight desk (vr.html), the Drone Academy (academy.html) the airplane (plane.html) and the flight stories (stories.html)
-    rollupOptions: { input: { main: 'index.html', academy: 'academy.html', plane: 'plane.html', desk: 'vr.html', stories: 'stories.html' } }
+    rollupOptions: { input: { main: 'index.html', academy: 'academy.html', look: 'academy-look.html', plane: 'plane.html', desk: 'vr.html', stories: 'stories.html' } }
   }
 });
