@@ -2,8 +2,8 @@
  "version": 1,
  "name": "School interior",
  "intro": "This is the inside of the school, built from the Matterport scans: floor 3 with room 6 and the long hall, and floor 2 below it. Staircase 1 joins them.",
- "task": "Fly the rings here in room 6, then follow the arrows down to floor 2: rooms 1 to 4, the art room and the glass room each have a course.",
- "missionNote": "Every room has its own ring course",
+ "task": "Fly the rings here in room 6. When you finish, this room offers the drone arm. Or follow the arrows: room 1 on floor 2 teaches you to fly.",
+ "missionNote": "Every room has a ring course and its own mission. Finish one and the room offers the next.",
  "note": "Built by tools/academy/school/build.py from the Matterport scans Vardi 1 and Vardi2. Rooms that were not scanned have their doors shut (\"shut\"). Units: metres.",
  "model": {
   "url": "academy/models/school.glb",
@@ -95,6 +95,36 @@
      "x": -15.3,
      "z": 1.33,
      "h": 1.6
+    }
+   ],
+   "sort": [
+    {
+     "x": -14.75,
+     "z": 0.75
+    },
+    {
+     "x": -14.75,
+     "z": 1.4
+    },
+    {
+     "x": -14.75,
+     "z": 2.05
+    },
+    {
+     "x": -13.25,
+     "z": 1.0
+    },
+    {
+     "x": -12.6,
+     "z": 1.6
+    },
+    {
+     "x": -12.0,
+     "z": 1.0
+    },
+    {
+     "x": -11.5,
+     "z": 1.6
     }
    ]
   },
@@ -929,6 +959,32 @@
      "x": 3.37,
      "z": -17.58,
      "yaw": -0.8
+    }
+   ],
+   "build": [
+    {
+     "x": 6.7,
+     "z": -18.6
+    },
+    {
+     "x": 5.5,
+     "z": -19.62
+    },
+    {
+     "x": 6.1,
+     "z": -19.62
+    },
+    {
+     "x": 6.8,
+     "z": -19.62
+    },
+    {
+     "x": 7.5,
+     "z": -19.62
+    },
+    {
+     "x": 8.1,
+     "z": -19.62
     }
    ]
   },
