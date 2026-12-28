@@ -12,6 +12,8 @@ export interface FlyExtras {
   you?: { x: number; y: number } | null;
   /** Steps of the mission: done / total. */
   steps?: { done: number; total: number } | null;
+  /** The game draws a square picture in the bottom right corner (30 % of the height, 3 % margin): keep it free. */
+  corner?: boolean;
 }
 export const flyMenuRects: { x: number; y: number; w: number; h: number }[] = [];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -68,8 +70,8 @@ export function drawFlyHud(g: CanvasRenderingContext2D, W: number, H: number, s:
     g.fillStyle = c; g.fillRect(m + 8, by - 36, (bw - 16) * clamp01(s.battery), 24);
     O(`${(s.cellV ?? 0).toFixed(2)}V`, m + bw + 32, by - 6, 46, 'left', c); O(`${Math.round(s.battery * 100)}%`, m + bw + 196, by - 6, 28, 'left', c);
   }
-  // bottom right: flight time and the drone
-  if (up(0.55)) { O(fmt(s.flightTime), w - m, h - m - 6, 46, 'right'); O(s.drone, w - m, h - m - 58, 24, 'right', '#fff', UI, 600); }
+  // bottom right: flight time and the drone; next to the corner picture when there is one
+  if (up(0.55)) { const rx = x.corner ? w - h * 0.33 - 36 : w - m; O(fmt(s.flightTime), rx, h - m - 6, 46, 'right'); O(s.drone, rx, h - m - 58, 24, 'right', '#fff', UI, 600); }
   // top right: flight mode, link
   if (up(0.65)) {
     const k = clamp01(s.signal), bx = w - m - 62, bars = 4; O(s.modeName.toUpperCase(), bx - 24, m + 24, 32, 'right', s.manual ? '#ffb79f' : '#fff');
@@ -79,6 +81,7 @@ export function drawFlyHud(g: CanvasRenderingContext2D, W: number, H: number, s:
   const ob = s.extras?.objective;
   if (ob && up(0.8)) {
     O(ob.title, m, m + 26, 36, 'left'); if (ob.detail) O(ob.detail, m, m + 66, 26, 'left');
+    if (!x.steps && ob.progress !== undefined) { const k = clamp01(ob.progress); g.beginPath(); g.roundRect(m, m + 90, 300, 12, 4); g.lineWidth = 6; g.strokeStyle = 'rgba(8,10,14,.85)'; g.stroke(); g.fillStyle = 'rgba(255,255,255,.4)'; g.fill(); if (k > 0.01) { g.beginPath(); g.roundRect(m, m + 90, 300 * k, 12, 4); g.fillStyle = T.hot; g.fill(); } }
     if (x.steps && x.steps.total <= 20) for (let i = 0; i < x.steps.total; i++) { const px = m + i * 30; g.beginPath(); g.roundRect(px, m + 88, 22, 12, 4); g.lineWidth = 6; g.strokeStyle = 'rgba(8,10,14,.85)'; g.stroke(); g.fillStyle = i < x.steps.done ? T.hot : i === x.steps.done && blink ? '#fff' : 'rgba(255,255,255,.45)'; g.fill(); }
   }
   // where to go: brackets around it when you see it, an arrow at the edge when you don't
@@ -96,7 +99,7 @@ export function drawFlyHud(g: CanvasRenderingContext2D, W: number, H: number, s:
   if (boot > 0.5 && boot < 2.7) {
     const list = [['VIDEO', 'OK'], ['BATTERY', `${(s.cellV ?? 4.2).toFixed(2)}V`], ['PROPS', 'OK'], ['RADIO LINK', '100%']]; g.globalAlpha = 1 - clamp01((boot - 2.4) / 0.3);
     list.forEach(([a, b], i) => { if (up(0.7 + i * 0.22)) { O(a, cx - 24, cy + 118 + i * 42, 28, 'right'); O(b, cx + 24, cy + 118 + i * 42, 28, 'left'); } }); g.globalAlpha = 1;
-  } else if (s.banner) plate(g, s.banner, cx, h - 150);
+  } else if (s.banner && !s.menu && !s.extras?.result) { const key = /(?:^|·\s*)press (\S+) to (.+)$/i.exec(s.banner); if (key) plate(g, `${key[1]}: ${key[2][0].toUpperCase()}${key[2].slice(1)}`, cx, h - 150); else if (/^\S{1,6}: /.test(s.banner)) plate(g, s.banner, cx, h - 150); else hint(g, s.banner, cx, m + 118); }
   if (s.extras?.result) result(g, w, h, s); else if (s.menu) menu(g, w, h, s);
   if (s.fps != null) O(`${Math.round(s.fps)} fps`, w - m, m + 66, 22, 'right');
   g.restore();
@@ -114,9 +117,22 @@ export function plate(g: CanvasRenderingContext2D, label: string, cx: number, cy
   if (key) { g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x + 14, y + 13, kw, 50, 9); g.fill(); g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(key, x + 14 + kw / 2, y + 48); }
   g.font = `600 32px ${UI}`; g.fillStyle = second ? '#fff' : T.ink; g.textAlign = 'left'; g.fillText(text, x + (key ? 14 + kw + 16 : 24), y + 49); g.restore();
 }
+/** The size, `size` or smaller, at which the text fits. Sets the font. */
+function fit(g: CanvasRenderingContext2D, t: string, max: number, size: number, weight = 600) { do g.font = `${weight} ${size}px ${UI}`; while (g.measureText(t).width > max && --size > 16); }
+/** Text in as few lines as fit in `max`, evenly filled. */
+export function wrap(g: CanvasRenderingContext2D, t: string, max: number): string[] {
+  const all = g.measureText(t).width, n = Math.ceil(all / max); if (n < 2) return [t]; const out: string[] = []; let line = '';
+  for (const word of t.split(' ')) { const next = line ? `${line} ${word}` : word, w = g.measureText(next).width; if (line && (w > max || (out.length < n - 1 && w > all / n * 1.08))) { out.push(line); line = word; } else line = next; }
+  return [...out, line];
+}
+/** What to do now, for as long as it takes: calm, at the top, clear of the parcel, the ground and the corner picture. */
+export function hint(g: CanvasRenderingContext2D, t: string, cx: number, top: number) {
+  g.save(); g.font = `600 34px ${UI}`; const l = wrap(g, t, 900), w = Math.max(...l.map(a => g.measureText(a).width)) + 56, h = l.length * 44 + 28;
+  g.fillStyle = 'rgba(20,22,27,.88)'; g.beginPath(); g.roundRect(cx - w / 2, top, w, h, 14); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; l.forEach((a, i) => g.fillText(a, cx, top + 47 + i * 44)); g.restore();
+}
 function sheet(g: CanvasRenderingContext2D, w: number, h: number, cw: number, ch: number) { g.fillStyle = 'rgba(12,14,18,.55)'; g.fillRect(0, 0, w, h); const x = (w - cw) / 2, y = (h - ch) / 2; g.fillStyle = T.paper; g.beginPath(); g.roundRect(x, y, cw, ch, 20); g.fill(); return [x, y]; }
 function rows(g: CanvasRenderingContext2D, w: number, h: number, x: number, y: number, cw: number, items: string[], sel: number) {
-  flyMenuRects.length = 0; items.forEach((t, i) => { const ry = y + i * 92, on = i === sel; g.fillStyle = on ? T.hot : T.wash; g.beginPath(); g.roundRect(x, ry, cw, 78, 12); g.fill(); g.font = `600 34px ${UI}`; g.textAlign = 'left'; g.fillStyle = T.ink; g.fillText(t, x + 28, ry + 51); flyMenuRects.push({ x: x / w, y: ry / h, w: cw / w, h: 78 / h }); });
+  flyMenuRects.length = 0; items.forEach((t, i) => { const ry = y + i * 92, on = i === sel; g.fillStyle = on ? T.hot : T.wash; g.beginPath(); g.roundRect(x, ry, cw, 78, 12); g.fill(); fit(g, t, cw - 56, 34); g.textAlign = 'left'; g.fillStyle = T.ink; g.fillText(t, x + 28, ry + 51); flyMenuRects.push({ x: x / w, y: ry / h, w: cw / w, h: 78 / h }); });
 }
 function menu(g: CanvasRenderingContext2D, w: number, h: number, s: HudState) {
   const m = s.menu!, crashed = /crash/i.test(m.title), ch = 208 + m.items.length * 92, [x, y] = sheet(g, w, h, 720, ch);
@@ -124,7 +140,7 @@ function menu(g: CanvasRenderingContext2D, w: number, h: number, s: HudState) {
 }
 function result(g: CanvasRenderingContext2D, w: number, h: number, s: HudState) {
   const r = s.extras!.result!, ch = 300 + r.rows.length * 54, [x, y] = sheet(g, w, h, 760, ch); g.fillStyle = r.success ? T.hot : T.ink; g.beginPath(); g.roundRect(x, y, 760, 150, [20, 20, 0, 0]); g.fill();
-  g.textAlign = 'left'; g.font = `700 60px ${UI}`; g.fillStyle = r.success ? T.ink : '#fff'; g.fillText(r.title, x + 44, y + 96);
-  r.rows.forEach(([a, b], i) => { const ly = y + 214 + i * 54; g.font = `500 32px ${UI}`; g.fillStyle = T.muted; g.textAlign = 'left'; g.fillText(a, x + 44, ly); g.font = `700 32px ${UI}`; g.fillStyle = T.ink; g.textAlign = 'right'; g.fillText(b, x + 716, ly); });
-  g.textAlign = 'left'; g.font = `500 26px ${UI}`; g.fillStyle = T.muted; g.fillText(s.extras!.resultKey ?? '', x + 44, y + ch - 40);
+  g.textAlign = 'left'; fit(g, r.title, 672, 60, 700); g.fillStyle = r.success ? T.ink : '#fff'; g.fillText(r.title, x + 44, y + 96);
+  r.rows.forEach(([a, b], i) => { const ly = y + 214 + i * 54; g.font = `500 32px ${UI}`; g.fillStyle = T.muted; g.textAlign = 'left'; g.fillText(a, x + 44, ly); fit(g, b, 640 - g.measureText(a).width, 32, 700); g.fillStyle = T.ink; g.textAlign = 'right'; g.fillText(b, x + 716, ly); });
+  g.textAlign = 'left'; fit(g, s.extras!.resultKey ?? '', 672, 26, 500); g.fillStyle = T.muted; g.fillText(s.extras!.resultKey ?? '', x + 44, y + ch - 40);
 }

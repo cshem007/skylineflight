@@ -73,6 +73,11 @@ function curve(ts: number[], vs: number[], t: number) {
 }
 const ST = SHOTS.map(s => s[0]), col = (f: (s: Shot) => number) => SHOTS.map(f), ANG = col(s => s[1]), RAD = col(s => s[2]), HGT = col(s => s[3]), LX = col(s => s[4][0]), LY = col(s => s[4][1]), LZ = col(s => s[4][2]), FOV = col(s => s[5]);
 
+/** Where the pilot stands so that the drone ends up exactly on `pad`, nose along `yaw`. Pass the result as `feet`, with the same yaw. */
+export function feetFor(pad: THREE.Vector3, yaw: number, out = new THREE.Vector3()) {
+  const [x, , z] = DRONE_SPOT, c = Math.cos(yaw), s = Math.sin(yaw); return out.set(pad.x - (x * c + z * s), pad.y, pad.z - (-x * s + z * c));
+}
+
 export class Takeoff {
   camera: THREE.PerspectiveCamera; t: number; done = false;
   /** 0..1: how far the goggles are down (VR: draw them over your own view; PC: the avatar wears them). */

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dark } from '../building/dark';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rbox } from '../../models';
 import { HOT, INK, mix, rng } from './theme';
@@ -135,6 +136,8 @@ export class Avatar {
     const sc = document.createElement('canvas'); sc.width = sc.height = 128; const sg = sc.getContext('2d')!, rg = sg.createRadialGradient(64, 64, 4, 64, 64, 64); rg.addColorStop(0, 'rgba(10,12,18,.62)'); rg.addColorStop(0.45, 'rgba(10,12,18,.28)'); rg.addColorStop(1, 'rgba(10,12,18,0)'); sg.fillStyle = rg; sg.fillRect(0, 0, 128, 128);
     const sm = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false, toneMapped: false });
     for (const [w, d] of [[1, 0.9], [0.62, 0.5]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, d), sm); q.rotation.x = -Math.PI / 2; q.position.y = 0.006; q.renderOrder = 1; this.root.add(q); this.shade.push(q); }
+    // the figure goes dark with the room, the little screen does not
+    this.root.traverse(q => { const mat = (q as THREE.Mesh).material as THREE.Material | undefined; if (mat && mat !== this.screen) dark.patch(mat); });
     this.wear(1); this.setGoggles(0); this.setLid(0); this.radio.visible = false; this.apply(STAND);
   }
 

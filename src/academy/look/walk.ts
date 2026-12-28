@@ -1,6 +1,6 @@
 import type { Manifest } from '../building/manifest';
 import { T, UI, clamp01, outExpo } from './theme';
-import { plate, plateWidth } from './flyHud';
+import { hint, plate, plateWidth } from './flyHud';
 
 // The walking screen: you are a pilot on the way to a flight. Top left the time, top middle your job and where it is,
 // top right the plan of this floor, bottom left what is in your bag. Everything sits on ink plates, because the school's walls are white.
@@ -12,6 +12,8 @@ export interface WalkView {
   /** [key, what it does] */
   keys?: [string, string][];
   map?: { m: Manifest; floor: number; x: number; z: number; yaw: number; path?: [number, number][] } | null;
+  /** Only this line, bottom left: a screen in the room has your attention. */
+  tip?: string | null;
   /** Seconds since this screen came up. */
   age?: number; crosshair?: boolean;
 }
@@ -21,6 +23,7 @@ export function drawWalk(g: CanvasRenderingContext2D, W: number, H: number, s: W
   const u = Math.min(W / 1920, H / 1080) * (W < 1500 ? 1.12 : 1); g.clearRect(0, 0, W, H); g.save(); g.scale(u, u); const w = W / u, h = H / u, m = 32, age = s.age ?? 9;
   const P = (x: number, y: number, pw: number, ph: number) => { g.fillStyle = 'rgba(20,22,27,.9)'; g.beginPath(); g.roundRect(x, y, pw, ph, 14); g.fill(); };
   const X = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 600, max = 9999) => { let z = size; g.textAlign = align; do g.font = `${weight} ${z}px ${UI}`; while (g.measureText(t).width > max && --z > 14); g.fillStyle = color; g.fillText(t, x, y); };
+  if (s.tip != null) { g.font = `500 24px ${UI}`; const tw = g.measureText(s.tip).width; P(m, h - m - 60, tw + 44, 60); X(s.tip, m + 22, h - m - 22, 24, '#fff', 'left', 500); g.restore(); return; }
   const drop = (d: number) => { const k = outExpo((age - d) / 0.7); g.globalAlpha = k; return (1 - k) * -24; };
   const now = new Date();
 
@@ -36,7 +39,7 @@ export function drawWalk(g: CanvasRenderingContext2D, W: number, H: number, s: W
   }
   // plan of this floor
   dy = drop(0.25); g.save(); g.translate(0, dy); const mw = 380, mh = 250, mx = w - m - mw; P(mx, m, mw, mh);
-  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(mx + 16, m + 16, 48, 48, 9); g.fill(); X(String(s.floor), mx + 40, m + 53, 36, T.ink, 'center', 700); X(s.place, mx + 78, m + 38, 25, '#fff', 'left', 600, mw - 96); X(`Floor ${s.floor}`, mx + 78, m + 63, 20, T.dim, 'left', 500);
+  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(mx + 16, m + 16, 48, 48, 9); g.fill(); X(String(s.floor), mx + 40, m + 53, 36, T.ink, 'center', 700); X(s.place || 'School', mx + 78, m + 38, 25, '#fff', 'left', 600, mw - 96); X(`Floor ${s.floor}`, mx + 78, m + 63, 20, T.dim, 'left', 500);
   if (s.map) plan(g, s.map, mx + 16, m + 78, mw - 32, mh - 94); g.restore();
 
   // the bag
@@ -55,7 +58,7 @@ export function drawWalk(g: CanvasRenderingContext2D, W: number, H: number, s: W
     const all = s.prompt.split(/\s{3,}/).filter(Boolean).map(t => t.replace(/^(\S{1,6})\s*·\s*/, '$1: ')), k = clamp01((performance.now() - promptAt) / 260), ws = all.map(t => plateWidth(g, t)), tot = ws.reduce((a, b) => a + b, (all.length - 1) * 16); let x = w / 2 - tot / 2;
     all.forEach((t, i) => { plate(g, t, x + ws[i] / 2, h - 170, k, i > 0); x += ws[i] + 16; });
   }
-  if (s.toast) { g.font = `600 28px ${UI}`; const tw = g.measureText(s.toast).width + 48; P(w / 2 - tw / 2, 160, tw, 62); X(s.toast, w / 2, 200, 28, '#fff', 'center', 600); }
+  if (s.toast) hint(g, s.toast, w / 2, 160);
   g.restore();
 }
 
