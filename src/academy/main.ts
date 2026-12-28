@@ -20,6 +20,9 @@ import { loadBuilding, type Building } from './building/loader';
 import { Doors } from './building/doors';
 import { Guide } from './building/guide';
 import { Kiosk } from './ui/kiosk';
+import { RoomBoard } from './ui/roomBoard';
+import { picture, pictures as photos } from './look/pictures';
+import { RoomSound } from './look/roomSound';
 import { loadDropped, saveDropped, clearDropped } from './building/store';
 import { Physics } from './physics';
 import { Walker } from './walker';
@@ -88,7 +91,7 @@ const walker = new Walker(phys);
 const input = new Input(); input.override = controlsOverride;
 const sound = new MotorSound();
 let man!: Manifest, bld!: Building, doors!: Doors, guide!: Guide;
-const kiosks: { k: Kiosk; space: Space | null }[] = [];
+const kiosks: { k: Kiosk; space: Space | null }[] = [], roomBoards: { b: RoomBoard; space: Space }[] = [];
 let profile = loadProfile();
 let state: State = 'boot';
 const hasXR = () => renderer.xr.isPresenting;
@@ -104,7 +107,7 @@ const tablet = board.mesh(1.2), screenTablet = tablet; tablet.visible = false; s
 let page: Page = 'home', floorTab = 0, cardSel = 0, cardRoom: string | null = null, uiOn: 'wall' | 'tablet' | 'code' | 'bench' | null = null;
 const onTop = (m: THREE.Mesh) => { const t = m.material as THREE.Material; t.depthTest = false; t.depthWrite = false; t.transparent = true; m.renderOrder = 15; m.visible = false; scene.add(m); return m; };
 /** The code screen floats in front of you like the tablet; the bench is a real table with a screen behind it. */
-const code = new CodeScreen(), codeMesh = onTop(code.panel.mesh(1.2)); let bench: Bench | null = null, program: { level: number; stmts: Stmt[]; text: string; from: number } | null = null;
+const code = new CodeScreen(), codeMesh = onTop(code.panel.mesh(1.2)); codeMesh.userData.big = true; let bench: Bench | null = null, program: { level: number; stmts: Stmt[]; text: string; from: number } | null = null;
 const wizard = new Wizard();
 const wrist = new Panel(1024, 512); const wristMesh = wrist.mesh(0.16); wristMesh.visible = false;
 const promptSprite = (() => { const p = new Panel(1024, 160); const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: p.tex, toneMapped: false, depthTest: false, transparent: true })); m.scale.set(0.9, 0.14, 1); m.renderOrder = 20; m.visible = false; m.userData.p = p; scene.add(m); return m; })();
@@ -206,17 +209,17 @@ function placeBoard() {
 }
 /** A standing screen by every room's door (what you do in there) and by the elevators (what is on which floor). */
 function placeKiosks() {
-  const stand = (at: { x: number; z: number; yaw?: number }, floor: number, sp: Space | null) => { const k = new Kiosk(at.x, floorY(man, floor), at.z, at.yaw ?? 0); scene.add(k.group); kiosks.push({ k, space: sp }); };
+  const stand = (at: { x: number; z: number; yaw?: number }, floor: number, sp: Space | null) => { const k = new Kiosk(at.x, floorY(man, floor), at.z, at.yaw ?? 0, floor); scene.add(k.group); kiosks.push({ k, space: sp }); };
   const put = (x: number, y: number, z: number, out: THREE.Vector2, half: number, sp: Space | null) => {
     const side = new THREE.Vector2(-out.y, out.x); let best: [number, number] | null = null;
     const leaf = sp && man.doors?.find(d => d.room === sp.id), free = leaf && (leaf.hinge[0] - x) * side.x + (leaf.hinge[1] - z) * side.y > 0 ? -1 : 1;      // first the side the door does not swing to
     for (const q of [0.3, 0.42, 0.6, 0.85]) for (const o of [half + 0.38, half + 0.6, half + 0.85, half + 1.2]) for (const k of [free, -free]) { const a = x + side.x * o * k + out.x * q, b = z + side.y * o * k + out.y * q; if (!best && phys.standFree(a, y, b, 0.17) && phys.ray(new THREE.Vector3(x + out.x * 0.5, y + 1, z + out.y * 0.5), new THREE.Vector3(a - x - out.x * 0.5, 0, b - z - out.y * 0.5).normalize(), o) >= o) best = [a, b]; }
     if (!best) { console.warn('no space for a screen at', sp?.id ?? 'an elevator'); return; }
-    const k = new Kiosk(best[0], y, best[1], Math.atan2(out.x, out.y)); scene.add(k.group); kiosks.push({ k, space: sp });
+    const k = new Kiosk(best[0], y, best[1], Math.atan2(out.x, out.y), floorAt(man, y).id); scene.add(k.group); kiosks.push({ k, space: sp });
   };
   for (const s of man.spaces) if (s.kind === 'room' && s.door && s.id !== man.home) { if (s.screen) { stand(s.screen, s.floor, s); continue; } const e = entrance(man, s), out = new THREE.Vector2(e.x - s.door.x, e.z - s.door.z).normalize(); put(s.door.x, e.y, s.door.z, out, (s.door.width ?? 0.95) / 2, s); }
   for (const l of man.lifts ?? []) { if (l.screen) { stand(l.screen, l.floor, null); continue; } const out = new THREE.Vector2(Math.sin(l.yaw), Math.cos(l.yaw)); put(l.x - out.x * 0.75, floorY(man, l.floor), l.z - out.y * 0.75, out, 0.5, null); }
-  drawKiosks();
+  placeRoomBoards(); drawKiosks(); photos.onload = drawKiosks; void document.fonts?.load('40px "Patrick Hand"').then(() => { for (const q of roomBoards) q.b.fresh(); drawKiosks(); }).catch(() => {});
   const b = man.spaces.find(s => s.bench?.length && s.pad), q = b?.bench?.[0]; if (b && q) { const fy = floorY(man, b.floor); bench = new Bench(new THREE.Vector3(q.x, phys.groundBelow(new THREE.Vector3(q.x, fy + 1.3, q.z), 0), q.z), q.yaw ?? 0, () => profile.courses[courseKey(b, 'bench')]?.text ?? null); scene.add(bench.group); }
 }
 /** Missions a room has, its main one first, and the one it offers now: the one you picked in the pause menu, or else the first you have not finished. */
@@ -224,13 +227,16 @@ const kindsOf = (s: Space) => OWN_FIRST.filter(k => s[k as 'rings']?.length && s
 const kindOf = (s: Space): Kind | null => { const l = kindsOf(s); return l.find(k => k === profile.pick[s.id]) ?? l.find(k => !profile.courses[courseKey(s, k)]?.completed) ?? l[0] ?? null; };
 const courseKey = (s: Space, k: Kind) => k === 'rings' ? s.id : `${s.id}:${k}`;
 function drawKiosks() {
-  const rooms = (f: number) => man.spaces.filter(s => s.kind === 'room' && s.floor === f).map(s => s.name.replace(/ \(.*/, '')).join(', ');
+  const rooms = (f: number) => man.spaces.filter(s => s.kind === 'room' && s.floor === f).map(s => s.name.replace(/ \(.*/, ''));
   for (const { k, space: s } of kiosks) {
-    if (!s) { k.show({ head: 'ELEVATOR', title: 'What is where', lines: [...man.floors].reverse().map(f => `Floor ${f.id}: ${rooms(f.id)}`), foot: 'Stairs: next to the elevator' }); continue; }
-    const kind = kindOf(s), c = kind && profile.courses[courseKey(s, kind)], n = s.rings?.length ?? 0;
-    k.show({ head: `FLOOR ${s.floor}`, title: s.name, lines: kind ? [KINDS[kind].name, kind === 'rings' ? `${n} rings, ${profile.ringSize} cm wide` : KINDS[kind].goal, c && c.best !== null ? `Your best: ${c.text ?? `${c.best.toFixed(1)} s`}` : c?.runs ? 'Not finished yet' : 'Not flown yet'] : ['Free flight'], foot: 'Go in and start flying' });
+    if (!s) { k.show({ here: k.floor, floors: [...man.floors].reverse().map(f => ({ id: f.id, rooms: rooms(f.id) })) }); continue; }
+    const kind = kindOf(s); if (kind) k.show({ kind, room: s.id, title: s.name, name: KINDS[kind].name, goal: KINDS[kind].goal, best: bestOf(s, kind) });
   }
+  for (const { b, space: s } of roomBoards) { const kind = kindOf(s); if (kind) b.show({ kind, room: s.name.replace(/ \(home\)/, ''), name: KINDS[kind].name, goal: KINDS[kind].goal, best: bestOf(s, kind), fly: 'to start' }); }
 }
+function placeRoomBoards() { for (const s of man.spaces) if (s.board && kindOf(s)) { const q = s.board, b = new RoomBoard(new THREE.Vector3(q.x, q.y, q.z), q.yaw, q.w, q.h); scene.add(b.mesh); roomBoards.push({ b, space: s }); } }
+/** Your best result in words, or null. */
+const bestOf = (s: Space, k: Kind) => { const c = profile.courses[courseKey(s, k)]; return c && c.best !== null ? c.text ?? `${c.best.toFixed(1)} s` : null; };
 function spawnHome() {
   if (bld.mapped) {
     const h = spaceById(man, man.home)!, at = new THREE.Vector3(h.spawn.x, floorY(man, h.floor), h.spawn.z);
@@ -270,7 +276,7 @@ function endTitle() { if (!titleDrone) return; titleDrone.removeFromParent(); ti
 /* ---------- start buttons, VR ---------- */
 $('enter').onclick = e => { (e.currentTarget as HTMLElement).blur(); start(); lockMouse(); };
 $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
-function start() { if (state !== 'boot') return; endTitle(); gear.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); say(boardWall ? (man.doors ? 'You are in your home room. F: fly here. Q: another mission. Or follow the arrows to the next room.' : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
+function start() { if (state !== 'boot') return; endTitle(); gear.start(); air.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); say(boardWall ? (man.doors ? 'You are in your home room. F: fly here. Q: another mission. Or follow the arrows to the next room.' : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
 async function enterVR() {
   try {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
@@ -294,7 +300,7 @@ function applyQuality() {
   const q = qualityPreset(isQuest, isQuest3S);
   if (!hasXR()) renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio) * (settings.v.quality === 'auto' ? sharpness : 1));
   goggles.setQuality(q.feed[0], q.feed[1], q.samples); goggles.setScale(settings.v.screen);
-  renderer.xr.setFoveation(q.foveation);
+  renderer.xr.setFoveation(q.foveation); dark.fancy(q.name !== 'low');
 }
 
 /* ---------- VR controllers: rays (click screens), teleport arc, wrist screen ---------- */
@@ -518,7 +524,7 @@ const useOrFly = () => (nearby() ?? flyHere())?.run();
 async function ride(from: number, to: { floor: number; x: number; z: number; yaw: number }) {
   fadeEl.textContent = `Floor ${from}`; sound.chime();
   await fade(async () => { await wait(500); fadeEl.textContent = `Floor ${to.floor}`; await wait(700); placeYou(new THREE.Vector3(to.x, floorY(man, to.floor), to.z), to.yaw + Math.PI); });
-  sound.chime(); say(`Floor ${to.floor}`); setTimeout(() => { fadeEl.textContent = ''; }, 300);
+  air.bell(); say(`Floor ${to.floor}`); setTimeout(() => { fadeEl.textContent = ''; }, 300);
 }
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** Arrows to a room. Next = the first room whose course you have not finished. */
@@ -665,7 +671,7 @@ function vrLasers() {
 const fm = new FlightModel(WHOOP);
 let droneMesh: DroneModel | null = null;
 /* the pilot, made at the start so that the first take-off does not stutter */
-let avatar!: Avatar, take: Takeoff | null = null, takeAge = 0, seenTake = false, link = 99, offT = 1, center = 0, feed: THREE.WebGLRenderTarget | null = null; const gear = new GearSound(0.45);
+let avatar!: Avatar, take: Takeoff | null = null, takeAge = 0, seenTake = false, link = 99, offT = 1, center = 0, feed: THREE.WebGLRenderTarget | null = null; const gear = new GearSound(0.45), air = new RoomSound(), heard = new Map<object, number>();
 let mission: RoomMission | null = null, flyKind: Kind | null = null;
 let flySpace: Space | null = null, flyPad = new THREE.Vector3(), flyYaw = 0;
 let returnTo: { feet: THREE.Vector3; yaw: number } | null = null;
@@ -935,11 +941,17 @@ function flyExtras(s: HudState): FlyExtras {
   let you: FlyExtras['you'] = null;
   if (take && !dark.on) { avatar.eye(eyeAt); eyeAt.y += 0.24; const d = eyeTo.copy(eyeAt).sub(fm.pos), far = d.length(); if (far > 0.5 && phys.ray(fm.pos, d.normalize(), far) >= far) { const v = eyeAt.clone().project(droneCam); if (v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.92) you = { x: v.x * 0.5 + 0.5, y: 0.5 - v.y * 0.5 }; } }
   const n = /(\d+) \/ (\d+)/.exec(s.extras?.objective?.title ?? ''), found = /FOUND/.test(s.extras?.objective?.title ?? '');
-  return { boot: link, you, steps: n && s.extras?.objective?.progress === undefined ? { done: +n[1] - (found ? 0 : 1), total: +n[2] } : null, corner: !!mission?.down && !mission.done };
+  return { boot: link, you, steps: n && s.extras?.objective?.progress === undefined ? { done: +n[1] - (found ? 0 : 1), total: +n[2] } : null, corner: !!mission?.down && !mission.done, about: flySpace && flyKind ? { picture: picture(flyKind, flySpace.id), name: KINDS[flyKind].name, room: flySpace.name.replace(/ \(home\)/, ''), goal: KINDS[flyKind].goal, best: bestOf(flySpace, flyKind) } : null };
 }
 
 /* ---------- frame ---------- */
 let last = performance.now(), fpsAvg = 60, frames = 0, boardTick = 0, hudTick = 0;
+/** Steps, doors and the air of the place you are in. */
+function soundStep(dt: number) {
+  const you = youPos(), flying = state !== 'walk' && state !== 'ui', kind = bld.mapped ? currentSpace()?.kind : 'yard';
+  air.update(dt, { x: you.x, y: you.y, z: you.z, place: outdoor ? 'out' : kind === 'room' ? 'room' : 'hall', walking: state === 'walk', flying });
+  for (const d of doors?.list ?? []) { if ((heard.get(d) ?? 0) !== d.want) { heard.set(d, d.want); air.door(d.want > 0, d.center.distanceTo(you)); } }
+}
 function frame() {
   frames++;
   const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; if (raw > 0) fpsAvg = fpsAvg * 0.95 + 0.05 / raw;
@@ -954,6 +966,7 @@ function frame() {
   if (state === 'boot' && titleDrone) { titleStep(now, dt); return; }
   if (state === 'boot') { cam.position.set(walker.feet.x, walker.feet.y + 1.62, walker.feet.z); cam.rotation.set(0, walker.yaw + Math.sin(now / 4000) * 0.4, 0, 'YXZ'); renderer.render(scene, cam); return; }
 
+  soundStep(dt);
   if (state === 'takeoff') { guide.group.visible = false; doors.update(dt, [youPos()], null); takeoffStep(dt, xr); return; }
   if (state === 'fly') {
     guide.group.visible = false; take?.idle(dt, input.sticks); doors.update(dt, [fm.pos], fm.pos); flyStep(dt);
@@ -1051,7 +1064,7 @@ settings.onChange(applyQuality);
 
 // test hook: lets automated checks read and drive the academy
 (window as unknown as { __academy: unknown }).__academy = {
-  rig, get you() { return youPos(); }, THREE, walker, fm, phys, input, board, settings, profile: () => profile,
+  rig, scene, renderer, droneCam, get drone() { return droneMesh; }, get you() { return youPos(); }, THREE, walker, fm, phys, input, board, settings, profile: () => profile,
   get state() { return state; }, get mission() { return mission; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get building() { return bld; }, get outdoor() { return outdoor; }, get manifest() { return man; }, get frames() { return frames; },
   start, act, enterFly: async (id: string | null, watch = false) => { await enterFly(id ? spaceById(man, id) ?? null : null); if (watch) return; take?.skip(); while (state === 'takeoff') await wait(5); link = 9; }, get take() { return take; }, get avatar() { return avatar; }, exitFly, openUi, closeUi, nearby: () => nearby()?.label ?? null, flyHere: () => flyHere()?.label ?? null, get doors() { return doors; }, get guide() { return guide; }, get kiosks() { return kiosks.length; }, code, codeMesh, get cam() { return uiCam ?? cam; }, get bench() { return bench; }, sit: (id: string, k: Kind) => sit(spaceById(man, id)!, k), record, placeYou, dark,
   space: () => currentSpace()?.id ?? null, teleport: (id: string) => teleportTo(spaceById(man, id)!), controls: ctlStore, standardProfile

@@ -1,6 +1,6 @@
 # Drone Academy: building files
 
-`academy.html` opens the real school: `building-school.json` + `models/school.glb`, built from the two Matterport scans by
+`academy.html` opens the real school: `building-school.json` + `models/school.glb.pack` (a .glb with gzip around it), built from the two Matterport scans by
 `python3 tools/academy/school/build.py` (measurements: `tools/academy/school/MEASURED.md`). Do not edit those two by hand.
 The ring courses are in `tools/academy/school/courses.py`. `node tools/academy/test/rooms.mjs` (with `npm run dev -- --port 5199` running)
 walks into every room, flies every course and tries every door.

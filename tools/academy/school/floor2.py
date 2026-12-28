@@ -6,6 +6,7 @@ from kit import Place
 from looks import ALL as M
 from shell import cuts, runs, Room, window, louvre, door, moving
 from things import *
+import props as pr
 from floor3 import S, lights, daylight, cyl_front, stair_frame
 K = 23.08; H = 2.63; TILE = 1.205
 U1, N1 = np.array([.6523, .758]), np.array([.758, -.6523]); U2, N2 = np.array([.7671, -.6416]), np.array([-.6416, -.7671])          # along / out of the painted wall, on the plan and in the building
@@ -38,20 +39,6 @@ def fgrid(g, mat, o, u, v, us, vs, n, **k):
     g.grid(mat, o, u, v, us, vs, **k)
 
 # ---------- things only this floor has ----------
-def clutter(p, w, d, h, n, seed, y=0.0, z=0.0, cols=('carton', 'white_metal', 'cream', 'blue', 'orange_box', 'purple', 'crate_g', 'red', 'cupboard')):
-    r = np.random.default_rng(seed); x = -w / 2 + .02
-    for i in range(n):
-        ww = r.uniform(.6, 1.35) * w / n
-        if x + ww > w / 2: break
-        hh = r.uniform(.35, .95) * h; p.box(M[cols[r.integers(len(cols))]], (x + ww / 2, y + hh / 2, z + r.uniform(-.03, .03)), (ww * .93, hh, d * r.uniform(.6, .92))); x += ww
-def shelves(p, w, h, d, mat='white_metal', n=5, seed=1, fill=5, top=True):
-    """Open metal shelving full of material."""
-    for x in (-w / 2 + .02, w / 2 - .02):
-        for z in (.02, d - .02): p.box(M[mat], (x, h / 2, z), (.035, h, .035))
-    for i in range(n):
-        y = .12 + (h - .16) * i / (n - 1); p.box(M[mat], (0, y, d / 2), (w, .025, d))
-        if i < n - 1 or top: clutter(p, w - .08, d, (h - .16) / (n - 1) * .85 if i < n - 1 else .24, fill, seed * 10 + i, y + .013, d / 2)
-    p.solid((0, h / 2, d / 2), (w, h, d))
 def drum(p, r=.32):
     """Kiln-room air filter: cream drum, ribbed hose, round intake."""
     cyl(p, M['drum'], (0, .12, 0), r, .75, 22); cyl(p, M['blue'], (0, .86, 0), r + .012, .03, 22); cyl(p, M['black'], (0, 0, 0), r * .8, .12, 14); pts = [(0, .89, 0), (.02, 1.15, 0), (.0, 1.4, .06), (0, 1.62, .12)]
@@ -67,18 +54,18 @@ def charger(p, w=.75, d=.62, h=1.02, crate=None):
     p.box(M['cart_grey'], (0, .1 + (h - .1) / 2, 0), (w, h - .1, d), solid=True); p.box(M['white_metal'], (0, h + .015, 0), (w + .03, .03, d + .03)); p.panel(M['mesh'], (0, .55, d / 2 + .002), w * .74, .72, fit=False); p.tube(M['steel'], [(-w / 2 - .01, h - .1, .2), (-w / 2 - .09, h - .06, .2), (-w / 2 - .09, h - .06, -.2), (-w / 2 - .01, h - .1, -.2)], .012, 6)
     for x in (-w / 2 + .08, w / 2 - .08):
         for z in (-d / 2 + .08, d / 2 - .08): p.box(M['black'], (x, .05, z), (.035, .1, .1))
-    if crate: p.box(M['crate'], (.05, h + .11, 0), (.42, .16, .32)); clutter(p, .36, .28, .16, 3, 5, h + .12); p.tube(M['black'], [(-.2, h + .03, .1), (-.24, h + .5, -.1), (-.22, h + .75, -.26)], .009, 5); p.tube(M['white_metal'], [(-.12, h + .03, .1), (-.18, h + .4, -.1), (-.2, h + .72, -.26)], .009, 5)
+    if crate: pr.tray(sub(p, .05, 0, 0, h + .03), .42, .32, .17, 'crate', 5); p.tube(M['black'], [(-.2, h + .03, .1), (-.24, h + .5, -.1), (-.22, h + .75, -.26)], .009, 5); p.tube(M['white_metal'], [(-.12, h + .03, .1), (-.18, h + .4, -.1), (-.2, h + .72, -.26)], .009, 5)
 def trolley(p):
     """Black two-deck utility cart."""
     for y in (.2, .78): p.box(M['chair'], (0, y, 0), (.5, .035, .86)); [p.box(M['chair'], (x, y + .035, 0), (.02, .07, .86)) for x in (-.24, .24)]; [p.box(M['chair'], (0, y + .035, z), (.5, .07, .02)) for z in (-.42, .42)]
     for x in (-.21, .21):
         for z in (-.38, .38): p.box(M['black'], (x, .47, z), (.045, .6, .045)); cyl(p, M['black'], (x, 0, z), .045, .1, 10)
     p.tube(M['black'], [(-.21, .8, -.4), (-.21, .98, -.5), (.21, .98, -.5), (.21, .8, -.4)], .018, 6); p.solid((0, .45, 0), (.52, .85, .9))
-def wheel_board(p, w=1.7, h=1.05): [p.box(M['brownmetal'], (x, .95, 0), (.035, 1.9, .035)) or p.box(M['brownmetal'], (x, .06, 0), (.045, .04, .6)) for x in (-w / 2, w / 2)]; board(sub(p, 0, .02, 0, .72), w - .05, h, 'board_blank', tray=True)
+def wheel_board(p, w=1.7, h=1.05, tell=None): [p.box(M['brownmetal'], (x, .95, 0), (.035, 1.9, .035)) or p.box(M['brownmetal'], (x, .06, 0), (.045, .04, .6)) for x in (-w / 2, w / 2)]; board(sub(p, 0, .02, 0, .72), w - .05, h, 'board_blank', tray=True, tell=tell)
 def vent(p, r=.17): cyl_front(p, M['drum'], r, .035, 22); cyl_front(p.at_z(0, 0, .036), M['pipe'], r * .72, .006, 22); cyl_front(p.at_z(0, 0, .043), M['drum'], r * .3, .008, 14)
 def wall_clock(p, r=.16): cyl_front(p, M['black'], r + .012, .03, 24); p.panel(M['clock'], (0, 0, .032), r * 1.5, r * 1.5)
 def tv(p, w=1.65, h=.95): p.box(M['black'], (0, 0, .05), (w, h, .05), solid=True); p.panel(M['screen_off'], (0, 0, .076), w - .03, h - .03)
-def carton(p, w=.45, h=.35, d=.35, mat='carton'): p.box(M[mat], (0, h / 2, 0), (w, h, d), solid=True); p.box(M['sand'], (0, h + .001, 0), (.06, .003, d))
+def carton(p, w=.45, h=.35, d=.35, mat='carton'): pr.carton2(p, w, h, d, int(w * 100) % 3) if mat == 'carton' else (pr.tray(p, w, d, h * .6, mat, int(w * 100)), p.solid((0, h / 2, 0), (w, h, d)))
 def teacher_desk(p, w=1.35, d=.68): p.box(M['cream'], (0, .735, 0), (w, .03, d)); [p.box(M['cream'], (x, .36, 0), (.03, .72, d - .1)) for x in (-w / 2 + .05, w / 2 - .05)]; p.box(M['cream'], (0, .5, -d / 2 + .1), (w - .1, .4, .02)); p.box(M['sand'], (w / 2 - .28, .62, 0), (.42, .18, d - .12)); p.solid((0, .37, 0), (w, .75, d))
 def tower(p, y=0.0): p.box(M['black'], (0, y + .21, 0), (.19, .4, .42)); p.panel(M['screen_off'], (0, y + .3, .2115), .15, .12, fit=False); p.box(M['blue_lip'], (0, y + .2, .212), (.03, .012, .004)); p.solid((0, y + .2, 0), (.2, .42, .42))
 def rowp(a, b, n): return [tuple(np.array(a) + (np.array(b) - np.array(a)) * i / max(n - 1, 1)) for i in range(n)]
@@ -128,9 +115,9 @@ def hall(g, L):
     for i in (0, 1, 3, 4): garden_chair(W.at(5.15 + 1.24 * i, 0, 1.02, math.pi + .1 * (i - 2)))
     # west wing: pale blue cupboards with the classes' models on top
     e = s.e(600, 605); c = lambda x: e.where(P(x, 605)); xs = np.linspace(700, 512, 9)
-    for i, (x0, x1) in enumerate(zip(xs, xs[1:])): q = e.at((c(x0) + c(x1)) / 2); ww = abs(c(x0) - c(x1)); q.box(M['cupboard'], (0, .52, .215), (ww - .004, 1.04, .43), solid=True); q.box(M['white_metal'], (0, 1.055, .22), (ww, .03, .46)); [q.box(M['paleblue'], (d * ww / 4, .53, .438), (ww / 2 - .02, .94, .018)) for d in (-1, 1)]; [q.box(M['steel'], (d * .03, .72, .455), (.012, .12, .02)) for d in (-1, 1)]; clutter(q, ww * .8, .3, .3, 5 if i % 3 else 7, 40 + i, 1.07, .22, ('sand', 'frontwood', 'frontwood', 'carton', 'white_metal') if i < 3 else ('white_metal', 'sand', 'pink', 'paleblue', 'carton', 'crate_g'))
+    for i, (x0, x1) in enumerate(zip(xs, xs[1:])): q = e.at((c(x0) + c(x1)) / 2); ww = abs(c(x0) - c(x1)); q.box(M['cupboard'], (0, .52, .215), (ww - .004, 1.04, .43), solid=True); q.box(M['white_metal'], (0, 1.055, .22), (ww, .03, .46)); [q.box(M['paleblue'], (d * ww / 4, .53, .438), (ww / 2 - .02, .94, .018)) for d in (-1, 1)]; [q.box(M['steel'], (d * .03, .72, .455), (.012, .12, .02)) for d in (-1, 1)]; q2 = sub(q, 0, .22, 0, 1.071); [pr.wood_model(sub(q2, x, 0, .2 * d_), i + j_) for j_, (x, d_) in enumerate(((-ww * .26, 1), (ww * .24, -1)))] if i >= 6 else pr.clay(q2, ww * .86, 40 + i, 7 if i % 2 else 5); (pr.stack(sub(q2, ww * .42, -.06, .1), i, 3) if i == 2 else pr.carton2(sub(q2, -ww * .3, -.02, .06), .4, .24, .26, 1, True, solid=False) if i == 5 else None)
     for x in (690, 620, 545): vent(s.on(x, 605, 2.2), .11)
-    flip_table(s.at(577, 580), 1.5, .62); shell_chair(s.at(570, 573, math.pi + .2), 'grey_seat'); fountain(s.on(488, 591)); exit_sign(s.at(560, 577, math.pi / 2, H), w=.36)
+    flip_table(s.at(577, 580), 1.5, .62); pr.iron(s.at(568, 580, .5, .7415)); pr.papers(s.at(586, 580, 0, .7415), 17, 3, .16); shell_chair(s.at(570, 573, math.pi + .2), 'grey_seat'); fountain(s.on(488, 591)); exit_sign(s.at(560, 577, math.pi / 2, H), w=.36)
     # by the glass room: chair stacks, the grey machine
     charger(s.at(758, 588, .05), .7, .66, 1.08); [garden_chair(s.at(x, y, t), k) for x, y, t, k in ((754, 620, 0, 14), (766.5, 620, .05, 12), (779, 621, -.05, 9))]
     q = s.on(953.5, 584, 2.3); exit_sign(s.at(880, 598, math.pi / 2, H), w=.36); exit_sign(s.at(*D(12.5, 1.3), 0, H), w=.36); fire_call(s.on(843, 632.5, 2.3)); plate(s.on(848, 632.3, 1.75), 's_fire2', .1, .18)
@@ -146,10 +133,10 @@ def room1(g, L):
     s.r.build(M['room_floor2'], M['ceiling'], M['plaster'], skirt=M['dark_skirting'], floor_rot=ROTD, org=tuple(P(*c))); [f() for f in w]
     curtain(s.on(*NW(2.85), .55), 1.2, 1.62); curtain(s.on(*NW(6.35), 1.85), .5, .66); curtain(s.on(*NE(1.05), .72), 1.35, 1.28); curtain(s.on(*NE(3.05), .72), 1.45, 1.28); curtain(s.on(*SW_(1.18), .55), .62, 1.6)
     ac(s.on(*NW(.95), 2.32)); ac(s.on(*NW(5.1), 2.32)); board(s.on(*SW_(2.75), 1.1), 2.35, 1.2, 'board_blank', tray=False); [socket(s.on(*SW_(x), 1.0)) for x in (1.9, 2.2, 2.6, 3.2, 3.5)]
-    board(s.on(*SE(3.75), .95), 3.5, 1.2); board(s.on(*SE(1.62), 1.0), .6, 1.15, 'pin', tray=False); q = s.on(*SE(3.7), 2.42); q.box(M['white_metal'], (0, 0, .07), (2.6, .09, .09)); speaker(s.on(*SE(5.8), 2.25)); speaker(s.on(*SE(1.9), 2.35)); broom(s.on(*SE(1.25))); cabinet(s.on(*SE(7.5)), .85, .85, .45)
-    for m in (1.75, 3.2, 4.65, 6.1): flip_table(s.on(*NW(m), 0, .42), 1.42, .7)
-    flip_table(s.on(*NE(.8), 0, .40), 1.38, .66)
-    teacher_desk(s.on(*SW_(2.7), 0, .38, math.pi), 1.8, .7); teacher_desk(s.on(*SW_(.72), 0, .42), 1.1, .7); pc(s.on(*SW_(.6), 0, .1), on='on1'); tower(s.on(*SW_(.22), .75, .32))
+    board(s.on(*SE(3.75), .95), 3.5, 1.2, tell='room1'); board(s.on(*SE(1.62), 1.0), .6, 1.15, 'pin', tray=False); q = s.on(*SE(3.7), 2.42); q.box(M['white_metal'], (0, 0, .07), (2.6, .09, .09)); speaker(s.on(*SE(5.8), 2.25)); speaker(s.on(*SE(1.9), 2.35)); broom(s.on(*SE(1.25))); cabinet(s.on(*SE(7.5)), .85, .85, .45)
+    for i, m in enumerate((1.75, 3.2, 4.65, 6.1)): flip_table(s.on(*NW(m), 0, .42), 1.42, .7); pr.used(s.on(*NW(m), .7415, .42), (1, 3, 2, 6)[i])
+    flip_table(s.on(*NE(.8), 0, .40), 1.38, .66); pr.used(s.on(*NE(.8), .7415, .40), 7); pr.pinned(s.on(*SE(1.62), 1.575, .021), .55, 1.1, 21); q = s.on(*SE(7.5), .85, .22); pr.stack(sub(q, -.2, 0), 5, 6); pr.row_books(sub(q, .15, -.04), .4, 3)
+    teacher_desk(s.on(*SW_(2.7), 0, .38, math.pi), 1.8, .7); teacher_desk(s.on(*SW_(.72), 0, .42), 1.1, .7); pc(s.on(*SW_(.6), 0, .1), on='on6'); pr.used(s.on(*SW_(2.7), .751, .38, math.pi), 0); tower(s.on(*SW_(.22), .75, .32))
     for i, m in enumerate((1.3, 2.05, 2.8, 3.6, 4.4, 5.2, 6.1)): shell_chair(s.on(*NW(m), 0, 1.02 + .05 * (i % 2), math.pi + .12 * ((i * 7) % 5 - 2)), 'blue_shell' if i < 5 else 'blue_seat')
     shell_chair(s.on(*NE(.95), 0, 1.0, math.pi + .1), 'blue_seat')
     for i, m in enumerate((1.85, 2.5, 3.15)): shell_chair(s.on(*NE(m), 0, .36, .06 * (i - 1)), 'blue_seat' if i < 2 else 'grey_seat')
@@ -165,10 +152,11 @@ def room2(g, L):
     roller(s.on(*SW_(3.32), 1.12, .04), 1.2, 1.24); roller(s.on(*SW_(4.62), 1.12, .04), 1.02, 1.24)
     board(s.on(*NW(2.55), .95), 3.3, 1.25); screen(s.on(*NW(2.1), 1.72, .03), 1.85, .62, .1); board(s.on(*NW(4.62), .98), .62, 1.22, 'pin', tray=False); cabinet(s.on(*NW(4.75)), .85, .92, .46); speaker(s.on(*NW(.75), 2.2)); speaker(s.on(*NW(3.6), 2.38)); bin_(s.on(*NW(4.05), 0, .4)); broom(s.on(*NW(5.32)))
     teacher_desk(s.on(*NW(.5), 0, .72, -math.pi / 2), 1.3, .7); pc(s.on(*SW_(5.95), 0, .42, -.6), z=.0, on='on0'); shell_chair(s.on(*NW(1.35), 0, .8, -math.pi / 2), 'grey_seat', 'chair_leg'); q = s.on(*NW(2.55), 0, .95, .5); trolley(q); [q.box(M['cart_grey'], (x, .83 + i * .026, z), (.34, .02, .24)) for i in range(3) for x, z in ((-.02, .18), (.03, -.16))]; shell_chair(s.on(*NW(1.75), 0, .75, .5), 'blue_seat')
-    board(s.on(*NE(3.2), 1.0), 2.3, 1.2, 'board_blank', tray=False); ac(s.on(*SE(1.4), 2.32)); ac(s.on(*SE(4.1), 2.32))
-    for m in (2.75, 4.2, 5.5): flip_table(s.on(*NE(m), 0, .4), 1.35, .66)
-    for m in (1.1, 2.55, 4.0): flip_table(s.on(*SE(m + .35), 0, .4), 1.38, .66)
-    for m in (1.3, 2.75, 4.2): flip_table(s.on(*SW_(m), 0, .4), 1.4, .66)
+    board(s.on(*NE(3.2), 1.0), 2.3, 1.2, 'board_blank', tray=False, tell='room2'); ac(s.on(*SE(1.4), 2.32)); ac(s.on(*SE(4.1), 2.32))
+    for i, m in enumerate((2.75, 4.2, 5.5)): flip_table(s.on(*NE(m), 0, .4), 1.35, .66); pr.used(s.on(*NE(m), .7415, .4), (4, 0, 5)[i])
+    for i, m in enumerate((1.1, 2.55, 4.0)): flip_table(s.on(*SE(m + .35), 0, .4), 1.38, .66); pr.used(s.on(*SE(m + .35), .7415, .4), (3, 6, 1)[i])
+    for i, m in enumerate((1.3, 2.75, 4.2)): flip_table(s.on(*SW_(m), 0, .4), 1.4, .66); pr.used(s.on(*SW_(m), .7415, .4), (2, 7, 3)[i])
+    q = s.on(*NW(4.75), .92, .23); pr.toolbox(sub(q, -.18, 0, .1)); pr.iron_solder(sub(q, .22, 0)); pr.pinned(s.on(*NW(4.62), 1.59, .021), .56, 1.15, 22); pr.poster(s.on(*SE(2.75), 1.75), 'parts', .55); pr.poster(s.on(*SE(.62), 1.7), 'check', .5); pr.used(s.on(*NW(.5), .751, .72, -math.pi / 2), 0)
     for i, m in enumerate((2.1, 2.75, 3.4, 4.1, 4.8)): shell_chair(s.on(*NE(m), 0, 1.0, math.pi + .14 * ((i * 3) % 4 - 1.5)), 'blue_shell' if i % 3 else 'blue_seat')
     for i, m in enumerate((1.2, 1.9, 2.6, 3.3, 4.0)): shell_chair(s.on(*SE(m), 0, 1.0, math.pi + .1 * ((i * 5) % 4 - 1.5)), 'blue_shell' if i % 2 else 'blue_seat')
     for i, m in enumerate((.95, 1.6, 2.25, 2.9, 3.6, 4.3)): shell_chair(s.on(*SW_(m), 0, 1.0, math.pi + .1 * ((i * 7) % 4 - 1.5)), 'blue_seat' if i == 3 else 'blue_shell')
@@ -184,11 +172,15 @@ def room3(g, L):
     desk(s.on(371.5, 646), 8.3, leg='leg'); desk(s.on(402, 549), 1.35, leg='leg'); desk(s.on(420, 743), 3.0, leg='leg')
     rnd = np.random.default_rng(3); spots = [(371.5, y) for y in np.linspace(567, 728, 12)] + [(x, 549) for x in (393, 409)] + [(x, 743) for x in (395, 410, 425, 440)]
     for i, (x, y) in enumerate(spots):
-        pc(s.on(x, y, 0, 0, rnd.uniform(-.06, .06)), size=.55, on={2: 'on0', 5: 'on2', 8: 'on0', 11: 'on0', 15: 'on1'}.get(i))
+        pc(s.on(x, y, 0, 0, rnd.uniform(-.06, .06)), size=.55, on={0: 'on4', 2: 'on0', 3: 'on3', 5: 'on2', 6: 'on5', 8: 'on0', 9: 'on6', 11: 'on3', 12: 'on4', 15: 'on1', 17: 'on3'}.get(i))
+        if i % 3 == 1: pr.headset(s.on(x, y + (7.6 if x == 371.5 else 0), .7505, .4, i)) if x == 371.5 else None
+        if i % 4 == 2 and x == 371.5 and i < 11: pr.papers(s.on(x, y + 7.6, .7505, .4), i, 2, .05)
+        if i % 4 == 0 and x == 371.5: pr.bottle(s.on(x, y + 7.4, .7505, .25))
         if i not in (3, 7, 13, 16): shell_chair(s.on(x, y, 0, .76 + rnd.uniform(-.03, .03), math.pi + rnd.uniform(-.12, .12)), 'blue_seat')
-    for i in range(3): [flip_table(s.at(x, 612 + 33.5 * i, math.pi / 2), 1.42, .7) for x in (416, 432.5)]
+    for i in range(3): [flip_table(s.at(x, 612 + 33.5 * i, math.pi / 2), 1.42, .7) for x in (416, 432.5)]; pr.used(s.at((416, 432.5, 416)[i], 612 + 33.5 * i, math.pi / 2, .7415), (6, 2, 0)[i])
+    pr.cables(s.on(371.5, 646), 8.0, 3); pr.cables(s.on(420, 743), 2.8, 4)
     for x, y, t in ((403.5, 612, -math.pi / 2), (403.5, 640, -1.5), (403.5, 672, -1.65), (445, 620, 1.6), (445, 655, 1.4), (445, 685, math.pi / 2)): shell_chair(s.at(x, y, -t), 'blue_seat')
-    board(s.on(477, 646, .95), 3.3, 1.25); lockers(s.on(476, 590), .9, 2.3, 2, split=0); garden_chair(s.at(463, 562, .1), 5) if False else garden_chair(s.at(432, 560, .1), 5); bin_(s.at(422, 556)); broom(s.on(465, 549)); garden_chair(s.at(449, 729, math.pi + .3)); flip_table(s.on(477, 711, 0, .36), 1.9, .6); speaker(s.on(477, 600, 2.35)); speaker(s.on(477, 692, 2.35))
+    board(s.on(477, 646, .95), 3.3, 1.25, tell='room3'); lockers(s.on(476, 590), .9, 2.3, 2, split=0); garden_chair(s.at(463, 562, .1), 5) if False else garden_chair(s.at(432, 560, .1), 5); bin_(s.at(422, 556)); broom(s.on(465, 549)); garden_chair(s.at(449, 729, math.pi + .3)); flip_table(s.on(477, 711, 0, .36), 1.9, .6); pr.used(s.on(477, 711, .7415, .36), 4, 1.5); speaker(s.on(477, 600, 2.35)); speaker(s.on(477, 692, 2.35))
     for x, y, t, w_ in ((380, 556, .1, .5), (380, 552, 0, .4)): carton(s.at(x, y, t, .78 if w_ == .4 else 0), w_, .28, .3)
     projector(s.at(430, 665, math.pi / 2, 2.6)); [detector(s.at(x, y, 0, 2.6)) for x, y in ((420, 590), (430, 710))]; lights(L, g, [tuple(P(x, y)) for x in (398, 452) for y in (572, 612, 652, 692, 728)], 2.596, 6.5, yaw=A0); return s.r
 
@@ -199,10 +191,10 @@ def room4(g, L):
     for y, ww in ((2.1, .8), (4.75, 1.25), (6.75, .7)): curtain(s.on(1072.5, y0 + y * K, .66), ww, 1.3)
     curtain(s.on(1062, 743, .66), .75, 1.3); curtain(s.on(972, 579, 1.62), 1.3, .85); louvre(s.on(1005, 761, 2.38, -.0), .66, .14, slats=2); louvre(s.on(1072.5, y0 + 1.1 * K, 2.36), .34, .13, slats=2)
     for a, b in (((1000, 579), 3.6), ((1072.5, 605), 1.8)): s.on(*a, .84).box(M['white'], (.6 if a[1] == 579 else 0, 0, .012), (b if a[1] != 579 else 2.4, .16, .024))
-    m = lambda t: (943 + 40.5 * t, 624.5 + 118.5 * t); B = lambda t, *k: s.on(*m(t), *k); board(B(.46, .98), 2.7, 1.2); board(B(.16, .98), .6, 1.2, 'pin', tray=False); q = B(.5, 2.44); q.box(M['white_metal'], (0, 0, .07), (2.3, .09, .09)); speaker(B(.76, 2.2)); cabinet(B(.055, 0, .0), .8, 1.0, .44); carton(B(.055, 1.0, .22), .4, .2, .3); broom(B(.19)); flip_table(B(.42, 0, .5), 1.4, .7)
-    bin_(s.on(946, 623.4, 0, .28), 'white_metal'); ac(s.on(1040, 743, 2.32)); teacher_desk(s.at(983, 722, math.pi / 2 - .33 + math.pi), 1.3, .7); pc(s.at(985, 722, math.pi / 2 + .5), z=0, on=None); shell_chair(s.at(1001, 716, -1.4), 'grey_seat', 'chair_leg')
+    m = lambda t: (943 + 40.5 * t, 624.5 + 118.5 * t); B = lambda t, *k: s.on(*m(t), *k); board(B(.46, .98), 2.7, 1.2, tell='room4'); board(B(.16, .98), .6, 1.2, 'pin', tray=False); q = B(.5, 2.44); q.box(M['white_metal'], (0, 0, .07), (2.3, .09, .09)); speaker(B(.76, 2.2)); cabinet(B(.055, 0, .0), .8, 1.0, .44); carton(B(.055, 1.0, .22), .4, .2, .3); broom(B(.19)); flip_table(B(.42, 0, .5), 1.4, .7); pr.used(B(.42, .7415, .5), 5); pr.pinned(B(.16, 1.58, .021), .55, 1.14, 24)
+    bin_(s.on(946, 623.4, 0, .28), 'white_metal'); ac(s.on(1040, 743, 2.32)); teacher_desk(s.at(983, 722, math.pi / 2 - .33 + math.pi), 1.3, .7); pc(s.at(985, 722, math.pi / 2 + .5), z=0, on='on6'); pr.cup(s.at(980, 706, 0, .751), 6); pr.papers(s.at(985, 708, 1.4, .751), 9, 2, .08); shell_chair(s.at(1001, 716, -1.4), 'grey_seat', 'chair_leg')
     out = [(1052, 612 + i * 33) for i in range(4)]; inn = [(1020, 640 + i * 33) for i in range(3)]
-    for x, y in out + inn: flip_table(s.at(x, y, math.pi / 2), 1.4, .62)
+    for i, (x, y) in enumerate(out + inn): flip_table(s.at(x, y, math.pi / 2), 1.4, .62); (pr.used(s.at(x, y, math.pi / 2, .7415), (3, 0, 2, 6, 7, 5, 1)[i]) if i != 1 else None)
     flip_table(s.at(1005, 605), 1.4, .62); flip_table(s.at(1036, 599), 1.0, .55) if False else None; rnd = np.random.default_rng(8)
     for x, y in out[:]: [shell_chair(s.at(1064.5, y + d, -math.pi / 2 + rnd.uniform(-.2, .2)), 'grey_seat', 'chair_leg') for d in (-7, 8)]
     for x, y in inn: [shell_chair(s.at(1036.5, y + d, -math.pi / 2 + rnd.uniform(-.2, .2)), 'grey_seat', 'chair_leg') for d in (-7, 8)]
@@ -214,20 +206,20 @@ def art(g, L):
     s.r.build(M['room_floor2'], M['ceiling'], M['plaster'], skirt=M['dark_skirting'], floor_rot=ROT, org=tuple(P(704, 610.5))); [f() for f in w]
     door(s.on(704, 645), .98, 2.01, 'd_art', open=1.5, hinge='l', leaf='art'); exit_sign(s.on(704, 645, 2.42, .05), hang=False); roller(s.on(645, 741, 1.1, .02), 1.16, 1.1); roller(s.on(541, 741, 1.1, .02), 1.0, 1.1)
     vent(s.on(672, 741, 2.3)); vent(s.on(612, 741, 2.3)); vent(s.on(483.5, 700, 2.36), .12); wall_clock(s.on(627, 741, 2.08), .13); [board(s.on(x, 741, 1.2), .95, .62, f'art{i}', 'white_metal', tray=False) for i, x in enumerate((670.6, 616, 565))]
-    e = s.e(680, 623); lockers(e.at(e.L / 2), e.L, 2.2, 4, split=1.1); clutter(e.at(e.L / 2, 0, -.2), 1.9, .35, .34, 6, 77, 2.22, 0) if False else None
-    q = s.on(739.5, 728, 0, .0); cabinet(s.on(718, 731), .8, 2.0, .5); clutter(s.on(718, 731), .75, .45, .4, 3, 12, 2.0, .25); drum(s.at(716, 682)); drum(s.at(494, 731, -.5), .36); [easel(s.on(739.5, y, 0, .32 + .05 * i, .1 * i)) for i, y in enumerate((686, 691, 696, 701, 706))]; desk(s.on(739.5, 718), .9, .5); shell_chair(s.at(727, 716, -1.4), 'grey_seat')
+    e = s.e(680, 623); lockers(e.at(e.L / 2), e.L, 2.2, 4, split=1.1)
+    q = s.on(739.5, 728, 0, .0); cabinet(s.on(718, 731), .8, 2.0, .5); pr.carton2(s.on(713, 731, 2.0, .25, .1), .36, .26, .34, 2, solid=False); pr.flats(s.on(724, 731, 2.0, .25), .36, .4, 6, 14); drum(s.at(716, 682)); drum(s.at(494, 731, -.5), .36); [easel(s.on(739.5, y, 0, .32 + .05 * i, .1 * i)) for i, y in enumerate((686, 691, 696, 701, 706))]; desk(s.on(739.5, 718), .9, .5); shell_chair(s.at(727, 716, -1.4), 'grey_seat')
     # west side: shelves, boxes, crates
-    shelves(s.on(483.5, 622), .95, 1.95, .42, seed=1); shelves(s.on(483.5, 647), 1.15, 2.1, .48, 'brownmetal', 6, 2, 3); shelves(s.on(483.5, 674), .95, 1.95, .42, seed=3); board(s.on(483.5, 706, 1.25), 1.3, .8, 'art2', 'brownmetal', tray=False)
+    pr.rack_shelf(s.on(483.5, 622), .95, 1.95, .42, seed=1); pr.rack_shelf(s.on(483.5, 647), 1.15, 2.1, .48, 'brownmetal', 6, 2, False); pr.rack_shelf(s.on(483.5, 674), .95, 1.95, .42, seed=3); board(s.on(483.5, 706, 1.25), 1.3, .8, 'art2', 'brownmetal', tray=False)
     for x, y, t, h_, k, m in ((491, 690, 0, 0, .5, 'carton'), (491, 690, .1, .36, .45, 'carton'), (491, 703, .1, 0, .5, 'carton'), (491, 703, 0, .36, .4, 'crate'), (497, 713, .3, 0, .45, 'crate_g'), (504, 734, 0, 0, .4, 'carton')): carton(s.at(x, y, t, h_), k, .34, .34, m)
     # north wall
-    ac(s.on(512, 610.5, 2.45)); ac(s.on(622, 610.5, 2.45)); screen(s.on(552, 610.5, 1.0), 2.2, 1.35); speaker(s.on(522, 610.5, 2.25)); socket(s.on(590, 610.5, 1.7)); shelves(s.on(634, 610.5), 1.7, 2.05, .4, 'brownmetal', 5, 6, 6); wheel_board(s.on(634, 610.5, 0, .52), 1.65); bin_(s.at(664, 632), 'black', .75); flip_table(s.on(506, 610.5, 0, .45), 1.1, .7, top='chair'); shell_chair(s.at(505, 632, math.pi), 'blue_seat')
+    ac(s.on(512, 610.5, 2.45)); ac(s.on(622, 610.5, 2.45)); screen(s.on(552, 610.5, 1.0), 2.2, 1.35); speaker(s.on(522, 610.5, 2.25)); socket(s.on(590, 610.5, 1.7)); pr.rack_shelf(s.on(634, 610.5), 1.7, 2.05, .4, 'brownmetal', 5, 6, False); wheel_board(s.on(634, 610.5, 0, .52), 1.65, tell='art'); bin_(s.at(664, 632), 'black', .75); flip_table(s.on(506, 610.5, 0, .45), 1.1, .7, top='chair'); q = s.on(506, 610.5, .7415, .45); pr.flats(sub(q, -.2, 0, .1), .42, .5, 9, 7); q.box(M['purple'], (.25, .004, .05), (.3, .008, .24)); pr.cup(sub(q, .4, -.2), 3); shell_chair(s.at(505, 632, math.pi), 'blue_seat')
     # the big L of work tables
-    def work(x, y, t, w_=1.5, d=.8): tube_table(s.at(x, y, t), w_, d, top='table', edge='sand', leg='grey')
+    def work(x, y, t, w_=1.5, d=.8): tube_table(s.at(x, y, t), w_, d, top='table', edge='sand', leg='grey'); pr.painting(s.at(x, y, t, .7425), int(x + y) % 9, w_ * .9)
     row = [(557 + i * 35, 703) for i in range(4)]; [work(*p, 0) for p in row]; work(541, 679.5, math.pi / 2, 1.24); work(541, 651, math.pi / 2, 1.24); work(684, 685, math.pi / 2, 1.4)
     rnd = np.random.default_rng(5)
     for i, x in enumerate((548, 564, 581, 598, 615, 632, 649, 666)): shell_chair(s.at(x, 720 + rnd.uniform(-1, 2), math.pi + rnd.uniform(-.2, .2)), 'grey_seat', 'chair_leg'); (shell_chair(s.at(x + 4, 688, rnd.uniform(-.25, .25)), 'grey_seat', 'chair_leg') if i % 2 and x < 660 else None)
     for y in (648, 664, 680): shell_chair(s.at(528, y, math.pi / 2 + rnd.uniform(-.2, .2)), 'grey_seat', 'chair_leg')
-    desk(s.on(533, 741), 2.3, .55, leg='leg'); pc(s.on(518, 741), on='on0'); q = s.on(540, 741, .75, .28); q.box(M['cart_grey'], (0, .13, 0), (.45, .26, .36)); q.box(M['dark'], (0, .2, .181), (.36, .05, .004)); tower(s.on(526, 741, .75, .25)); projector(s.at(560, 672, 0, h)); [detector(s.at(x, y, 0, h)) for x, y in ((540, 650), (640, 660))]; round_speaker(s.at(600, 640, 0, h))
+    desk(s.on(533, 741), 2.3, .55, leg='leg'); pr.papers(s.on(551, 741, .7505, .3), 13, 3, .12); pr.cables(s.on(533, 741), 2.1, 6); pc(s.on(518, 741), on='on0'); q = s.on(540, 741, .75, .28); q.box(M['cart_grey'], (0, .13, 0), (.45, .26, .36)); q.box(M['dark'], (0, .2, .181), (.36, .05, .004)); tower(s.on(526, 741, .75, .25)); projector(s.at(560, 672, 0, h)); [detector(s.at(x, y, 0, h)) for x, y in ((540, 650), (640, 660))]; round_speaker(s.at(600, 640, 0, h))
     lights(L, g, [tuple(P(x, y)) for x in (510, 555, 600, 645, 685) for y in (640, 700)] + [tuple(P(722, 700))], h - .004, 7.0, yaw=A0); return s.r
 
 def glass(g, L):
@@ -236,8 +228,8 @@ def glass(g, L):
     curtain(s.on(829.5, 743, 1.02), .72, 1.48, 'grey_curtain'); curtain(s.on(802, 743, 1.02), .45, 1.48, 'grey_curtain')
     e = s.e(815, 743); e.at(e.L / 2, .8).box(M['frontwood'], (0, 0, .015), (e.L - .02, .2, .03)); e = s.e(868, 692); e.at(e.L / 2, .8).box(M['frontwood'], (0, 0, .015), (e.L - .02, .2, .03)); board(s.on(864, 683, 1.12), 1.9, 1.1, 'maps', 'white_metal', tray=False)
     q = s.on(782, 743, 1.32); q.box(M['plaque'], (0, .32, .02), (.6, .64, .012)); [q.box(M['steel'], (x, y, .028), (.03, .03, .012)) for x in (-.26, .26) for y in (.05, .59)]                     # memorial plaque: glass only, its text and portrait are left off until the school agrees
-    p = lambda y, *k: s.on(745, y, *k); board(p(716, 1.02), 2.0, 1.25, 'board_glass', 'white_metal', tray=False); ac(p(708, 2.42)); tv(p(675, 1.72)); speaker(p(684, 2.42)); desk(p(696), 2.0, .62, leg='leg'); pc(p(704), on='on0'); pc(p(692), on=None); tower(s.on(745, 709, 0, .5)); broom(p(668)); cabinet(s.at(753, 650, math.pi / 2), .8, 2.05, .42) if False else cabinet(p(651), .8, 2.05, .42)
-    flip_table(s.at(786, 700, math.pi / 2 - .1), 1.45, .7); flip_table(s.at(764, 733), 1.2, .5); tablet_chair(s.at(766, 719, math.pi + .3), 'chair', False); shell_chair(s.at(764, 672, -.7), 'grey_seat', 'chair_leg'); tablet_chair(s.at(764, 684, -1.2), arm=False); flip_table(s.at(757, 664, math.pi / 2), .9, .5)
+    p = lambda y, *k: s.on(745, y, *k); board(p(716, 1.02), 2.0, 1.25, 'board_glass', 'white_metal', tray=False, tell='glass', clear=(.1, .24)); ac(p(708, 2.42)); tv(p(675, 1.72)); speaker(p(684, 2.42)); desk(p(696), 2.0, .62, leg='leg'); pc(p(704), on='on0'); pc(p(692), on='on6'); pr.papers(p(698, .7505, .4), 15, 1, .02); tower(s.on(745, 709, 0, .5)); broom(p(668)); cabinet(s.at(753, 650, math.pi / 2), .8, 2.05, .42) if False else cabinet(p(651), .8, 2.05, .42)
+    flip_table(s.at(786, 700, math.pi / 2 - .1), 1.45, .7); pr.used(s.at(786, 700, math.pi / 2 - .1, .7415), 7); flip_table(s.at(764, 733), 1.2, .5); pr.used(s.at(764, 733, 0, .7415), 3, 1.0); tablet_chair(s.at(766, 719, math.pi + .3), 'chair', False); shell_chair(s.at(764, 672, -.7), 'grey_seat', 'chair_leg'); tablet_chair(s.at(764, 684, -1.2), arm=False); flip_table(s.at(757, 664, math.pi / 2), .9, .5)
     for i, x in enumerate((790, 803, 816, 829, 842, 856)): tablet_chair(s.on(x, 743, 0, .42, .06 * ((i * 3) % 5 - 2)))
     for i, t in enumerate((.12, .26, .40, .54, .68, .82)): tablet_chair(s.on(849.5 + 36.5 * t, 641 + 102 * t, 0, .42, .06 * ((i * 7) % 5 - 2)))
     # the glass front: fixed panes and a double door, one leaf open; grey curtains drawn aside

@@ -8,6 +8,17 @@ def cyl(p, mat, c, r, h, n=16, top=None, r2=None):
     a = np.arange(n) * 2 * math.pi / n; r2 = r if r2 is None else r2; V = [(c[0] + r * math.cos(t), c[1], c[2] + r * math.sin(t)) for t in a] + [(c[0] + r2 * math.cos(t), c[1] + h, c[2] + r2 * math.sin(t)) for t in a]; V += [(c[0], c[1] + h, c[2]), (c[0], c[1], c[2])]
     p.g.tris(mat, p.pt(V[:2 * n]), [f for i in range(n) for f in ((i, i + n, (i + 1) % n), ((i + 1) % n, i + n, (i + 1) % n + n))], smooth=True)
     p.g.tris(top or mat, p.pt(V), [(2 * n, (i + 1) % n + n, i + n) for i in range(n)] + [(2 * n + 1, i, (i + 1) % n) for i in range(n)])
+def _m(m): return M[m] if isinstance(m, str) else m
+def rbox(p, mat, c, size, r=.02, seg=3, bevel=None, top=None, tilt=0.0, solid=False, stand=False):
+    """Box with rounded corners (seen from above; from the front with stand, size = width, thickness, height) and a small bevel: plastic, cushions."""
+    w, h, d = size; r = min(r, w / 2 - 1e-4, d / 2 - 1e-4); b = min(r, h / 3) * .6 if bevel is None else bevel; O = []
+    for cx, cz, a0 in ((1, 1, 0), (-1, 1, 1), (-1, -1, 2), (1, -1, 3)):
+        for i in range(seg + 1): a = (a0 + i / seg) * math.pi / 2; O.append((cx * (w / 2 - r), cz * (d / 2 - r), math.cos(a), math.sin(a)))
+    n = len(O); L = [(-h / 2, r - b), (-h / 2 + b, r), (h / 2 - b, r), (h / 2, r - b)]; V = [(x + q * ca, y, z + q * sa) for y, q in L for x, z, ca, sa in O]; ct, st = math.cos(tilt), math.sin(tilt); V = np.array(V); V = np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1) if stand else V; V = np.stack([V[:, 0], V[:, 1] * ct - V[:, 2] * st, V[:, 1] * st + V[:, 2] * ct], 1) + np.array(c); W = p.pt(V)
+    p.g.tris(M[mat], W, [f for k in range(3) for i in range(n) for f in ((k * n + i, k * n + n + i, k * n + (i + 1) % n), (k * n + (i + 1) % n, k * n + n + i, k * n + n + (i + 1) % n))], smooth=True); p.g.tris(M[top or mat], W[3 * n:], [(0, i + 1, i) for i in range(1, n - 1)]); p.g.tris(M[mat], W[:n], [(0, i, i + 1) for i in range(1, n - 1)])
+    if solid: p.solid(c, size)
+def ring(p, mat, c, R, r, n=14, m=5, axis='y'):
+    a = np.linspace(0, 2 * math.pi, n + 1); pts = [(c[0] + R * math.cos(t), c[1], c[2] + R * math.sin(t)) if axis == 'y' else (c[0] + R * math.cos(t), c[1] + R * math.sin(t), c[2]) for t in a]; p.tube(M[mat], pts, r, m, caps=False)
 # ---- tables ----
 def flip_table(p, w=1.4, d=.7, h=.74, top='table', edge='edge', leg='leg', wheels=False):
     """White top with a grey rim on two T legs (classrooms)."""
@@ -48,21 +59,20 @@ def shell_chair(p, mat='blue_seat', leg='black', h=.45, arms=False):
         x = s * .185; p.tube(M[leg], [(x + s * .025, 0, .20), (x, h - .035, .165), (x, h - .035, -.13), (x + s * .025, 0, -.225)], r, 5); p.tube(M[leg], [(x, h - .035, -.12), (x, h + .1, -.222), (x, h + .27, -.255)], r, 5, caps=False)
     p.tube(M[leg], [(-.185, h - .035, -.05), (.185, h - .035, -.05)], r, 5, caps=False); p.solid((0, h / 2, 0), (.42, h, .42)); p.solid((0, h + .2, -.24), (.42, .4, .05))
 def garden_chair(p, stack=1, mat='plastic', y=0.0, up=0.045):
-    """White one-piece plastic chair; a stack shares one set of legs."""
-    m = M[mat]; h = .44; q = sub(p, 0, 0, 0, y)
+    """White one-piece plastic chair with a fan of slats in its round back; a stack shares one set of legs."""
+    m = M[mat]; h = .44; q = sub(p, 0, 0, 0, y); a = np.linspace(0, math.pi, 9)
     for sx in (-1, 1):
-        q.box(m, (sx * .2, h / 2, .2), (.05, h, .045), taper=.9); q.box(m, (sx * .2, h / 2, -.2), (.05, h, .045), taper=.9)
+        for sz in (-1, 1): q.box(m, (sx * .2, h / 2, sz * .2), (.05, h, .045), taper=.88)
     for i in range(stack):
-        o = i * up; k = i == stack - 1; q.box(m, (0, h + o, 0), (.43, .022, .42)) if k else [q.box(m, (sx * .205, h + o, 0), (.03, .022, .42)) for sx in (-1, 1)] + [q.box(m, (0, h + o, .2), (.40, .03, .02))]
-        for sx in (-1, 1): q.box(m, (sx * .195, h + .2 + o, -.215 - .02 * 1), (.035, .4, .028), tilt=-.12)
-        if k or i % 2 == 0: q.box(m, (0, h + .395 + o, -.262), (.36, .07, .022), tilt=-.12)
-        if k: [q.box(m, (sx, h + .19 + o, -.232), (.045, .36, .012), tilt=-.12) for sx in (-.1, 0, .1)]
-        else: q.box(M['tag'], (.0, h + .025 + o, .212), (.1, .02, .004))
+        o = i * up; k = i == stack - 1; rbox(q, mat, (0, h + o, 0), (.45, .03, .44), .09, 3) if k else [q.box(m, (sx * .205, h + o, 0), (.03, .03, .40)) for sx in (-1, 1)] + [q.box(m, (0, h + o, .2), (.40, .032, .03))]
+        lean = lambda x, v: (x, h + o + v, -.195 - .17 * v); q.tube(m, [lean(-.195, 0)] + [lean(-.205 * math.cos(t), .25 + .17 * math.sin(t)) for t in a] + [lean(.195, 0)], .019, 6 if k else 5)
+        if k: [q.tube(m, [lean(.035 * s, .01), lean(.082 * s, .40 - .010 * s * s)], .013, 5) for s in (-2, -1, 0, 1, 2)]
+        else: q.box(M['tag'], (.0, h + .005 + o, .217), (.1, .02, .004))
     q.solid((0, (h + stack * up) / 2, 0), (.44, h + stack * up, .44)); q.solid((0, h + .2 + stack * up / 2, -.24), (.44, .42 + stack * up, .06))
 def tablet_chair(p, mat='green', arm=True):
-    p2 = p; m = M[mat]; h = .46; p.box(m, (0, h - .02, .01), (.46, .06, .45)); p.box(m, (0, h + .27, -.21), (.44, .32, .045), tilt=-.12)
-    for s in (-1, 1): p.tube(M['chair_leg'], [(s * .21, 0, .22), (s * .2, h - .05, .19), (s * .2, h - .05, -.17), (s * .21, 0, -.24)], .0115, 5); p.tube(M['chair_leg'], [(s * .2, h - .05, -.17), (s * .2, h + .3, -.235)], .0115, 5)
-    if arm: p.tube(M['chair_leg'], [(-.235, h - .04, .05), (-.27, h + .2, .06), (-.24, h + .235, .2)], .011, 5); p.box(M['arm'], (-.17, h + .245, .19), (.25, .016, .42))
+    h = .46; rbox(p, mat, (0, h - .015, .01), (.47, .07, .46), .12, 4, .025); rbox(p, mat, (0, h + .27, -.21), (.45, .055, .34), .11, 4, .02, tilt=-.12, stand=True)
+    for s in (-1, 1): p.tube(M['chair_leg'], [(s * .21, 0, .22), (s * .2, h - .05, .19), (s * .2, h - .05, -.17), (s * .21, 0, -.24)], .0115, 6); p.tube(M['chair_leg'], [(s * .17, h - .05, -.17), (s * .17, h + .3, -.255)], .0115, 5)
+    if arm: p.tube(M['chair_leg'], [(-.235, h - .04, .05), (-.27, h + .2, .06), (-.24, h + .235, .2)], .011, 5); rbox(p, 'arm', (-.17, h + .245, .19), (.27, .018, .43), .08, 4, .004)
     p.solid((0, h / 2, 0), (.46, h, .46)); p.solid((0, h + .24, -.22), (.44, .4, .06))
 # ---- on the walls ----
 def curtain(p, w, h, mat='blue_curtain', rail=True, folds=None, z=.06):
@@ -76,7 +86,10 @@ def curtain(p, w, h, mat='blue_curtain', rail=True, folds=None, z=.06):
     if rail: p.box(M['rail'], (0, h + .015, z), (w + .16, .022, .022))
 def roller(p, w, h, mat='roller'): p.box(M['rail'], (0, h - .035, .05), (w, .07, .07)); p.panel(M[mat], (0, h / 2, .045), w - .04, h, fit=False, solid=True); p.box(M['rail'], (0, .012, .045), (w - .04, .022, .014))
 def ac(p, w=1.0): p.box(M['ac'], (0, 0, .11), (w, .29, .21), taper=1.0, solid=True); p.box(M['black'], (0, -.095, .216), (w * .86, .05, .012)); p.box(M['ac'], (0, -.07, .226), (w * .86, .012, .03), tilt=.5); p.box(M['ac'], (0, .05, .218), (w * .985, .16, .012)); p.tube(M['cable'], [(w / 2 - .12, -.14, .05), (w / 2 - .08, -.35, .012), (w / 2 + .05, -.42, .012)], .007, 4, caps=False)
-def board(p, w, h, mat='board', frame='alu', tray=True, t=.02):
+BOARDS = {}      # room -> the whiteboard its mission is written on (build.py puts it into the manifest)
+def board(p, w, h, mat='board', frame='alu', tray=True, t=.02, tell=None, clear=(0, 0)):
+    """clear: how much of the board to leave free, left and below (metres), when something is printed on it."""
+    if tell: c = p.pt((clear[0] / 2, (h + clear[1]) / 2, t + .005)); BOARDS[tell] = dict(x=round(float(c[0]), 3), y=round(float(c[1]), 3), z=round(float(c[2]), 3), yaw=round(math.atan2(p.R[0, 2], p.R[2, 2]), 4), w=round(w - .05 - clear[0], 3), h=round(h - .05 - clear[1], 3))
     p.panel(M[mat], (0, h / 2, t), w, h, cuts=3); b = .022; f = M[frame]
     for x in (-w / 2, w / 2): p.box(f, (x, h / 2, t / 2 + .003), (b, h + b, t + .008))
     for y in (0, h): p.box(f, (0, y, t / 2 + .003), (w, b, t + .008))
@@ -86,7 +99,7 @@ def screen(p, w, h, drop=.12):
     """Projector screen pulled down: white case, black border."""
     p.box(M['white_metal'], (0, h + drop + .04, .06), (w + .16, .085, .085), solid=True); p.box(M['black'], (0, (h + drop) / 2, .05), (w, h + drop, .004)); p.panel(M['screen_white'], (0, h / 2 + .03, .0535), w - .09, h - .02, cuts=5, fit=False); p.box(M['black'], (0, 0, .05), (w + .03, .03, .024)); p.solid((0, h / 2, .05), (w, h, .02))
 def speaker(p): p.box(M['white_metal'], (0, 0, .1), (.17, .27, .16), solid=True); p.panel(M['mesh'], (0, 0, .181), .145, .24, fit=False); p.box(M['white_metal'], (0, 0, .02), (.05, .1, .04))
-def projector(p, drop=.32): p.box(M['white_metal'], (0, -drop, 0), (.33, .1, .25), solid=True); cyl(p, M['white_metal'], (0, -drop + .05, 0), .02, drop - .05, 8); s = sub(p, .07, .125, 0, -drop); s.panel(M['black'], (0, 0, .002), .09, .07, fit=False); p.box(M['steel'], (0, -.01, 0), (.14, .02, .14))
+def projector(p, drop=.32): p.box(M['white_metal'], (0, -drop, 0), (.33, .1, .25), solid=True); cyl(p, M['white_metal'], (0, -drop + .05, 0), .02, drop - .05, 8); p.tube(M['dark'], [(.07, -drop, .12), (.07, -drop, .152)], .036, 14); p.tube(M['lens'], [(.07, -drop, .15), (.07, -drop, .1535)], .027, 14); [p.box(M['dark'], (-.166, -drop - .02 + .014 * i, 0), (.002, .006, .16)) for i in range(4)]; p.box(M['steel'], (0, -.01, 0), (.14, .02, .14))
 def socket(p): p.box(M['white_metal'], (0, 0, .006), (.085, .085, .012)); p.box(M['grey'], (0, 0, .0125), (.04, .04, .003))
 def exit_sign(p, mat='exit', hang=True, w=.40, h=.18):
     for s in (1, -1): q = sub(p, 0, 0, 0 if s > 0 else math.pi); q.panel(M[mat], (0, -.13, .009), w, h)

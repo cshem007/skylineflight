@@ -3,6 +3,7 @@ import type { Building } from '../building/loader';
 import { drawLobby, LW, LH, type LobbyModel } from '../look/lobby';
 import { keyName, padName, readAxis, type PadProfile, type KeyBinds, type Wizard } from '../controls';
 import type { Sticks } from '../../input';
+import { T, UI } from '../look/theme';
 
 // The main screen: on the home room's whiteboard, and on a tablet you can open anywhere (M / Y).
 // The first page is the lobby (look/lobby.ts: time, map, pilot, bag, missions). Here: controller calibration and the building model.
@@ -32,34 +33,33 @@ export function drawBoard(p: Panel, b: BoardModel) {
 function controllers(p: Panel, b: BoardModel) {
   const wz = b.wizard;
   if (wz.step >= 0) { wizard(p, b); return; }
-  const x = 40, y = 200, w = 1200, h = 912; p.card(x, y, w, h, 'Controls');
-  let yy = y + 136;
-  // keyboard
-  p.text('Keyboard', x + 32, yy, 36, C.ink, 'left', 700);
-  p.text(b.keys ? 'custom keys' : 'default keys', x + w - 40, yy, 28, b.keys ? C.amber : C.muted, 'right', 600); yy += 46;
-  const k = b.keys ?? { throttleUp: 'KeyW', throttleDown: 'KeyS', yawLeft: 'KeyA', yawRight: 'KeyD', pitchFwd: 'ArrowUp', pitchBack: 'ArrowDown', rollLeft: 'ArrowLeft', rollRight: 'ArrowRight' };
-  p.text(`Throttle ${keyName(k.throttleUp)} ${keyName(k.throttleDown)} · Yaw ${keyName(k.yawLeft)} ${keyName(k.yawRight)} · Pitch ${keyName(k.pitchFwd)} ${keyName(k.pitchBack)} · Roll ${keyName(k.rollLeft)} ${keyName(k.rollRight)}`, x + 48, yy, 28, C.muted, 'left', 500); yy += 30;
-  p.text('Walking: W A S D + mouse · Shift run · E use · M tablet · Esc back', x + 48, yy + 14, 28, C.muted, 'left', 500); yy += 50;
-  p.button('cal:keys', 'Change the flying keys', x + 32, yy, 440, 80); if (b.keys) p.button('cal:keysreset', 'Default keys', x + 492, yy, 300, 80); yy += 140;
+  const g = p.g, k = b.keys ?? { throttleUp: 'KeyW', throttleDown: 'KeyS', yawLeft: 'KeyA', yawRight: 'KeyD', pitchFwd: 'ArrowUp', pitchBack: 'ArrowDown', rollLeft: 'ArrowLeft', rollRight: 'ArrowRight' }, m2 = b.stickMode === 2 || b.padProfile?.layout === 'custom', s = b.sticks;
+  /** A key as you see it on the keyboard; it lights up while the drone gets that command. */
+  const cap = (name: string, cx: number, cy: number, on = false, size = 40) => { g.font = `700 ${size}px ${UI}`; const h = size * 1.9, w = Math.max(h, g.measureText(name).width + size * 0.9); g.fillStyle = on ? T.hotDeep : '#b4bbc7'; g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2 + 7, w, h, 14); g.fill(); g.fillStyle = on ? T.hot : '#fff'; g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2, w, h, 14); g.fill(); g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(name, cx, cy + size * 0.36); return w; };
+  /** One stick: drawn as on a radio, moving with yours, a key at every end. */
+  const stick = (cx: number, cy: number, title: string, sx: number, sy: number, keys: [string, string][]) => {
+    const r = 128; g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.strokeStyle = C.line; g.lineWidth = 5; g.stroke(); g.lineWidth = 3; g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
+    const x = cx + sx * (r - 34), y = cy - sy * (r - 34); g.strokeStyle = T.ink; g.lineWidth = 26; g.lineCap = 'round'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); g.fillStyle = T.hot; g.beginPath(); g.arc(x, y, 42, 0, 7); g.fill(); g.strokeStyle = 'rgba(20,22,27,.35)'; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 26, 0, 7); g.stroke();
+    const at: [number, number, number, number, CanvasTextAlign][] = [[0, -(r + 54), 64, 12, 'left'], [0, r + 54, 64, 12, 'left'], [-(r + 86), 0, 0, 78, 'center'], [r + 86, 0, 0, 78, 'center']], live = [sy > 0.15, sy < -0.15, sx < -0.15, sx > 0.15];
+    keys.forEach(([key, what], i) => { const [ax, ay, tx, ty, al] = at[i], w = cap(keyName(key), cx + ax, cy + ay, live[i]); p.text(what, cx + ax + (tx ? w / 2 + 18 : 0), cy + ay + ty, 32, C.ink, al, 600); });
+    p.text(title, cx - 340, cy + r + 66, 32, C.muted, 'left', 500);
+  };
+  p.card(40, 184, 1968, 540);
+  const up: [string, string][] = [[k.throttleUp, 'up'], [k.throttleDown, 'down']], turn: [string, string][] = [[k.yawLeft, 'turn left'], [k.yawRight, 'turn right']], fwd: [string, string][] = [[k.pitchFwd, 'forward'], [k.pitchBack, 'back']], side: [string, string][] = [[k.rollLeft, 'left'], [k.rollRight, 'right']];
+  stick(436, 454, 'Left stick', s.yaw, m2 ? s.throttle : s.pitch, [...(m2 ? up : fwd), ...turn]); stick(1612, 454, 'Right stick', s.roll, m2 ? s.pitch : s.throttle, [...(m2 ? fwd : up), ...side]);
+  p.text('Press a key or move a stick:', 1024, 300, 34, C.ink, 'center', 700); p.text('the picture moves with you', 1024, 344, 34, C.ink, 'center', 700);
+  p.button('stick', b.stickMode === 2 ? 'Up and down: left stick' : 'Up and down: right stick', 804, 410, 440, 88, 'normal', 32); p.text(b.stickMode === 2 ? 'Most pilots fly like this (mode 2)' : 'Mode 1', 1024, 546, 28, C.muted, 'center', 500);
 
-  // gamepad / RC
-  p.text('Gamepad or RC radio', x + 32, yy, 36, C.ink, 'left', 700); yy += 50;
-  if (!b.pad) {
-    yy = p.para('None connected. Plug in an Xbox or PlayStation controller, or an RC radio in USB joystick mode, then press any button on it.', x + 48, yy, w - 100, 30, C.muted) + 10;
-  } else {
-    p.text(padName(b.pad), x + 48, yy, 32, C.amber, 'left', 700); yy += 44;
-    const st = b.padProfile ? (b.padProfile.layout === 'standard' ? 'Standard layout (Xbox / PlayStation)' : 'Calibrated') : b.pad.mapping === 'standard' ? 'Not set up · looks like a standard gamepad' : 'Not set up · calibrate it before flying';
-    p.text(`${b.pad.axes.length} axes · ${b.pad.buttons.length} buttons · ${st}`, x + 48, yy, 28, b.padProfile ? C.green : C.muted, 'left', 500); yy += 40;
-    let bx = x + 32;
-    if (b.pad.mapping === 'standard') { p.button('cal:std', 'Use standard layout', bx, yy, 400, 80, b.padProfile?.layout === 'standard' ? 'on' : 'normal'); bx += 420; }
-    p.button('cal:pad', 'Calibrate (step by step)', bx, yy, 460, 80, b.padProfile || b.pad.mapping === 'standard' ? 'normal' : 'primary'); bx += 480;
-    if (b.padProfile) p.button('cal:forget', 'Forget', bx, yy, 200, 80, 'ghost');
-    yy += 130;
+  const y = 748, h = 364, w = 640, col = (i: number) => 40 + i * (w + 24);
+  p.card(col(0), y, w, h, 'Keyboard'); p.para(b.keys ? 'You fly with your own keys.' : 'You fly with the keys in the picture. You can choose others.', col(0) + 32, y + 122, w - 64, 32, C.ink); p.button('cal:keys', 'Change the keys', col(0) + 32, y + h - 116, b.keys ? 300 : 360, 84); if (b.keys) p.button('cal:keysreset', 'Default keys', col(0) + 348, y + h - 116, 260, 84);
+  p.card(col(1), y, w, h, 'Controller or radio'); const px = col(1) + 32;
+  if (!b.pad) p.para('None found. Plug in an Xbox or PlayStation controller, or a drone radio with a USB cable, and press any button on it.', px, y + 122, w - 64, 32, C.ink);
+  else {
+    const std = b.pad.mapping === 'standard', set = b.padProfile; let t = padName(b.pad); g.font = `700 32px ${UI}`; while (g.measureText(t).width > w - 64 && t.length > 6) t = `${t.slice(0, -2).trimEnd()}…`; p.text(t, px, y + 126, 32, C.ink, 'left', 700); p.text(set ? (set.layout === 'standard' ? 'Ready: standard layout' : 'Ready: set up by you') : std ? 'Looks like a standard controller' : 'Set it up before you fly', px, y + 172, 30, set ? C.green : C.muted, 'left', 500);
+    let bx = px; if (std) { p.button('cal:std', 'Standard', bx, y + h - 116, 180, 84, set?.layout === 'standard' ? 'on' : 'normal', 30); bx += 194; } p.button('cal:pad', 'Set up', bx, y + h - 116, 180, 84, set || std ? 'normal' : 'primary', 30); bx += 194; if (set) p.button('cal:forget', 'Forget', bx, y + h - 116, 180, 84, 'ghost', 30);
   }
-  yy += 40; p.text('Stick mode', x + 32, yy, 36, C.ink, 'left', 700);
-  p.button('stick', b.stickMode === 2 ? 'Mode 2 · throttle on the left' : 'Mode 1 · throttle on the right', x + 260, yy - 50, 640, 76, 'normal', 30); yy += 50;
-  p.para('Stick mode applies to the keyboard and to standard gamepads. A calibrated controller uses the sticks you moved in the wizard.', x + 48, yy, w - 100, 26, C.muted);
-  sticksCard(p, b);
+  p.card(col(2), y, w, h, 'Walking'); const wx = col(2) + 32, one = (t: string, what: string, x: number, yy: number) => { const q = cap(t, x + 44, yy, false, 26); g.textBaseline = 'alphabetic'; p.text(what, x + 44 + q / 2 + 14, yy + 10, 28, C.ink, 'left', 500); };
+  ([['WASD', 'walk'], ['Shift', 'run'], ['E', 'use'], ['F', 'fly'], ['Q', 'other mission'], ['G', 'arrows'], ['M', 'this screen'], ['Esc', 'back']] as const).forEach(([a, c], i) => one(a, c, wx + (i % 2) * 290, y + 130 + Math.floor(i / 2) * 62));
 }
 
 function sticksCard(p: Panel, b: BoardModel) {

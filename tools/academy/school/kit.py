@@ -4,8 +4,8 @@ import numpy as np, trimesh
 from PIL import Image
 
 class Mat:
-    def __init__(s, name, img=None, color=(1, 1, 1), tile=(1, 1), albedo=None, glow=0.0, blend=None, lit=True, jpg=88, far=False):
-        s.name, s.img, s.tile, s.glow, s.blend, s.lit, s.jpg, s.far = name, img, tile, glow, blend, lit, jpg, far
+    def __init__(s, name, img=None, color=(1, 1, 1), tile=(1, 1), albedo=None, glow=0.0, blend=None, lit=True, jpg=88, far=False, gloss=0.0):
+        s.name, s.img, s.tile, s.glow, s.blend, s.lit, s.jpg, s.far, s.gloss = name, img, tile, glow, blend, lit, jpg, far, gloss
         s.color = tuple(((c / 255) ** 2.2 if max(color) > 1 else c) for c in color)      # linear
         if albedo is None:
             albedo = s.color if img is None else tuple((np.asarray(img.convert('RGB'), float) / 255 ** 1).reshape(-1, 3).__pow__(2.2).mean(0) * np.array(s.color))
@@ -13,10 +13,13 @@ class Mat:
 
 class Geo:
     """Indexed triangles per material. uv is in metres divided by the material's tile size."""
-    def __init__(s): s.m = {}; s.col = []; s.part = None; s.doors = {}; s.shut = []; s.lifts = []      # col: (verts, faces) for the COL_ mesh. part: name of the moving piece being drawn (a door leaf), its own node in the file
-    def add(s, mat, P, N, UV, F):
-        d = s.m.setdefault(mat.name if s.part is None else (s.part, mat.name), dict(mat=mat, part=s.part, P=[], N=[], UV=[], F=[], n=0))
-        P = np.asarray(P, float); d['P'].append(P); d['N'].append(np.broadcast_to(np.asarray(N, float), P.shape)); d['UV'].append(np.asarray(UV, float)); d['F'].append(np.asarray(F, int) + d['n']); d['n'] += len(P)
+    def __init__(s): s.m = {}; s.col = []; s.part = None; s.doors = {}; s.shut = []; s.lifts = []; s.charts = []; s.lamps = []      # col: (verts, faces) for the COL_ mesh. part: name of the moving piece being drawn (a door leaf), its own node in the file
+    def add(s, mat, P, N, UV, F, chart=None, st=None):
+        """chart: (origin, u, v, width, height) of a flat piece that gets its own patch of the light map; st: where its vertices lie on it."""
+        d = s.m.setdefault(mat.name if s.part is None else (s.part, mat.name), dict(mat=mat, part=s.part, P=[], N=[], UV=[], F=[], C=[], ST=[], n=0))
+        P = np.asarray(P, float); ok = chart is not None and min(chart[3:]) > .12 and chart[3] * chart[4] > .16 and not (mat.blend or mat.far or mat.glow); d['C'].append(np.full(len(P), len(s.charts) if ok else -1)); d['ST'].append(np.asarray(st, float) if ok else np.zeros((len(P), 2)))
+        if ok: s.charts.append((*(np.asarray(k, float) for k in chart[:3]), *chart[3:], np.cross(chart[1], chart[2])))
+        d['P'].append(P); d['N'].append(np.broadcast_to(np.asarray(N, float), P.shape)); d['UV'].append(np.asarray(UV, float)); d['F'].append(np.asarray(F, int) + d['n']); d['n'] += len(P)
     def collide(s, P, F):
         if s.part is None: s.col.append((np.asarray(P, float), np.asarray(F, int)))      # a moving piece gets its collision from the game
     def grid(s, mat, o, u, v, us, vs, skip=None, uv0=(0, 0), fit=False, solid=True, uvf=None):
@@ -32,7 +35,7 @@ class Geo:
                 if skip and skip((us[i] + us[i + 1]) / 2, (vs[j] + vs[j + 1]) / 2): continue
                 a = j * nu + i; F += [(a, a + 1, a + nu + 1), (a, a + nu + 1, a + nu)]
         if not F: return
-        s.add(mat, P, np.cross(u, v), UV, F)
+        lo = np.array([us[0], vs[0]]); s.add(mat, P, np.cross(u, v), UV, F, (o + us[0] * u + vs[0] * v, u, v, us[-1] - us[0], vs[-1] - vs[0]), np.stack(np.broadcast_arrays(us[None, :], vs[:, None]), -1).reshape(-1, 2) - lo)
         if solid: s.collide(P, F)
     def poly(s, mat, pts2, y, up=True, step=.45, solid=True, holes=(), rot=0.0, org=(0, 0)):
         """Horizontal polygon (x, z points) cut on a grid so the baked light has vertices to live on."""
@@ -57,7 +60,7 @@ class Geo:
                         if abs(cr) < 1e-9: continue
                         i, j, k = vid(*a), vid(*b), vid(*d); F.append((i, k, j) if (cr > 0) == up else (i, j, k))
         P = np.array(P); dx, dz = P[:, 0] - org[0], P[:, 2] - org[1]; UV = np.stack([(dx * math.cos(rot) + dz * math.sin(rot)) / mat.tile[0], (dz * math.cos(rot) - dx * math.sin(rot)) / mat.tile[1]], -1)
-        s.add(mat, P, (0, 1 if up else -1, 0), UV, F)
+        W, D = x1 - x0, z1 - z0; o, u, v = ((x0, y, z1), (1, 0, 0), (0, 0, -1)) if up else ((x0, y, z0), (1, 0, 0), (0, 0, 1)); s.add(mat, P, (0, 1 if up else -1, 0), UV, F, (o, u, v, W, D), np.stack([P[:, 0] - x0, z1 - P[:, 2] if up else P[:, 2] - z0], -1))
         if solid: s.collide(P, F)
     def tris(s, mat, V, F, uv=None, solid=False, smooth=False):
         """Any triangle list. Flat normals, or area-weighted smooth ones."""
@@ -84,7 +87,11 @@ class Place:
         # vertex order x,y,z bits -> faces
         if tilt: a, b = math.cos(tilt), math.sin(tilt); V = V @ np.array([[1, 0, 0], [0, a, b], [0, -b, a]])
         V = s.pt(V + np.array(c)); F = np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])
-        s.g.tris(mat, V, F); 
+        big = [] if tilt or taper != 1 or mat.blend or mat.far or mat.glow else [(i, a, b, w_, h_) for i, a, b, w_, h_ in ((3, 0, 2, size[0], size[2]), (5, 0, 1, size[0], size[1]), (0, 2, 1, size[2], size[1]), (1, 2, 1, size[2], size[1])) if min(w_, h_) > .2 and w_ * h_ > .16]      # large faces get their own patch of the light map
+        s.g.tris(mat, V, np.array([f for k in range(6) if k not in [b_[0] for b_ in big] for f in F[2 * k:2 * k + 2]])) if len(big) < 6 else None
+        X, Y, Z = s.R @ np.array([1., 0, 0]), np.array([0, 1., 0]), s.R @ np.array([0, 0, 1.]); c = np.array(c, float); at = lambda x, y, z: s.pt(c + np.array([x, y, z]) * h)
+        for i, *_, w_, h_ in big:
+            o, u, v = {3: (at(-1, 1, 1), X, -Z), 5: (at(-1, -1, 1), X, Y), 0: (at(-1, -1, -1), Z, Y), 1: (at(1, -1, 1), -Z, Y)}[i]; s.g.grid(mat, o, u, v, [0, w_], [0, h_], solid=False)
         if solid: s.g.collide(V, F)
     def solid(s, c, size):
         h = np.array(size) / 2; V = s.pt(np.array([(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float) * h + np.array(c))
@@ -122,13 +129,17 @@ def halton(n, b):
         f, k = 1.0, i + 1
         while k: f /= b; r[i] += f * (k % b); k //= b
     return r
-def bake(g, lights, rays=96, bounces=3, sky=0.0, log=print):
+BACK = .25      # a ray that meets the back of a face (the end of a wall, a rail inside it) never sees more light than this: outside sun leaked in through corners
+def of_face(e):
+    """The light of a triangle from its three corners. One corner that sticks out through a wall into the sun does not light the whole face."""
+    return np.minimum(e, 4 * e.min(1, keepdims=True) + .3).mean(1)
+def bake(g, lights, rays=96, bounces=3, sky=0.0, log=print, sun=None):
     """Light arriving at every vertex: direct from the rectangles in `lights`, plus bounces off everything else.
     lights: (centre, u, v, normal, power, reach) with u, v half-extents."""
     from trimesh.ray.ray_pyembree import RayMeshIntersector
     P, N, F, A, own = [], [], [], [], []; n = 0
     for k, d in g.m.items():
-        for key in ('P', 'N', 'UV', 'F'): d[key] = np.concatenate(d[key]) if isinstance(d[key], list) else d[key]
+        for key in ('P', 'N', 'UV', 'F', 'C', 'ST'): d[key] = np.concatenate(d[key]) if isinstance(d[key], list) else d[key]
         d['r'] = (n, n + len(d['P']))
         no = d['mat'].blend or d['mat'].far                 # glass and the view outside do not block light
         P.append(d['P']); N.append(d['N']); F.append(d['F'] + n if not no else np.zeros((0, 3), int)); A.append(np.tile(d['mat'].albedo, (0 if no else len(d['F']), 1))); n += len(d['P'])
@@ -146,18 +157,23 @@ def bake(g, lights, rays=96, bounces=3, sky=0.0, log=print):
                 T = P[F[hit[h]]]; nn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); den = (nn * L[ok][h]).sum(1); den[np.abs(den) < 1e-12] = 1e-12; vis[h] = ((T[:, 0] - O[i][h]) * nn).sum(1) / den > dist[h] - .03
             fall = np.clip((reach - dist) / 1.5, 0, 1)
             E[i] += (vis * cs[ok] * cl[ok] / (math.pi * r2[ok]) * area / 4 * fall)[:, None] * np.asarray(pw, float)
+    if sun is not None: q = N @ sun[0]; i = np.where(q > .02)[0]; E[i] += ((rt.intersects_first(O[i], np.broadcast_to(sun[0], (len(i), 3))) < 0) * q[i])[:, None] * sun[1]
     direct = E.copy(); u1, u2 = halton(rays, 2), halton(rays, 3); ph = 2 * math.pi * u2; D = np.stack([np.sqrt(u1) * np.cos(ph), np.sqrt(u1) * np.sin(ph), np.sqrt(1 - u1)], -1)
     t = np.where(np.abs(N[:, 1:2]) > .9, [[1., 0, 0]], [[0, 1., 0]]); t = np.cross(t, N); t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-12; b = np.cross(N, t); hits = np.empty((rays, len(P)), np.int32)
-    for k, dd in enumerate(D): hits[k] = rt.intersects_first(O, dd[0] * t + dd[1] * b + dd[2] * N)
+    FN = np.vstack([N[F].mean(1), [[0, 0, 0]]])
+    for k, dd in enumerate(D):
+        w = dd[0] * t + dd[1] * b + dd[2] * N; hits[k] = rt.intersects_first(O, w); back = (hits[k] >= 0) & ((FN[hits[k]] * w).sum(1) > .02); hits[k][back] += len(F) + 1       # the back of a face: see B
     area = np.linalg.norm(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), axis=1)
     for _ in range(bounces):
-        B = np.vstack([A * E[F].mean(1), [[sky] * 3]]); acc = np.zeros_like(E)
+        B = A * of_face(E[F]); B = np.vstack([B, [[sky] * 3], np.minimum(B, BACK), [[sky] * 3]]); B[-1] = sky; acc = np.zeros_like(E)
         for k in range(rays): acc += B[hits[k]]                # a miss is index -1: the sky row
         E = direct + acc / rays
     for d in g.m.values(): a, e = d['r']; d['E'] = E[a:e]
     return E
 
 # ---------- GLB ----------
+def tone(E, exposure, floor):
+    E = floor + E * exposure; return np.where(E > .55, .55 + .45 * np.tanh((E - .55) / .45), E)          # soft shoulder, no burnt whites
 def write_glb(path, g, exposure=1.0, floor=.03):
     J = dict(asset=dict(version='2.0', generator='skylineflight tools/academy/school'), extensionsUsed=['KHR_materials_unlit'], scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], materials=[], textures=[], images=[], samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)], accessors=[], bufferViews=[], buffers=[])
     buf = bytearray(); tris = 0
@@ -173,11 +189,12 @@ def write_glb(path, g, exposure=1.0, floor=.03):
     def node(name, prim, part=None):
         J['meshes'].append(dict(name=name, primitives=[prim])); J['nodes'].append(dict(name=name, mesh=len(J['meshes']) - 1)); (J['scenes'][0]['nodes'] if part is None else kids.setdefault(part, [])).append(len(J['nodes']) - 1)
     def light(d):
-        m = d['mat']; E = d['E'] * exposure; E = floor + E; E = np.where(E > .8, .8 + .2 * np.tanh((E - .8) / .2), E)          # soft shoulder, no burnt whites
+        m = d['mat']; E = tone(d['E'], exposure, floor); E = np.where((d['C'] >= 0)[:, None], 1.0, E)          # faces on the light map are white here
         if m.glow: E = np.full_like(E, m.glow)
         if m.blend or not m.lit: E = np.ones_like(E)
         return E.clip(0, 1)
-    colour = lambda E: acc(np.hstack([E * 65535, np.full((len(E), 1), 65535)]).round().astype('<u2'), 5123, 'VEC4', 34962, norm=True)
+    colour = lambda E, gl=0.0: acc(np.hstack([E * 65535, (1 - np.broadcast_to(np.asarray(gl, float).reshape(-1, 1), (len(E), 1))) * 65535]).round().astype('<u2'), 5123, 'VEC4', 34962, norm=True)
+    uv1 = lambda a: acc((a.clip(0, 1) * 65535).round().astype('<u2'), 5123, 'VEC2', 34962, norm=True)
     index = lambda F: acc(F.reshape(-1).astype('<u4'), 5125, 'SCALAR', 34963)
     material = lambda name, color, alpha=1.0: dict(name=name, extensions={'KHR_materials_unlit': {}}, pbrMetallicRoughness=dict(baseColorFactor=[*color, alpha], metallicFactor=0, roughnessFactor=.9))
     plain = lambda m: m.img is None and not m.blend
@@ -186,7 +203,7 @@ def write_glb(path, g, exposure=1.0, floor=.03):
         ds = [d for d in g.m.values() if plain(d['mat']) and bool(d['mat'].far) == far and d['part'] == part]
         if not ds: continue
         n = np.cumsum([0] + [len(d['P']) for d in ds]); F = np.concatenate([d['F'] + k for d, k in zip(ds, n)]); tris += len(F)
-        node('FAR_plain' if far else 'plain' if part is None else part + '_plain', dict(attributes=dict(POSITION=acc(np.concatenate([d['P'] for d in ds]).astype('<f4'), 5126, 'VEC3', 34962, mm=True), COLOR_0=colour(np.concatenate([light(d) * np.array(d['mat'].color) for d in ds]))), indices=index(F), material=PLAIN), part)
+        node('FAR_plain' if far else 'plain' if part is None else part + '_plain', dict(attributes=dict(POSITION=acc(np.concatenate([d['P'] for d in ds]).astype('<f4'), 5126, 'VEC3', 34962, mm=True), COLOR_0=colour(np.concatenate([light(d) * np.array(d['mat'].color) for d in ds]), np.concatenate([np.full(len(d['P']), d['mat'].gloss) for d in ds])), TEXCOORD_1=uv1(np.concatenate([d['UV1'] for d in ds]))), indices=index(F), material=PLAIN), part)
     for d in g.m.values():
         m, name = d['mat'], d['mat'].name
         if plain(m): continue
@@ -196,7 +213,7 @@ def write_glb(path, g, exposure=1.0, floor=.03):
             o = io.BytesIO(); alpha = m.img.mode == 'RGBA'; m.img.save(o, 'PNG' if alpha else 'JPEG', **({} if alpha else dict(quality=m.jpg)))
             J['images'].append(dict(bufferView=view(o.getvalue()), mimeType='image/png' if alpha else 'image/jpeg')); J['textures'].append(dict(sampler=0, source=len(J['images']) - 1)); mat['pbrMetallicRoughness']['baseColorTexture'] = dict(index=len(J['textures']) - 1)
             if alpha: mat['alphaMode'] = 'MASK'; mat['alphaCutoff'] = .5
-        J['materials'].append(mat); at = dict(POSITION=acc(d['P'].astype('<f4'), 5126, 'VEC3', 34962, mm=True), TEXCOORD_0=acc(d['UV'].astype('<f4'), 5126, 'VEC2', 34962), COLOR_0=colour(light(d)))
+        J['materials'].append(mat); at = dict(POSITION=acc(d['P'].astype('<f4'), 5126, 'VEC3', 34962, mm=True), TEXCOORD_0=acc(d['UV'].astype('<f4'), 5126, 'VEC2', 34962), COLOR_0=colour(light(d), m.gloss), TEXCOORD_1=uv1(d['UV1']))
         node(('FAR_' if m.far else '' if d['part'] is None else d['part'] + '_') + name, dict(attributes=at, indices=index(d['F']), material=len(J['materials']) - 1), d['part']); tris += len(d['F'])
     for k, c in kids.items(): J['nodes'].append(dict(name=k, children=c)); J['scenes'][0]['nodes'].append(len(J['nodes']) - 1)
     V, F, n = [], [], 0

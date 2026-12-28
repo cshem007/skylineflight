@@ -17,6 +17,10 @@ export interface ModelRef {
   position?: [number, number, number];
   /** Turn the model, radians. */
   rotationY?: number;
+  /** Picture with the baked light, laid out by the model's second texture coordinates. */
+  light?: string;
+  /** What shiny surfaces mirror: a map of the lamps seen from above (see building/dark.ts). box = [x0, z0, x1, z1]. */
+  shine?: { url: string; box: number[]; floors: number[]; ceiling: number };
 }
 
 export interface Floor { id: number; name: string; y: number; }
@@ -27,6 +31,8 @@ export interface Ring { x: number; z: number; h: number; r?: number; }
 export interface Space {
   id: string; name: string; kind: 'room' | 'hall'; floor: number; bounds: Bounds;
   door?: Door; spawn: Spot; pad?: Spot; whiteboard?: Whiteboard;
+  /** The room's own whiteboard, where its mission is written: its middle (metres), the way it looks, its size. */
+  board?: { x: number; y: number; z: number; yaw: number; w: number; h: number };
   mission?: string; rings?: Ring[]; freeFly?: boolean;
   /** Rooms with more than the ring course: gate middles for lasers and trivia, places where people sit for the rescue. */
   lasers?: Spot[]; trivia?: Ring[]; rescue?: Spot[];

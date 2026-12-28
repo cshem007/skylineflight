@@ -3,15 +3,16 @@
 
   python3 tools/academy/school/build.py [--fast]      needs: numpy scipy shapely trimesh mapbox_earcut embreex pillow (with raqm)
 
-Writes public/academy/models/school.glb and public/academy/building-school.json. --fast: rough light, for a quick look.
+Writes public/academy/models/school.glb.pack (a .glb with gzip around it) and public/academy/building-school.json. --fast: rough light, for a quick look.
 Plan corners are read off the scans' floor plans, heights and openings off the ruler in the viewer (MEASURED.md, next to this file). Units: metres, north = -Z.
 """
-import json, math, pathlib, sys, time
+import gzip, hashlib, json, math, pathlib, sys, time
 import numpy as np
-from kit import Geo, bake, write_glb
+from kit import Geo, bake, tone, write_glb
 from shapely.geometry import Polygon
 from shell import Room, skin
-import courses, floor3, stairs
+import courses, floor3, lightmap, stairs
+from things import BOARDS
 try: import floor2
 except ImportError: floor2 = None
 ROOT = pathlib.Path(__file__).resolve().parents[3]; FAST = '--fast' in sys.argv; g, L = Geo(), []
@@ -20,9 +21,10 @@ F, _, W = floor3.stair_frame(); sb = [F(0, 0), F(W, 0), F(W, 4.76), F(0, 4.76)]
 if floor2:
     rooms2 = floor2.build(g, L); st = [Polygon(sb), Polygon(floor2.S2)]
     skin(g, list(rooms2.values()), st, -.35, 3.15); skin(g, [r6, hall3], [st[0]], 3.2, floor3.Y + 2.95); skin(g, [Room(g, floor2.S2)], [], 3.15, 6.45, under=False)
-bake(g, L, rays=24 if FAST else 128, bounces=2 if FAST else 4)
-E_ = np.concatenate([d['E'].mean(1) for d in g.m.values() if not (d['mat'].blend or d['mat'].far or d['mat'].glow)]); print('light: median', round(float(np.median(E_)), 3), '90%', round(float(np.percentile(E_, 90)), 3))
-out = ROOT / 'public/academy/models/school.glb'; tris, col = write_glb(out, g, exposure=.62 / float(np.percentile(E_, 60)), floor=.05); print(f'{tris} triangles, {col} collision, {len(g.m)} materials, {out.stat().st_size / 1e6:.1f} MB, {time.time() - t0:.0f} s')
+SUN = (lightmap.SUN, lightmap.SUN_POWER * 9.0); bake(g, L, rays=24 if FAST else 128, bounces=2 if FAST else 4, sun=SUN)
+E_ = np.concatenate([d['E'].mean(1) for d in g.m.values() if not (d['mat'].blend or d['mat'].far or d['mat'].glow)]); print('light: median', round(float(np.median(E_)), 3), '90%', round(float(np.percentile(E_, 90)), 3)); EXPO = dict(exposure=1.0 / float(np.percentile(E_, 90)), floor=.02)
+out = ROOT / 'public/academy/models/school.glb'; lm = lightmap.bake(g, L, lambda e: tone(e, **EXPO), fast=FAST, sun=9.0); lm.save(out.with_name('school-light.webp'), quality=86, method=6)
+tris, col = write_glb(out, g, **EXPO); pack = out.with_name('school.glb.pack'); pack.write_bytes(gzip.compress(out.read_bytes(), 9, mtime=0)); print(f'{tris} triangles, {col} collision, {len(g.m)} materials, {out.stat().st_size / 1e6:.1f} MB, packed {pack.stat().st_size / 1e6:.1f} MB, light map {out.with_name("school-light.webp").stat().st_size / 1e6:.1f} MB, {time.time() - t0:.0f} s')
 top = sorted(((len(d['F']), str(n)) for n, d in g.m.items()), reverse=True)[:14]; print(top)
 r = lambda v: round(float(v), 2); px3 = floor3.px
 def b(P): return [r(v) for v in P.bounds]
@@ -40,6 +42,11 @@ floors = [dict(id=3, name='Floor 3', y=Y3)]; man_stairs = []; allp = [hall3.P, r
 if floor2: spaces += floor2.spaces(rooms2, r); floors.insert(0, dict(id=2, name='Floor 2', y=0)); allp += [q.P for q in rooms2.values()]; man_stairs = [dict(id='stairs1', name='Staircase 1', bounds=[r(min(p[0] for p in sb)), r(min(p[1] for p in sb)), r(max(p[0] for p in sb)), r(max(p[1] for p in sb))], up='north', path=[[r(v) for v in (F(t, q)[0], y, F(t, q)[1])] for t, q, y in ((2.65, 5.0, 0), (2.65, 4.3, .1), (2.65, 1.3, stairs.YL), (2.65, .7, stairs.YL), (.9, .7, stairs.YL), (.9, 1.4, stairs.YL), (.9, 4.15, Y3), (.9, 5.3, Y3))], **{'from': 2, 'to': 3})]
 courses.add(spaces, r)
 B = np.array([P.bounds for P in allp]); lo, hi = B[:, :2].min(0) - .4, B[:, 2:].max(0) + .4
+box = [r(lo[0]), r(lo[1]), r(hi[0]), r(hi[1])]; lightmap.lamp_map(g, [(0, q.P) for q in (rooms2.values() if floor2 else ())] + [(1, r6.P), (1, hall3.P)], box).save(out.with_name('school-shine.png'), optimize=True)
+tag = hashlib.md5(b''.join(out.with_name(n).read_bytes() for n in ('school.glb', 'school-light.webp', 'school-shine.png'))).hexdigest()[:8]          # new files get new addresses, so a browser never mixes an old model with new light
 man = dict(version=1, name='School interior', intro='This is the inside of the school, built from the Matterport scans: floor 3 with room 6 and the long hall, and floor 2 below it. Staircase 1 joins them.', task='Fly the rings here in room 6. When you finish, this room offers the drone arm. Or follow the arrows: room 1 on floor 2 teaches you to fly.', missionNote='Every room has a ring course and its own mission. Finish one and the room offers the next.',
-           note='Built by tools/academy/school/build.py from the Matterport scans Vardi 1 and Vardi2. Rooms that were not scanned have their doors shut ("shut"). Units: metres.', model=dict(url='academy/models/school.glb', scale=1), floors=floors, footprint=[r(lo[0]), r(lo[1]), r(hi[0]), r(hi[1])], roofY=r(Y3 + 2.8), home='room6', spaces=spaces, stairs=man_stairs, doors=doors, shut=shut, lifts=lifts, railings=[], signs=[])
+           note='Built by tools/academy/school/build.py from the Matterport scans Vardi 1 and Vardi2. Rooms that were not scanned have their doors shut ("shut"). Units: metres.', model=dict(url=f'academy/models/school.glb.pack?v={tag}', scale=1, light=f'academy/models/school-light.webp?v={tag}', shine=dict(url=f'academy/models/school-shine.png?v={tag}', box=box, floors=[0, r(Y3)], ceiling=2.62)), floors=floors, footprint=[r(lo[0]), r(lo[1]), r(hi[0]), r(hi[1])], roofY=r(Y3 + 2.8), home='room6', spaces=spaces, stairs=man_stairs, doors=doors, shut=shut, lifts=lifts, railings=[], signs=[])
+for q in man['spaces']:
+    if q['id'] in BOARDS: q['board'] = BOARDS[q['id']]
 (ROOT / 'public/academy/building-school.json').write_text(json.dumps(man, indent=1, ensure_ascii=False) + '\n')
+out.unlink()      # the game loads the packed one
