@@ -3,20 +3,27 @@ import { Mission } from '../../missions';
 import type { FlightModel } from '../../flight';
 
 /** What a mission inside a room gets to see each frame. */
-export type RoomEnv = { fm: FlightModel };
-export type Kind = 'rings' | 'lasers' | 'trivia' | 'rescue';
+export type RoomEnv = { fm: FlightModel; /** The drone's camera. */ cam?: THREE.Camera };
+export type Kind = 'rings' | 'lasers' | 'trivia' | 'rescue' | 'learn' | 'shot' | 'delivery';
+/** A room's own mission comes before the rings, which every room has. */
+export const OWN_FIRST: Kind[] = ['learn', 'lasers', 'trivia', 'rescue', 'shot', 'delivery', 'rings'];
 /** Words for the screens and menus. */
 export const KINDS: Record<Kind, { name: string; goal: string }> = {
   rings: { name: 'Fly through rings', goal: 'Fly through the rings in order' },
   lasers: { name: 'Avoid the lasers', goal: 'Pass every laser gate. Three touches and the alarm goes off' },
   trivia: { name: 'Drone trivia', goal: 'Read the question, fly through the right answer' },
-  rescue: { name: 'Search and rescue', goal: 'The lights are out. Find 3 people, then land where you started' }
+  rescue: { name: 'Search and rescue', goal: 'The lights are out. Find 3 people, then land where you started' },
+  learn: { name: 'Learn to fly', goal: 'One stick at a time, from take-off to landing' },
+  shot: { name: 'The impressive shot', goal: 'Film the golden drone in one smooth circle' },
+  delivery: { name: 'Fast delivery', goal: 'Bring three parcels to other rooms, against the clock' }
 };
 
 export abstract class RoomMission extends Mission {
   abstract readonly kind: Kind;
   /** The room is dark; the drone has a lamp. */
   readonly dark: boolean = false;
+  /** One line at the bottom of the picture: what to do now. */
+  hint(_env: RoomEnv): string | null { return null; }
   /** Called when a run ends. best: how to write this result, lower: a smaller score is better. */
   onDone: ((success: boolean, score: number, text: string, lower: boolean) => void) | null = null;
 }
