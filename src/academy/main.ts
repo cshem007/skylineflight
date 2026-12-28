@@ -63,6 +63,8 @@ const hasXR = () => renderer.xr.isPresenting;
 const board = new Panel(BW, BH);
 let boardWall: THREE.Mesh | null = null;
 const tablet = board.mesh(1.2); tablet.visible = false; scene.add(tablet);
+// held close to your face: always draw it on top, or in a narrow hall it disappears into the wall
+{ const m = tablet.material as THREE.Material; m.depthTest = false; m.depthWrite = false; m.transparent = true; tablet.renderOrder = 15; }
 let page: Page = 'home', floorTab = 0, uiOn: 'wall' | 'tablet' | null = null;
 const wizard = new Wizard();
 const wrist = new Panel(1024, 512); const wristMesh = wrist.mesh(0.16); wristMesh.visible = false;
@@ -96,12 +98,13 @@ let vrSupported = false;
   $('device').textContent = isQuest ? (isQuest3S ? 'Meta Quest 3S' : 'Meta Quest') : 'PC';
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
   try {
-    // ?building=<name> loads academy/building-<name>.json (another model to try); default building.json
+    // ?building=<name> loads academy/building-<name>.json (another model to try); the default is the scanned school, ?building=placeholder is building.json
     const pick = (new URLSearchParams(location.search).get('building') ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');
-    const file = pick ? `building-${pick}.json` : 'building.json';
+    const file = pick === 'placeholder' ? 'building.json' : `building-${pick || 'school'}.json`;
     bar(0.05, `Reading ${file}`);
     man = await loadManifest(`${import.meta.env.BASE_URL}academy/${file}`);
     floorTab = spaceById(man, man.home)?.floor ?? 0;
+    if (man.intro) { document.querySelector('.lede')!.textContent = man.intro; document.querySelector('.eyebrow + h1')!.textContent = man.name; }
     bar(0.1, 'Starting physics'); await phys.init();
     const dropped = await loadDropped();
     try { bld = await loadBuilding(man, dropped, bar); }
@@ -115,6 +118,7 @@ let vrSupported = false;
     if (bld.source !== 'placeholder') for (const s of man.spaces) if (s.pad) scene.add(padMarker(s.pad.x, groundAt(s.pad.x, s.pad.z, floorY(man, s.floor)), s.pad.z));
     placeBoard();
     spawnHome();
+    drawBoard(board, boardModel());
     applyQuality();
     renderer.compile(scene, cam);
     bar(1, 'Ready');

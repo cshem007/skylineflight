@@ -1,5 +1,5 @@
 import { Panel, C, MONO } from './panel';
-import type { Manifest } from '../building/manifest';
+import type { Bounds, Manifest } from '../building/manifest';
 import type { Building } from '../building/loader';
 import type { Profile } from '../profile';
 import { keyName, padName, readAxis, type PadProfile, type KeyBinds, type Wizard } from '../controls';
@@ -51,7 +51,7 @@ function home(p: Panel, b: BoardModel) {
   // floor tabs
   let fx = mx + 220;
   for (const f of b.m.floors) { const w = 64 + f.name.length * 18; p.button(`floor:${f.id}`, `${f.id} · ${f.name}`, fx, my + 18, w + 40, 64, b.floorTab === f.id ? 'on' : 'normal', 28); fx += w + 56; }
-  const [x0, z0, x1, z1] = b.m.footprint, ax = mx + 40, ay = my + 110, aw = mw - 80, ah = mh - 190;
+  const [x0, z0, x1, z1] = floorBounds(b.m, b.floorTab), ax = mx + 40, ay = my + 110, aw = mw - 80, ah = mh - 190;
   const k = Math.min(aw / (x1 - x0), ah / (z1 - z0)), ox = ax + (aw - (x1 - x0) * k) / 2, oy = ay + (ah - (z1 - z0) * k) / 2;
   const X = (x: number) => ox + (x - x0) * k, Z = (z: number) => oy + (z - z0) * k, g = p.g;
   g.fillStyle = '#0a141c'; g.fillRect(X(x0), Z(z0), (x1 - x0) * k, (z1 - z0) * k); g.strokeStyle = '#3a5568'; g.lineWidth = 4; g.strokeRect(X(x0), Z(z0), (x1 - x0) * k, (z1 - z0) * k);
@@ -59,14 +59,16 @@ function home(p: Panel, b: BoardModel) {
   for (const s of spaces) {
     const [a, c, d, e] = s.bounds, hov = p.hover === `go:${s.id}`, here = b.you.space === s.id;
     g.fillStyle = s.kind === 'hall' ? (hov ? '#1d3646' : '#13232f') : (hov ? '#245069' : s.mission ? '#2c2a16' : '#183448');
-    g.fillRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
-    g.strokeStyle = hov ? C.cyan : s.kind === 'hall' ? '#2a4658' : '#3d6a86'; g.lineWidth = hov ? 6 : 3; g.strokeRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
-    const cx = X((a + d) / 2), cz = Z((c + e) / 2);
-    p.text(s.name, cx, cz - 6, s.kind === 'hall' ? 34 : 40, here ? C.amber : C.ink, 'center', 700);
+    // a space with a real outline (not a rectangle) is drawn in its true shape
+    if (s.outline) { g.beginPath(); s.outline.forEach(([px, pz], i) => i ? g.lineTo(X(px), Z(pz)) : g.moveTo(X(px), Z(pz))); g.closePath(); g.fill(); }
+    else g.fillRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
+    g.strokeStyle = hov ? C.cyan : s.kind === 'hall' ? '#2a4658' : '#3d6a86'; g.lineWidth = hov ? 6 : 3; if (s.outline) g.stroke(); else g.strokeRect(X(a) + 2, Z(c) + 2, (d - a) * k - 4, (e - c) * k - 4);
+    const cx = X(s.label ? s.label[0] : (a + d) / 2), cz = Z(s.label ? s.label[1] : (c + e) / 2);
+    p.text(s.name, cx, cz - 6, s.kind === 'hall' ? 34 : Math.max(24, Math.min(40, (d - a) * k / 5.5)), here ? C.amber : C.ink, 'center', 700);
     const sub = s.mission === 'rings' ? 'Mission: fly through rings' : s.freeFly ? 'Free fly zone' : s.id === b.m.home ? 'Whiteboard' : '';
     if (sub) p.text(sub, cx, cz + 34, 26, C.muted, 'center', 500);
-    if (s.door) { g.fillStyle = C.cyan; g.fillRect(X(s.door.x - (s.door.width ?? 1.2) / 2), Z(s.door.z) - 6, (s.door.width ?? 1.2) * k, 12); }
-    p.region(`go:${s.id}`, X(a), Z(c), (d - a) * k, (e - c) * k);
+    if (s.door && s.outline) { g.fillStyle = C.cyan; g.beginPath(); g.arc(X(s.door.x), Z(s.door.z), 9, 0, 7); g.fill(); } else if (s.door) { g.fillStyle = C.cyan; g.fillRect(X(s.door.x - (s.door.width ?? 1.2) / 2), Z(s.door.z) - 6, (s.door.width ?? 1.2) * k, 12); }
+    p.region(`go:${s.id}`, X(a), Z(c), (d - a) * k, (e - c) * k, s.outline?.map(([px, pz]) => [X(px), Z(pz)]));
   }
   for (const st of b.m.stairs) if (st.from === b.floorTab || st.to === b.floorTab) {
     const [a, c, d, e] = st.bounds; g.fillStyle = '#26323b'; g.fillRect(X(a), Z(c), (d - a) * k, (e - c) * k);
@@ -78,6 +80,13 @@ function home(p: Panel, b: BoardModel) {
   if (b.you.floor === b.floorTab) youDot(p, X(b.you.x), Z(b.you.z), b.you.yaw);
   p.text('Click a room to go to its door. Halls take you to their middle.', mx + 40, my + mh - 32, 28, C.muted, 'left', 500);
   profile(p, b);
+}
+
+/** What the map shows of a floor: the whole footprint, or, in a building of irregular shape, just that floor's rooms and stairs. */
+function floorBounds(m: Manifest, floor: number): Bounds {
+  const on = m.spaces.filter(s => s.floor === floor); if (!on.some(s => s.outline)) return m.footprint;
+  const all = [...on.map(s => s.bounds), ...m.stairs.filter(s => s.from === floor || s.to === floor).map(s => s.bounds)], e = 1.2;
+  return [Math.min(...all.map(v => v[0])) - e, Math.min(...all.map(v => v[1])) - e, Math.max(...all.map(v => v[2])) + e, Math.max(...all.map(v => v[3])) + e];
 }
 
 function mapOutline(p: Panel, b: BoardModel, ax: number, ay: number, aw: number, ah: number) {
@@ -102,10 +111,10 @@ function profile(p: Panel, b: BoardModel) {
   p.text('Fly through rings', x + 48, yy, 30, C.ink, 'left', 600);
   p.text(pr.rings.completed ? `best ${fmt(pr.rings.best ?? 0)}` : pr.rings.runs ? 'not finished yet' : 'not tried', x + w - 40, yy, 30, pr.rings.completed ? C.green : C.muted, 'right', 600, MONO); yy += 40;
   p.text(`${pr.rings.runs} runs · ${pr.rings.completed} finished${pr.rings.last ? ` · last ${fmt(pr.rings.last)}` : ''}`, x + 48, yy, 26, C.muted, 'left', 500); yy += 44;
-  p.text('10 more rooms come with the real building', x + 48, yy, 26, '#5f7384', 'left', 500); yy += 66;
+  p.text(b.m.missionNote ?? '10 more rooms come with the real building', x + 48, yy, 26, '#5f7384', 'left', 500); yy += 66;
 
   p.text('Current task', x + 32, yy, 32, C.ink, 'left', 700); yy += 46;
-  const task = !pr.rings.runs ? 'Go to the Rings room on floor 1 and fly the course. The stairs are on the east side of the lobby.'
+  const task = !pr.rings.runs ? b.m.task ?? 'Go to the Rings room on floor 1 and fly the course. The stairs are on the east side of the lobby.'
     : !pr.rings.completed ? 'Finish the rings course without crashing. Normal mode is gentler; switch with M.'
       : `Beat your best time (${fmt(pr.rings.best ?? 0)}). Try Sport mode, or Manual if you are brave.`;
   yy = p.para(task, x + 48, yy, w - 90, 28, '#c8d6e2') + 30;
@@ -242,6 +251,6 @@ function building(p: Panel, b: BoardModel) {
   p.text('Try a model right now (only in this browser)', x + 32, yy, 38, C.ink, 'left', 700); yy += 30;
   if (b.canPickFile && !b.vr) p.button('model:load', 'Load a .glb from this computer…', x + 32, yy, 620, 88, 'primary');
   else yy = p.para(b.vr ? 'Take the headset off and use the PC page to load a file.' : 'File loading is not available here.', x + 48, yy + 40, w - 120, 28, C.muted);
-  if (bd.source === 'dropped') p.button('model:clear', 'Back to the placeholder', x + 680, yy, 520, 88);
+  if (bd.source === 'dropped') p.button('model:clear', 'Back to the school', x + 680, yy, 520, 88);
 }
 
