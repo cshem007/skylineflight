@@ -83,7 +83,7 @@ export class Guide {
 function smooth(p: Pt[]) { let q = p; for (let k = 0; k < 3; k++) q = q.map((v, i) => i && i < q.length - 1 ? v.clone().multiplyScalar(2).add(q[i - 1]).add(q[i + 1]).multiplyScalar(0.25) : v); return q; }
 function arrow() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; g.lineWidth = 22; g.lineCap = g.lineJoin = 'round';
-  for (const [w, s] of [[34, 'rgba(4,18,26,.55)'], [20, '#ffb020']] as [number, string][]) { g.lineWidth = w; g.strokeStyle = s; g.beginPath(); g.moveTo(26, 86); g.lineTo(64, 44); g.lineTo(102, 86); g.stroke(); }
+  for (const [w, s] of [[34, 'rgba(4,18,26,.55)'], [20, '#ff4a1c']] as [number, string][]) { g.lineWidth = w; g.strokeStyle = s; g.beginPath(); g.moveTo(26, 86); g.lineTo(64, 44); g.lineTo(102, 86); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function push(h: [number, number][], v: [number, number]) { let i = h.push(v) - 1; while (i) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } }
