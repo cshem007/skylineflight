@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Drone Academy for teachers</title>
+  <meta name="description" content="Open a class, give your students the code, and see what every student has learned.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&display=swap">
+  <script>
+    // The pilot saves under names of its own ("pilot:..."), also what the shared modules save, so it never touches the simulator's progress or settings.
+    // It stands here, before every module, because a module may read a setting while it loads.
+    (() => {
+      const S = Storage.prototype, own = s => { try { return s === localStorage; } catch { return false; } };
+      for (const f of ['getItem', 'setItem', 'removeItem']) { const was = S[f]; S[f] = function (k, ...v) { return was.call(this, own(this) ? 'pilot:' + k : k, ...v); }; }
+    })();
+  </script>
+</head>
+<body>
+  <main id="app"></main>
+  <noscript>This page needs JavaScript.</noscript>
+  <script type="module" src="/src/pilot/class/teacher.ts"></script>
+</body>
+</html>

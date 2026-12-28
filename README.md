@@ -174,6 +174,16 @@ What works now (Stage 1 groundwork, on a placeholder building until the real mod
 
 Plan: `docs/academy-plan.md` (PR #1).
 
+## Drone Academy for schools (pilot)
+
+`pilot/` is a trial version for schools and drone teachers, on its own page next to `academy.html`. It is a copy (`src/pilot/`, `public/pilot/`), so changing it does not change the academy, and changing the academy does not change it. Saved progress is separate too: every key it stores starts with `pilot:`. Both still use the shared flight, input, mission and drone code in `src/`.
+
+- **A course of 12 lessons** (`src/pilot/course.ts`): the start page asks for a name and one button starts the next lesson in its room. One to three stars per lesson, nothing is locked, a licence to print after the last one. Star times are estimates from an autopilot, still to be tuned with real students.
+- **Feedback in the air:** on a ring course your best run flies next to you as a ghost and every ring says how far ahead or behind you are; walls make a bump you hear and feel.
+- **For teachers** (`pilot/teacher.html`, `src/pilot/class/`): open a class, students type its code, and their stars, crashes and calls for help show up live. No account and no server of ours: WebRTC from the student to the teacher, results saved in the teacher's browser, export as CSV. Students are never connected to each other. Where a network blocks this, students copy their results and the teacher pastes them. Not solved: progress stays on the computer a student used, and public meeting points limit how many students of one school can join at once.
+- **Hebrew and English** (`src/pilot/lang/`): a button on both pages, or `?lang=he` / `?lang=en`. The code keeps its English texts and `he.ts` holds the Hebrew for each; screens read from the right. Program text stays Python. A text with no Hebrew yet shows in English and is listed in `__missing` in the browser console.
+- **Tests** (dev server on port 5199): `node tools/pilot/rooms.mjs`, `course.mjs`, `class.mjs`, `hebrew.mjs`. Nothing has been tested on a real Quest, with a real controller, or by students yet.
+
 ## A living city and a smooth picture
 
 - `src/life.ts`: cars, vans and buses that keep distance, give way at junctions and stop at red; people who stay on pavements and footpaths, wait at the kerb and cross on the stripes while cars brake for them; birds that scatter from the drone, boats, an airship, a helicopter, an airliner, steam, moving leaves and water. Headlights at night.
