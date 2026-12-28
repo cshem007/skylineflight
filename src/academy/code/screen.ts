@@ -75,10 +75,10 @@ export class CodeScreen {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000); this.last = now; this.keys.update(dt);
     const p = this.panel, g = p.g, L = LEVELS[this.s.level], text = this.s.mode === 'text'; p.begin(); g.fillStyle = C.bg; g.fillRect(0, 0, W, H); g.strokeStyle = C.line; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8);
     // top bar
-    p.text('CODE A DRONE', 44, 82, 44, C.cyan, 'left', 700, MONO); LEVELS.forEach((_, i) => { p.button(`level ${i}`, `${i + 1}${this.s.done[i] ? ' ✓' : ''}`, 470 + i * 112, 30, 100, 72, i === this.s.level ? 'primary' : 'normal', 32); });
+    p.text('Code a drone', 44, 82, 48, C.ink, 'left', 700); LEVELS.forEach((_, i) => { p.button(`level ${i}`, `${i + 1}${this.s.done[i] ? ' ✓' : ''}`, 470 + i * 112, 30, 100, 72, i === this.s.level ? 'on' : 'normal', 32); });
     p.button('mode blocks', 'Blocks', 1010, 30, 180, 72, text ? 'normal' : 'on', 32); p.button('mode text', 'Text', 1200, 30, 150, 72, text ? 'on' : 'normal', 32); if (this.go.other) p.button('other', this.go.other.label, 1390, 30, 470, 72, 'ghost', 28); p.button('close', '✕', 1880, 30, 124, 72, 'normal', 38);
     // goal and map
-    p.card(40, 128, 560, 984); p.text(L.name, 72, 186, 38, C.ink, 'left', 700); let y = p.para(L.goal, 72, 234, 500, 28, '#c8d6e2', 1.32); y = p.para(L.tip, 72, y + 8, 500, 25, C.amber, 1.3); this.map(64, y - 8, 512, 1096 - y);
+    p.card(40, 128, 560, 984); p.text(L.name, 72, 186, 38, C.ink, 'left', 700); let y = p.para(L.goal, 72, 234, 500, 28, '#dfe3e8', 1.32); y = p.para(L.tip, 72, y + 8, 500, 25, C.amber, 1.3); this.map(64, y - 8, 512, 1096 - y);
     // program and what to make it with
     let lines = 0; try { lines = size(parse(this.s.src[this.s.level])); } catch { lines = this.s.src[this.s.level].split('\n').filter(l => l.trim()).length; }
     const err = this.report?.line ?? null, err2 = text ? this.text.error : null;
@@ -86,7 +86,7 @@ export class CodeScreen {
     else { this.blocks.draw(p, 630, 128, 690, 858, err); this.palette(1346, 128); }
     // bottom bar: message, run
     const bad = this.report && !this.report.ok, live = text && this.text.error && this.text.error.line !== this.text.r + 1 ? this.text.error : null, head = this.report ? this.report.title : live ? `Line ${live.line}` : null, body = this.report ? this.report.text : live ? live.message : this.note || (this.solved === LEVELS.length ? 'All four programs work. You can still improve them: fewer lines, less time.' : text ? 'Type here or on your keyboard. Ctrl + Enter runs the program.' : 'Click a block to add it, or drag it. Click a block in your program to change it.');
-    if (head) { p.text(head, 640, 1040, 32, bad || live ? '#ff8a8a' : C.green, 'left', 700); p.para(body, 640, 1078, 720, 25, '#c8d6e2', 1.2); } else p.para(body, 640, 1046, 720, 28, this.note ? C.amber : C.muted, 1.25);
+    if (head) { p.text(head, 640, 1040, 32, bad || live ? '#ff8a8a' : C.green, 'left', 700); p.para(body, 640, 1078, 720, 25, '#dfe3e8', 1.2); } else p.para(body, 640, 1046, 720, 28, this.note ? C.amber : C.muted, 1.25);
     p.text(`${lines} / ${L.max}`, 1440, 1050, 34, lines > L.max ? C.amber : C.ink, 'center', 700, MONO); p.text('lines', 1440, 1084, 24, C.muted, 'center', 500);
     p.button('undo', 'Undo', 1510, 1012, 110, 86, 'normal', 28); p.button('reset', now - this.sure < 3000 && this.sure ? 'Sure?' : 'Start over', 1632, 1012, 156, 86, 'normal', 27); p.button('run', '▶ Fly it', 1800, 1012, 208, 86, 'primary', 38);
     this.blocks.ghost(p); p.end();
@@ -105,14 +105,14 @@ export class CodeScreen {
   /** The room from above, start at the bottom, forward is up. */
   private map(x: number, y: number, w: number, h: number) {
     const p = this.panel, g = p.g, L = LEVELS[this.s.level], wall = 'wall' in L.land, f0 = -50, f1 = wall ? 640 : 520, r0 = -100, r1 = 300, k = Math.min((w - 50) / (r1 - r0), (h - 44) / (f1 - f0)), ox = x + 50 + (w - 50 - (r1 - r0) * k) / 2, X = (r: number) => ox + (r - r0) * k, Y = (f: number) => y + 10 + (f1 - f) * k;
-    g.save(); g.fillStyle = '#050c13'; g.fillRect(X(r0), Y(f1), (r1 - r0) * k, (f1 - f0) * k); g.lineWidth = 2;
-    for (let r = r0; r <= r1; r += 50) { g.strokeStyle = r % 100 ? '#0e202c' : '#1c3a4b'; g.beginPath(); g.moveTo(X(r), Y(f0)); g.lineTo(X(r), Y(f1)); g.stroke(); if (r % 100 === 0) p.text(String(r), X(r), Y(f0) + 26, 20, C.muted, 'center', 500, MONO); }
-    for (let f = f0; f <= f1; f += 50) { g.strokeStyle = f % 100 ? '#0e202c' : '#1c3a4b'; g.beginPath(); g.moveTo(X(r0), Y(f)); g.lineTo(X(r1), Y(f)); g.stroke(); if (f % 100 === 0) p.text(String(f), X(r0) - 10, Y(f) + 7, 20, C.muted, 'right', 500, MONO); }
+    g.save(); g.fillStyle = '#0c0e12'; g.fillRect(X(r0), Y(f1), (r1 - r0) * k, (f1 - f0) * k); g.lineWidth = 2;
+    for (let r = r0; r <= r1; r += 50) { g.strokeStyle = r % 100 ? '#1a1e25' : '#343a45'; g.beginPath(); g.moveTo(X(r), Y(f0)); g.lineTo(X(r), Y(f1)); g.stroke(); if (r % 100 === 0) p.text(String(r), X(r), Y(f0) + 26, 20, C.muted, 'center', 500, MONO); }
+    for (let f = f0; f <= f1; f += 50) { g.strokeStyle = f % 100 ? '#1a1e25' : '#343a45'; g.beginPath(); g.moveTo(X(r0), Y(f)); g.lineTo(X(r1), Y(f)); g.stroke(); if (f % 100 === 0) p.text(String(f), X(r0) - 10, Y(f) + 7, 20, C.muted, 'right', 500, MONO); }
     if (wall && 'wall' in L.land) { const [a, b] = L.land.wall, W0 = 606; g.fillStyle = '#6a8294'; g.fillRect(X(r0), Y(W0 + 14), (r1 - r0) * k, 14 * k); p.text('wall', X(200), Y(W0) + 26, 22, C.muted, 'center', 600); g.fillStyle = 'rgba(255,176,32,.4)'; g.fillRect(X(-80), Y(W0 - a), 160 * k, (b - a) * k); g.fillStyle = 'rgba(63,208,255,.25)'; g.fillRect(X(-10), Y(L.shift!), 20 * k, L.shift! * k); }
-    else if ('f' in L.land) { const c = [X(L.land.r), Y(L.land.f)]; g.strokeStyle = C.amber; g.lineWidth = 5; g.beginPath(); g.arc(c[0], c[1], 38 * k, 0, 7); g.stroke(); p.text('H', c[0], c[1] + 11, 30, C.amber, 'center', 700); }
+    else if ('f' in L.land) { const c = [X(L.land.r), Y(L.land.f)]; g.strokeStyle = '#ffc93c'; g.lineWidth = 5; g.beginPath(); g.arc(c[0], c[1], 38 * k, 0, 7); g.stroke(); p.text('H', c[0], c[1] + 11, 30, '#ffc93c', 'center', 700); }
     const t = this.report?.trace ?? []; if (t.length > 1) { g.strokeStyle = this.report!.ok ? C.green : '#ff8a8a'; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); t.forEach(([f, r], i) => i ? g.lineTo(X(r), Y(f)) : g.moveTo(X(r), Y(f))); g.stroke(); const e = t[t.length - 1]; g.fillStyle = g.strokeStyle; g.beginPath(); g.arc(X(e[1]), Y(e[0]), 9, 0, 7); g.fill(); }
     const s = [X(0), Y(this.report && t.length ? this.report.from : 0)]; g.fillStyle = C.cyan; g.beginPath(); g.moveTo(s[0], s[1] - 22); g.lineTo(s[0] + 15, s[1] + 14); g.lineTo(s[0], s[1] + 6); g.lineTo(s[0] - 15, s[1] + 14); g.fill();
-    L.marks.forEach((m, i) => { g.fillStyle = C.cyan; g.beginPath(); g.arc(X(m.r), Y(m.f), 19, 0, 7); g.fill(); p.text(String(i + 1), X(m.r), Y(m.f) + 9, 26, '#04131c', 'center', 700); p.text(`${m.h} high`, X(m.r) + 28, Y(m.f) + (L.marks.some(q => q.h !== HOVER) ? 8 : -14), 21, C.ink, 'left', 600); });
+    L.marks.forEach((m, i) => { g.fillStyle = C.cyan; g.beginPath(); g.arc(X(m.r), Y(m.f), 19, 0, 7); g.fill(); p.text(String(i + 1), X(m.r), Y(m.f) + 9, 26, '#14161b', 'center', 700); p.text(`${m.h} high`, X(m.r) + 28, Y(m.f) + (L.marks.some(q => q.h !== HOVER) ? 8 : -14), 21, C.ink, 'left', 600); });
     g.restore();
   }
 }

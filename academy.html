@@ -7,7 +7,7 @@
   <meta name="description" content="Indoor FPV drone school: walk the building, fly missions in the rooms. PC and Meta Quest.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
 </head>
 <body>
   <canvas id="gl" aria-label="First-person view"></canvas>
@@ -15,29 +15,23 @@
   <div id="fade" aria-hidden="true"></div>
 
   <main id="menu">
-    <header class="top">
-      <div class="brand"><svg class="mark" width="30" height="30" viewBox="4 6 56 56" aria-hidden="true"><path d="M8 62V50h10v-8h11v12h7V38h11v9h9v15z" fill="#ffb020"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.500 12h18M37.500 12h18M17.500 12v4l9 5M46.500 12v4l-9 5"/></g><circle cx="32" cy="23" r="8" fill="#fff"/><circle cx="32" cy="23" r="3" fill="#07121b"/></svg><b>DRONE ACADEMY</b><span>indoor FPV school</span></div>
-      <div class="time"><div id="clock">--:--:--</div><div id="date"></div></div>
-    </header>
+    <div class="time"><div id="clock">--:--</div><div id="date"></div></div>
 
     <section class="panel">
-      <div class="eyebrow">Detected device · <span id="device">PC</span></div>
-      <h1>The school is opening</h1>
-      <p class="lede">You start in your home room. The whiteboard has the map: click a room to go there. Walk to the Rings room on floor 1 and fly the course, or free fly in the lobby.</p>
+      <h1>Drone Academy</h1>
+      <p class="lede">Walk through the school, take a drone out of your bag and fly it.</p>
       <div id="loading" class="loading">
         <div class="bar"><i id="bar"></i></div>
         <div id="loadmsg">Starting</div>
       </div>
       <div id="start" class="start" hidden>
-        <button id="enter" type="button" class="primary">Enter the academy</button>
+        <button id="enter" type="button" class="primary">Start</button>
         <button id="vr" type="button" hidden>Enter VR</button>
       </div>
       <p id="warn" class="note warn" hidden></p>
-      <p class="note">The school, built from its Matterport scans · <a href="./">Skyline city sim</a></p>
-    </section>
-
-    <aside class="controls">
-      <div>
+      <details>
+        <summary>Keys</summary>
+        <div class="controls">
       <div class="ctitle">Walking</div>
       <div class="row"><kbd>W A S D</kbd><span>walk</span></div>
       <div class="row"><kbd>Mouse / arrows</kbd><span>look · no mouse needed</span></div>
@@ -46,16 +40,18 @@
       <div class="row"><kbd>F</kbd><span>fly: the room's mission, or free flight</span></div>
       <div class="row"><kbd>G</kbd><span>arrows on the floor to the next room</span></div>
       <div class="row"><kbd>M</kbd><span>tablet: map, profile, controllers</span></div>
-      </div><div>
       <div class="ctitle">Flying</div>
       <div class="row"><kbd>W S / A D</kbd><span>throttle · yaw (Mode 2)</span></div>
       <div class="row"><kbd>↑ ↓ ← →</kbd><span>pitch · roll</span></div>
       <div class="row"><kbd>Enter</kbd><span>take off · land · reset</span></div>
       <div class="row"><kbd>M</kbd><span>flight mode (Normal · Sport · Manual)</span></div>
       <div class="row"><kbd>Esc</kbd><span>pause menu · back to walking</span></div>
-      </div>
+      <div class="ctitle">In the headset</div>
       <div class="row"><kbd>Quest</kbd><span>stick: teleport and turn · A use · X fly · Y tablet · trigger click</span></div>
-    </aside>
+        </div>
+      </details>
+      <p class="note"><span id="about">The school, built from its Matterport scans.</span> <a href="./">Skyline city sim</a></p>
+    </section>
   </main>
   <script type="module" src="/src/academy/main.ts"></script>
 </body>

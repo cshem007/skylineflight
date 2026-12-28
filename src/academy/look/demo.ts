@@ -93,9 +93,9 @@ function goalInfo(): WalkView['goal'] {
 const fmtT = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 function lobby(): LobbyModel {
   const d = BAG[bag], p = walker.feet;
-  return { m: man, floor, you: { x: p.x, z: p.z, yaw: walker.yaw, floor: floorAt(man, p.y).id }, pilot: { name: 'Pilot', place: `${spaceAt(man, p.x, p.y, p.z)?.name.replace(/,.*| \(home\)/g, '') ?? 'School'}, floor ${floorAt(man, p.y).id}`, picture: pics.face, flights: stats.flights, minutes: Math.round(stats.sec / 60), crashes: stats.crashes },
-    drone: { name: d.name, cls: d.cls, picture: pics.drones[bag], checks: [['Battery', true, '100%'], ['Props', true, '4 of 4'], ['Radio', true, 'linked'], ['Goggles', true, 'ready']] },
-    missions: MISSIONS.map(c => c.n === 8 ? { ...c, space: 'rings', state: stats.best ? 'done' : 'ready', best: stats.best ? fmtT(stats.best) : null } : { ...c, space: null, state: 'soon' }), sel };
+  return { m: man, mapped: null, room: 'rings', way: false, pages: false, floor, you: { x: p.x, z: p.z, yaw: walker.yaw, floor: floorAt(man, p.y).id }, pilot: { name: 'Pilot', place: `${spaceAt(man, p.x, p.y, p.z)?.name.replace(/,.*| \(home\)/g, '') ?? 'School'}, floor ${floorAt(man, p.y).id}`, picture: pics.face, flights: stats.flights, minutes: Math.round(stats.sec / 60), crashes: stats.crashes },
+    drone: { name: d.name, cls: d.cls, picture: pics.drones[bag], note: { text: 'Ready to fly', kind: 'ok' } },
+    missions: MISSIONS.map(c => ({ ...c, rooms: c.n === 8 ? [{ id: 'rings', name: 'Hall rings', floor: 3, best: stats.best ? fmtT(stats.best) : null, done: !!stats.best, here: false }] : [] })), sel };
 }
 function walkView(): WalkView {
   const p = walker.feet, f = floorAt(man, p.y).id, sp = spaceAt(man, p.x, p.y, p.z), g = goalInfo();
