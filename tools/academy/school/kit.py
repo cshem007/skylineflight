@@ -13,11 +13,12 @@ class Mat:
 
 class Geo:
     """Indexed triangles per material. uv is in metres divided by the material's tile size."""
-    def __init__(s): s.m = {}; s.col = []            # col: (verts, faces) for the COL_ mesh
+    def __init__(s): s.m = {}; s.col = []; s.part = None; s.doors = {}; s.shut = []; s.lifts = []      # col: (verts, faces) for the COL_ mesh. part: name of the moving piece being drawn (a door leaf), its own node in the file
     def add(s, mat, P, N, UV, F):
-        d = s.m.setdefault(mat.name, dict(mat=mat, P=[], N=[], UV=[], F=[], n=0))
+        d = s.m.setdefault(mat.name if s.part is None else (s.part, mat.name), dict(mat=mat, part=s.part, P=[], N=[], UV=[], F=[], n=0))
         P = np.asarray(P, float); d['P'].append(P); d['N'].append(np.broadcast_to(np.asarray(N, float), P.shape)); d['UV'].append(np.asarray(UV, float)); d['F'].append(np.asarray(F, int) + d['n']); d['n'] += len(P)
-    def collide(s, P, F): s.col.append((np.asarray(P, float), np.asarray(F, int)))
+    def collide(s, P, F):
+        if s.part is None: s.col.append((np.asarray(P, float), np.asarray(F, int)))      # a moving piece gets its collision from the game
     def grid(s, mat, o, u, v, us, vs, skip=None, uv0=(0, 0), fit=False, solid=True, uvf=None):
         """Rectangle at o spanned by unit vectors u, v; us/vs are the cut positions. Normal = u x v."""
         o, u, v = (np.asarray(a, float) for a in (o, u, v)); us, vs = np.asarray(us, float), np.asarray(vs, float); nu, nv = len(us), len(vs)
@@ -168,7 +169,9 @@ def write_glb(path, g, exposure=1.0, floor=.03):
         if norm: e['normalized'] = True
         if mm: e['min'] = a.min(0).tolist(); e['max'] = a.max(0).tolist()
         J['accessors'].append(e); return len(J['accessors']) - 1
-    def node(name, prim): J['meshes'].append(dict(name=name, primitives=[prim])); J['nodes'].append(dict(name=name, mesh=len(J['meshes']) - 1)); J['scenes'][0]['nodes'].append(len(J['nodes']) - 1)
+    kids = {}
+    def node(name, prim, part=None):
+        J['meshes'].append(dict(name=name, primitives=[prim])); J['nodes'].append(dict(name=name, mesh=len(J['meshes']) - 1)); (J['scenes'][0]['nodes'] if part is None else kids.setdefault(part, [])).append(len(J['nodes']) - 1)
     def light(d):
         m = d['mat']; E = d['E'] * exposure; E = floor + E; E = np.where(E > .8, .8 + .2 * np.tanh((E - .8) / .2), E)          # soft shoulder, no burnt whites
         if m.glow: E = np.full_like(E, m.glow)
@@ -178,13 +181,14 @@ def write_glb(path, g, exposure=1.0, floor=.03):
     index = lambda F: acc(F.reshape(-1).astype('<u4'), 5125, 'SCALAR', 34963)
     material = lambda name, color, alpha=1.0: dict(name=name, extensions={'KHR_materials_unlit': {}}, pbrMetallicRoughness=dict(baseColorFactor=[*color, alpha], metallicFactor=0, roughnessFactor=.9))
     plain = lambda m: m.img is None and not m.blend
-    for far in (False, True):                                      # everything of one colour goes into one mesh, its colour in the vertices: one draw call instead of seventy
-        ds = [d for d in g.m.values() if plain(d['mat']) and bool(d['mat'].far) == far]
+    J['materials'].append(material('plain', (1, 1, 1))); PLAIN = 0
+    for far, part in [(False, None), (True, None)] + [(False, k) for k in g.doors]:                                      # everything of one colour goes into one mesh, its colour in the vertices: one draw call instead of seventy
+        ds = [d for d in g.m.values() if plain(d['mat']) and bool(d['mat'].far) == far and d['part'] == part]
         if not ds: continue
-        n = np.cumsum([0] + [len(d['P']) for d in ds]); F = np.concatenate([d['F'] + k for d, k in zip(ds, n)]); J['materials'].append(material('plain', (1, 1, 1))); tris += len(F)
-        node('FAR_plain' if far else 'plain', dict(attributes=dict(POSITION=acc(np.concatenate([d['P'] for d in ds]).astype('<f4'), 5126, 'VEC3', 34962, mm=True), COLOR_0=colour(np.concatenate([light(d) * np.array(d['mat'].color) for d in ds]))), indices=index(F), material=len(J['materials']) - 1))
-    for name, d in g.m.items():
-        m = d['mat']
+        n = np.cumsum([0] + [len(d['P']) for d in ds]); F = np.concatenate([d['F'] + k for d, k in zip(ds, n)]); tris += len(F)
+        node('FAR_plain' if far else 'plain' if part is None else part + '_plain', dict(attributes=dict(POSITION=acc(np.concatenate([d['P'] for d in ds]).astype('<f4'), 5126, 'VEC3', 34962, mm=True), COLOR_0=colour(np.concatenate([light(d) * np.array(d['mat'].color) for d in ds]))), indices=index(F), material=PLAIN), part)
+    for d in g.m.values():
+        m, name = d['mat'], d['mat'].name
         if plain(m): continue
         mat = material(name, m.color, m.blend or 1.0)
         if m.blend: mat['alphaMode'] = 'BLEND'
@@ -193,7 +197,8 @@ def write_glb(path, g, exposure=1.0, floor=.03):
             J['images'].append(dict(bufferView=view(o.getvalue()), mimeType='image/png' if alpha else 'image/jpeg')); J['textures'].append(dict(sampler=0, source=len(J['images']) - 1)); mat['pbrMetallicRoughness']['baseColorTexture'] = dict(index=len(J['textures']) - 1)
             if alpha: mat['alphaMode'] = 'MASK'; mat['alphaCutoff'] = .5
         J['materials'].append(mat); at = dict(POSITION=acc(d['P'].astype('<f4'), 5126, 'VEC3', 34962, mm=True), TEXCOORD_0=acc(d['UV'].astype('<f4'), 5126, 'VEC2', 34962), COLOR_0=colour(light(d)))
-        node(('FAR_' if m.far else '') + name, dict(attributes=at, indices=index(d['F']), material=len(J['materials']) - 1)); tris += len(d['F'])
+        node(('FAR_' if m.far else '' if d['part'] is None else d['part'] + '_') + name, dict(attributes=at, indices=index(d['F']), material=len(J['materials']) - 1), d['part']); tris += len(d['F'])
+    for k, c in kids.items(): J['nodes'].append(dict(name=k, children=c)); J['scenes'][0]['nodes'].append(len(J['nodes']) - 1)
     V, F, n = [], [], 0
     for v, f in g.col: V.append(v); F.append(f + n); n += len(v)
     V, F = np.concatenate(V), np.concatenate(F); node('COL_building', dict(attributes=dict(POSITION=acc(V.astype('<f4'), 5126, 'VEC3', 34962, mm=True)), indices=acc(F.reshape(-1).astype('<u4'), 5125, 'SCALAR', 34963)))

@@ -28,10 +28,20 @@ export interface Space {
   id: string; name: string; kind: 'room' | 'hall'; floor: number; bounds: Bounds;
   door?: Door; spawn: Spot; pad?: Spot; whiteboard?: Whiteboard;
   mission?: string; rings?: Ring[]; freeFly?: boolean;
+  /** Rooms with more than the ring course: gate middles for lasers and trivia, places where people sit for the rescue. */
+  lasers?: Spot[]; trivia?: Ring[]; rescue?: Spot[];
+  /** Where the room's standing screen goes, when the game should not look for a place next to the door. yaw: the way the screen looks (0 = south). */
+  screen?: Spot;
   /** True shape [x, z][] for the map, when the space is not a rectangle, and where its name goes. */
   outline?: [number, number][]; label?: [number, number];
 }
-export interface Stairs { id: string; name: string; from: number; to: number; bounds: Bounds; up: 'north' | 'south' | 'east' | 'west'; }
+export interface Stairs { id: string; name: string; from: number; to: number; bounds: Bounds; up: 'north' | 'south' | 'east' | 'west'; /** Where you walk, bottom to top: [x, y, z][]. */ path?: [number, number, number][]; }
+/** A door leaf the game swings: node = its name in the model, drawn in the open pose. along = direction from the hinge when shut, open = turn from shut to open, radians. */
+export interface DoorLeaf { room: string; node: string; hinge: [number, number]; y: number; along: [number, number]; open: number; w: number; h: number; }
+/** A door that stays shut because nobody scanned the room behind it. yaw: the way its face looks. */
+export interface ShutDoor { name: string; x: number; y: number; z: number; yaw: number; w: number; h: number; }
+/** Standing place in front of an elevator door. yaw: away from the door. */
+export interface Lift { floor: number; x: number; z: number; yaw: number; /** Its standing screen: what is on which floor. */ screen?: Spot; }
 export interface Railing { floor: number; from: [number, number]; to: [number, number]; }
 export interface Sign { text: string; x: number; y: number; z: number; yaw: number; }
 
@@ -44,6 +54,7 @@ export interface Manifest {
   model: ModelRef | null;
   floors: Floor[]; footprint: Bounds; roofY: number; home: string;
   spaces: Space[]; stairs: Stairs[]; railings: Railing[]; signs: Sign[];
+  doors?: DoorLeaf[]; shut?: ShutDoor[]; lifts?: Lift[];
   /** An outdoor scan: terrain, trees, fence, sky, wind and outdoor flight rules (see outdoor.ts). */
   outdoor?: Outdoor;
 }

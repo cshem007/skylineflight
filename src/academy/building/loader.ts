@@ -4,6 +4,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildPlaceholder } from './placeholder';
 import type { Manifest } from './manifest';
+import { dark } from './dark';
 import type { DroppedModel } from './store';
 
 // Where the building comes from, in this order:
@@ -73,7 +74,7 @@ export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, on
     const mm = o as THREE.Mesh; if (!mm.isMesh) return;
     if (isCollisionNode(mm)) { marked.push(mm); mm.visible = false; return; }
     n++; t += tris(mm); visible.push(mm);
-    for (const mat of (Array.isArray(mm.material) ? mm.material : [mm.material])) { mat.side = THREE.DoubleSide; if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) mat.toneMapped = false; /* baked light is already display-ready */ const ms = mat as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8; }
+    for (const mat of (Array.isArray(mm.material) ? mm.material : [mm.material])) { mat.side = THREE.DoubleSide; dark.patch(mat); if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) mat.toneMapped = false; /* baked light is already display-ready */ const ms = mat as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8; }
   });
   const collision = marked.length ? marked : visible;
   return {

@@ -1,0 +1,28 @@
+import * as THREE from 'three';
+import { Mission } from '../../missions';
+import type { FlightModel } from '../../flight';
+
+/** What a mission inside a room gets to see each frame. */
+export type RoomEnv = { fm: FlightModel };
+export type Kind = 'rings' | 'lasers' | 'trivia' | 'rescue';
+/** Words for the screens and menus. */
+export const KINDS: Record<Kind, { name: string; goal: string }> = {
+  rings: { name: 'Fly through rings', goal: 'Fly through the rings in order' },
+  lasers: { name: 'Avoid the lasers', goal: 'Pass every laser gate. Three touches and the alarm goes off' },
+  trivia: { name: 'Drone trivia', goal: 'Read the question, fly through the right answer' },
+  rescue: { name: 'Search and rescue', goal: 'The lights are out. Find 3 people, then land where you started' }
+};
+
+export abstract class RoomMission extends Mission {
+  abstract readonly kind: Kind;
+  /** The room is dark; the drone has a lamp. */
+  readonly dark: boolean = false;
+  /** Called when a run ends. best: how to write this result, lower: a smaller score is better. */
+  onDone: ((success: boolean, score: number, text: string, lower: boolean) => void) | null = null;
+}
+export const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), toneMapped: false, transparent: o < 1, opacity: o, depthWrite: o >= 1, side: THREE.DoubleSide });
+export const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+/** Ways through a row of gates: each looks along the course, from the one before to the one after. */
+export function facing(at: THREE.Vector3[], start: THREE.Vector3) {
+  return at.map((p, i) => { const a = i ? at[i - 1] : start, b = at[i + 1] ?? p.clone().add(p).sub(a); return b.clone().sub(a).setY(0).normalize(); });
+}
