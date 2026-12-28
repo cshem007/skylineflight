@@ -49,6 +49,14 @@ export class Physics {
     this.world.step();
   }
 
+  /** A door leaf: a box that can be moved and switched off while it swings. */
+  addDoor(w: number, h: number) { return this.world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, 0.022).setFriction(0.5).setRestitution(0.1).setCollisionGroups(groups(G_STATIC, 0xffff))); }
+  /** Is there room for an upright body (radius r, from 0.25 m above y to the top) here? Doors do not count: they open. */
+  standFree(x: number, y: number, z: number, r = 0.24, top = 1.7) {
+    const half = (top - 0.25) / 2 - r;
+    return !this.world.intersectionWithShape({ x, y: y + 0.25 + r + half, z }, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Capsule(half, r), undefined, groups(0xffff, G_STATIC), undefined, undefined, c => c.handle === this.building.handle);
+  }
+
   setDroneRadius(r: number) { this.world.removeCollider(this.droneCol, false); this.droneCol = this.world.createCollider(RAPIER.ColliderDesc.ball(r).setRestitution(0.25).setFriction(0.3).setCollisionGroups(groups(G_DRONE, G_STATIC)), this.drone); }
 
   /** Distance to the building along a ray, or Infinity. */

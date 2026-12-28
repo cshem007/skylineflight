@@ -2,6 +2,8 @@
 
 `academy.html` opens the real school: `building-school.json` + `models/school.glb`, built from the two Matterport scans by
 `python3 tools/academy/school/build.py` (measurements: `tools/academy/school/MEASURED.md`). Do not edit those two by hand.
+The ring courses are in `tools/academy/school/courses.py`. `node tools/academy/test/rooms.mjs` (with `npm run dev -- --port 5199` running)
+walks into every room, flies every course and tries every door.
 
 `academy.html?building=placeholder` opens the older placeholder school, which is generated from `building.json`. The rest of this
 page is about that file and about trying other models.
@@ -59,8 +61,12 @@ mission pad), stairs, signs, free-fly zones and the home room. The code does not
 | `floors` | `{ id, name, y }`, y = floor height in metres |
 | `footprint`, `roofY` | Outline `[x0, z0, x1, z1]` and roof height (placeholder only) |
 | `home` | Space id where you start |
-| `spaces` | Rooms and halls: `id, name, kind ("room" / "hall"), floor, bounds [x0, z0, x1, z1]`, `door {x, z, width}`, `spawn {x, z, yaw}`, optional `pad {x, z}` (launch pad), `whiteboard {x, y, z, yaw, width}`, `mission`, `rings [{x, z, h}]`, `freeFly` |
+| `spaces` | Rooms and halls: `id, name, kind ("room" / "hall"), floor, bounds [x0, z0, x1, z1]`, `door {x, z, width}`, `spawn {x, z, yaw}`, optional `pad {x, z}` (launch pad), `whiteboard {x, y, z, yaw, width}`, `mission`, `rings [{x, z, h}]` (without `r` they take the player's ring size), `screen`, `freeFly` |
 | `stairs` | `{ id, name, from, to, bounds, up }` (`up` = north / south / east / west) |
+| `doors` | Door leaves that open: `room`, `node` (the leaf in the model, drawn open), `hinge [x, z]`, `along` (hinge to handle when shut), `open` (radians), `w`, `h` |
+| `shut` | Doors that stay shut because the room was not scanned: `name, x, y, z, yaw, w, h`. The game hangs a sign on them |
+| `lifts` | Standing place in front of each elevator door: `floor, x, z, yaw`, and its `screen` |
+| `stairs[].path` | Where you walk on the stairs, bottom to top. The floor arrows use it |
 | `railings`, `signs` | Placeholder decoration |
 
 Units are metres. North is −Z. `yaw` is the direction you face: 0 = north, 1.5708 = west, 3.1416 = south.

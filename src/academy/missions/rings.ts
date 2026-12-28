@@ -11,6 +11,7 @@ type Env = { fm: FlightModel };
 
 const CYAN = 0x3fd0ff, AMBER = 0xffb020, GREEN = 0x5be38c;
 const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), toneMapped: false, transparent: o < 1, opacity: o, depthWrite: o >= 1, side: THREE.DoubleSide });
+const TUBE = 0.02;      // the ring's own thickness; r is the free opening
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
 function number(n: number) {
@@ -18,7 +19,7 @@ function number(n: number) {
   g.fillStyle = '#FFB020'; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill();
   g.font = '700 66px "JetBrains Mono", monospace'; g.fillStyle = '#04121a'; g.textAlign = 'center'; g.fillText(String(n), 64, 86);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false })); s.scale.setScalar(0.32); return s;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false })); s.scale.setScalar(0.18); return s;
 }
 
 export class RingsMission extends Mission {
@@ -30,7 +31,7 @@ export class RingsMission extends Mission {
   onDone: ((success: boolean, time: number) => void) | null = null;
 
   /** ground: the floor height under a ring (for its pole). */
-  constructor(defs: RingDef[], private start: THREE.Vector3, private ground: number | ((x: number, z: number) => number)) { super(); this.build(defs); }
+  constructor(defs: RingDef[], room: string, private start: THREE.Vector3, private ground: number | ((x: number, z: number) => number)) { super(); this.id = `academy-rings-${room}-${Math.round(defs[0].r * 200)}`; this.build(defs); }
 
   private build(defs: RingDef[]) {
     defs.forEach((d, i) => {
@@ -38,9 +39,9 @@ export class RingsMission extends Mission {
       const before = i === 0 ? this.start : defs[i - 1].pos, after = defs[i + 1]?.pos ?? d.pos.clone().add(d.pos.clone().sub(before));
       const n = after.clone().sub(before).setY(0).normalize();
       const mesh = new THREE.Group(); mesh.position.copy(d.pos); mesh.lookAt(d.pos.clone().add(n));
-      const torus = new THREE.Mesh(new THREE.TorusGeometry(d.r, 0.035, 10, 56), glow(CYAN)); mesh.add(torus);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(d.r - 0.03, 40), glow(AMBER, 0.12)); mesh.add(disc);
-      const lab = number(i + 1); lab.position.set(0, d.r + 0.26, 0); mesh.add(lab);
+      const torus = new THREE.Mesh(new THREE.TorusGeometry(d.r + TUBE, TUBE, 10, 56), glow(CYAN)); mesh.add(torus);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(d.r, 40), glow(AMBER, 0.12)); mesh.add(disc);
+      const lab = number(i + 1); lab.position.set(0, d.r + 0.17, 0); mesh.add(lab);
       const h = d.pos.y - d.r - (typeof this.ground === 'number' ? this.ground : this.ground(d.pos.x, d.pos.z));
       if (h > 0.05) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, h), new THREE.MeshStandardMaterial({ color: 0x2a333d, metalness: 0.7, roughness: 0.4 })); pole.position.set(0, -d.r - h / 2, 0); pole.quaternion.copy(mesh.quaternion).invert(); pole.position.applyQuaternion(pole.quaternion); mesh.add(pole); }
       this.group.add(mesh); this.rings.push({ ...d, n, mesh, torus, disc });
