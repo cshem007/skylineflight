@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inPolygon } from '../building/manifest';
 
 // A screen in the 3D world: a canvas drawn in 2D, shown as a texture on one or more planes.
 // Clicks come in as a UV point (mouse ray on PC, controller ray in VR), so the same screen works everywhere.
@@ -6,7 +7,7 @@ import * as THREE from 'three';
 export const MONO = '"JetBrains Mono", ui-monospace, monospace', SANS = '"Space Grotesk", system-ui, sans-serif';
 export const C = { bg: '#071019', card: '#0c1822', line: '#1d3a4c', ink: '#e8f0f6', muted: '#8fa3b5', cyan: '#3fd0ff', amber: '#ffb020', green: '#5be38c', red: '#ff5d5d' };
 
-export interface Hit { id: string; x: number; y: number; w: number; h: number; }
+export interface Hit { id: string; x: number; y: number; w: number; h: number; /** True shape in panel pixels, when it is not a rectangle. */ shape?: [number, number][]; }
 
 export class Panel {
   canvas = document.createElement('canvas');
@@ -26,7 +27,7 @@ export class Panel {
   begin() { this.hits = []; this.g.clearRect(0, 0, this.W, this.H); }
   end() { this.tex.needsUpdate = true; }
   /** Which button is under a UV point on the plane. */
-  pick(uv: THREE.Vector2) { const x = uv.x * this.W, y = (1 - uv.y) * this.H; for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.id; } return null; }
+  pick(uv: THREE.Vector2) { const x = uv.x * this.W, y = (1 - uv.y) * this.H; for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h && (!h.shape || inPolygon(h.shape, x, y))) return h.id; } return null; }
 
   /* ---------- drawing helpers ---------- */
   text(t: string, x: number, y: number, size: number, color = C.ink, align: CanvasTextAlign = 'left', weight = 600, font = SANS) {
@@ -51,5 +52,5 @@ export class Panel {
     this.text(label, x + w / 2, y + h / 2 + size * 0.36, size, kind === 'primary' ? '#04131c' : C.ink, 'center', 700);
     this.hits.push({ id, x, y, w, h });
   }
-  region(id: string, x: number, y: number, w: number, h: number) { this.hits.push({ id, x, y, w, h }); }
+  region(id: string, x: number, y: number, w: number, h: number, shape?: [number, number][]) { this.hits.push({ id, x, y, w, h, shape }); }
 }

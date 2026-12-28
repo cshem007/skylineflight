@@ -77,6 +77,16 @@ export function validate(m: Manifest) {
 export const floorY = (m: Manifest, id: number) => m.floors.find(f => f.id === id)?.y ?? 0;
 export const space = (m: Manifest, id: string) => m.spaces.find(s => s.id === id);
 export const inBounds = (b: Bounds, x: number, z: number, pad = 0) => x >= b[0] - pad && x <= b[2] + pad && z >= b[1] - pad && z <= b[3] + pad;
+/** Inside the space: its true shape when it has an outline (a building may stand askew), its bounds when not. */
+export function inSpace(s: Space, x: number, z: number) {
+  if (!inBounds(s.bounds, x, z)) return false;
+  return !s.outline || inPolygon(s.outline, x, z);
+}
+export function inPolygon(o: [number, number][], x: number, z: number) {
+  let inside = false;
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) { const [ax, az] = o[i], [bx, bz] = o[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside; }
+  return inside;
+}
 /** The floor you are on: the highest floor at or below your feet (+ a little for stairs). */
 export function floorAt(m: Manifest, y: number) {
   let best = m.floors[0];
@@ -85,13 +95,22 @@ export function floorAt(m: Manifest, y: number) {
 }
 /** The space you are in. Rooms win over halls when they overlap. */
 export function spaceAt(m: Manifest, x: number, y: number, z: number) {
-  const f = floorAt(m, y), here = m.spaces.filter(s => s.floor === f.id && inBounds(s.bounds, x, z));
+  const f = floorAt(m, y), here = m.spaces.filter(s => s.floor === f.id && inSpace(s, x, z));
   return here.find(s => s.kind === 'room') ?? here[0] ?? null;
 }
 /** Just outside a room's door, facing the door: where the map teleports you. */
 export function entrance(m: Manifest, s: Space): { x: number; y: number; z: number; yaw: number } {
   const y = floorY(m, s.floor);
   if (!s.door) return { x: s.spawn.x, y, z: s.spawn.z, yaw: s.spawn.yaw ?? 0 };
+  if (s.outline) {                                         // straight out through the wall the door is in
+    const o = s.outline, dd = s.door; let best = Infinity, nx = 0, nz = 1;
+    for (let i = 0; i < o.length; i++) {
+      const [ax, az] = o[i], [bx, bz] = o[(i + 1) % o.length], ux = bx - ax, uz = bz - az, l = Math.hypot(ux, uz), t = Math.min(1, Math.max(0, ((dd.x - ax) * ux + (dd.z - az) * uz) / (l * l))), far = Math.hypot(ax + ux * t - dd.x, az + uz * t - dd.z);
+      if (far < best) { best = far; nx = uz / l; nz = -ux / l; }
+    }
+    if (inSpace(s, dd.x + nx * 0.6, dd.z + nz * 0.6)) { nx = -nx; nz = -nz; }
+    return { x: dd.x + nx * 1.3, y, z: dd.z + nz * 1.3, yaw: Math.atan2(nx, nz) };
+  }
   const [x0, z0, x1, z1] = s.bounds, d = s.door, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   // which wall is the door on? step 1.6 m out through it, then turn to face it
   const onZ = Math.abs(d.z - z0) < 0.3 || Math.abs(d.z - z1) < 0.3;

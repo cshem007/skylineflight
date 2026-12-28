@@ -1,7 +1,10 @@
 # Drone Academy: building files
 
-The Academy (`academy.html`) reads everything about the building from `building.json` in this folder.
-Until the real model ("apex g149") arrives, the building is a placeholder generated from that file.
+`academy.html` opens the real school: `building-school.json` + `models/school.glb`, built from the two Matterport scans by
+`python3 tools/academy/school/build.py` (measurements: `tools/academy/school/MEASURED.md`). Do not edit those two by hand.
+
+`academy.html?building=placeholder` opens the older placeholder school, which is generated from `building.json`. The rest of this
+page is about that file and about trying other models.
 
 ## Three ways to bring the model in
 

@@ -98,9 +98,9 @@ let vrSupported = false;
   $('device').textContent = isQuest ? (isQuest3S ? 'Meta Quest 3S' : 'Meta Quest') : 'PC';
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
   try {
-    // ?building=<name> loads academy/building-<name>.json (another model to try); default building.json
+    // ?building=<name> loads academy/building-<name>.json (another model to try); the default is the scanned school, ?building=placeholder is building.json
     const pick = (new URLSearchParams(location.search).get('building') ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');
-    const file = pick ? `building-${pick}.json` : 'building.json';
+    const file = pick === 'placeholder' ? 'building.json' : `building-${pick || 'school'}.json`;
     bar(0.05, `Reading ${file}`);
     man = await loadManifest(`${import.meta.env.BASE_URL}academy/${file}`);
     floorTab = spaceById(man, man.home)?.floor ?? 0;

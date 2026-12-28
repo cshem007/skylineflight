@@ -33,6 +33,10 @@ function gltfLoader() {
   l.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
   return l;
 }
+/** The box around the building itself: meshes named FAR_... are the view outside the windows and do not count. */
+function solidBounds(root: THREE.Object3D) {
+  const b = new THREE.Box3(); root.traverse(o => { if ((o as THREE.Mesh).isMesh && !/^FAR_/.test(o.name)) b.expandByObject(o); }); return b;
+}
 const tris = (m: THREE.Mesh) => { const i = m.geometry.getIndex(); return (i ? i.count : m.geometry.getAttribute('position').count) / 3; };
 
 export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, onProgress: (p: number, msg: string) => void): Promise<Building> {
@@ -69,11 +73,11 @@ export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, on
     const mm = o as THREE.Mesh; if (!mm.isMesh) return;
     if (isCollisionNode(mm)) { marked.push(mm); mm.visible = false; return; }
     n++; t += tris(mm); visible.push(mm);
-    for (const mat of (Array.isArray(mm.material) ? mm.material : [mm.material])) { mat.side = THREE.DoubleSide; const ms = mat as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8; }
+    for (const mat of (Array.isArray(mm.material) ? mm.material : [mm.material])) { mat.side = THREE.DoubleSide; if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) mat.toneMapped = false; /* baked light is already display-ready */ const ms = mat as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8; }
   });
   const collision = marked.length ? marked : visible;
   return {
-    root: scene, collision, source, name, mapped: source === 'config', bounds: new THREE.Box3().setFromObject(scene),
+    root: scene, collision, source, name, mapped: source === 'config', bounds: solidBounds(scene),
     stats: { meshes: n, tris: Math.round(t), collisionTris: Math.round(collision.reduce((a, c) => a + tris(c), 0)), separateCollision: marked.length > 0 }
   };
 }
