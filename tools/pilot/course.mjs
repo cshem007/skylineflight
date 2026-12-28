@@ -1,9 +1,9 @@
 // The course: the start page, stars, the end screen, your ghost, lessons that follow each other, the licence. Needs playwright and a running dev server.
-//   node tools/academy/test/course.mjs [start|stars|next|seated|licence|sizes ...] [url]        SHOTS=<folder> also saves pictures
+//   node tools/pilot/course.mjs [start|stars|next|seated|licence|sizes ...] [url]        SHOTS=<folder> also saves pictures
 import { createRequire } from 'node:module';
 import { pilot } from './pilot.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const args = process.argv.slice(2), url = args.find(a => a.startsWith('http')) ?? 'http://localhost:5199/academy.html', want = args.filter(a => !a.startsWith('http')), S = process.env.SHOTS;
+const args = process.argv.slice(2), url = args.find(a => a.startsWith('http')) ?? 'http://localhost:5199/pilot/', want = args.filter(a => !a.startsWith('http')), S = process.env.SHOTS;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let failed = 0; const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${typeof info === 'string' ? info : JSON.stringify(info)}`); if (!ok) failed++; };
 const shot = (p, n) => S ? p.screenshot({ path: `${S}/${n}.png` }) : null;
@@ -17,7 +17,7 @@ const rings = (p, slow = 0) => p.evaluate(async slow => {
   const a = __academy; a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); let ghost = 0; const pops = [];
   for (const g of a.mission.rings) { if (slow) await sleep(slow); await goTo(g.pos.clone().addScaledVector(g.n, -0.42), 0.09); if (a.ghost?.group.visible) ghost++; await goTo(g.pos.clone().addScaledVector(g.n, 0.35), 0.16); if (a.mission.done) break; } await until(() => a.mission.done, 4); return { ghost, ok: a.mission.result?.success, time: a.mission.result?.score, rows: a.mission.result?.rows, end: a.ending };
 }, slow);
-const done = n => `localStorage.setItem('academy.profile', JSON.stringify({ courses: Object.fromEntries(${JSON.stringify(['room1:learn', 'room1', 'room3:trivia', 'room2:bench', 'room2:lasers', 'art:shot', 'room4:rescue', 'glass:delivery', 'room6:sort', 'room4:build', 'room6:code', 'rings'])}.slice(0, ${n}).map(k => [k, { runs: 1, completed: 1, best: 50, stars: 2, text: '0:50.0' }])) }));`;
+const done = n => `localStorage.setItem('pilot:academy.profile', JSON.stringify({ courses: Object.fromEntries(${JSON.stringify(['room1:learn', 'room1', 'room3:trivia', 'room2:bench', 'room2:lasers', 'art:shot', 'room4:rescue', 'glass:delivery', 'room6:sort', 'room4:build', 'room6:code', 'rings'])}.slice(0, ${n}).map(k => [k, { runs: 1, completed: 1, best: 50, stars: 2, text: '0:50.0' }])) }));`;
 
 const tests = {
   start: async () => {
@@ -27,13 +27,13 @@ const tests = {
     await p.evaluate(() => { __academy.record(__academy.manifest.spaces.find(s => s.id === 'room1'), 'learn', true, 100, '1:40.0', true, { score: 100, crashes: 1 }); }); check('start: one crash is two stars', await p.evaluate(() => __academy.stars()[0] === 2));
     await p.reload(); await ready(p); check('start: it knows you, and lesson 2 is next', await p.evaluate(() => [document.getElementById('name').value, document.getElementById('fly').textContent, document.activeElement.id].join('|') === 'Noa Levi|Lesson 2: Rings|fly'), await p.textContent('#fly'));
     await p.fill('#name', 'Dan'); check('start: somebody new starts at lesson 1', await p.textContent('#fly') === 'Lesson 1: First flight'); check('start: the other pilot can be picked', await p.textContent('#pilots') === 'Noa Levi'); await shot(p, 'start');
-    await p.click('#enter'); await state(p, 'walk'); check('start: progress is your own', await p.evaluate(() => __academy.stars().every(s => !s) && localStorage['academy.profile'].includes('1:40.0')));
+    await p.click('#enter'); await state(p, 'walk'); check('start: progress is your own', await p.evaluate(() => __academy.stars().every(s => !s) && localStorage['pilot:academy.profile'].includes('1:40.0')));
     await p.reload(); await ready(p); await p.click('#pilots button'); check('start: back to the first pilot', await p.textContent('#fly') === 'Lesson 2: Rings');
   },
   stars: async () => {
     const p = await open(1280, 720, done(1)); await p.click('#lessons li:nth-child(2) button'); await p.click('#fly'); await air(p); await p.evaluate(pilot); let r = await rings(p, 250);
-    check('stars: rings give stars', r.ok && r.end?.stars >= 1 && r.end.items[0].startsWith('Next lesson: Drone trivia') && r.end.items[1] === 'Fly again', r); check('stars: no ghost the first time', r.ghost === 0); await p.waitForTimeout(1500); await shot(p, 'result');
-    await p.keyboard.press('ArrowDown'); await p.waitForTimeout(200); check('stars: arrows choose, the drone stays', await p.evaluate(() => __academy.ending.sel === 1 && __academy.fm.vel.length() < 0.6)); await p.keyboard.press('Enter'); await p.waitForTimeout(400); check('stars: Enter flies again', await p.evaluate(() => !__academy.mission.done && !!__academy.ghost));
+    check('stars: rings give stars', r.ok && r.end?.stars >= 1 && r.end.items[0].startsWith('Next lesson: Drone trivia') && r.end.items[1] === 'Fly again', r); check('stars: no ghost the first time', r.ghost === 0); await p.waitForFunction(() => __academy.ending.age > 1.5, null, { timeout: 30000 }); await shot(p, 'result');
+    await p.keyboard.press('ArrowDown', { delay: 80 }); await p.waitForTimeout(500); check('stars: arrows choose, the drone stays', await p.evaluate(() => __academy.ending.sel === 1 && __academy.fm.vel.length() < 0.6)); await p.keyboard.press('Enter', { delay: 80 }); await p.waitForTimeout(800); check('stars: Enter flies again', await p.evaluate(() => !__academy.mission.done && !!__academy.ghost));
     const again = rings(p); if (S) { await p.waitForTimeout(4500); await shot(p, 'ghost'); } r = await again; check('stars: your ghost flies with you, and you beat it', r.ok && r.ghost > 0 && /faster/.test(r.end.best ?? ''), r);
     await p.waitForTimeout(900); await p.keyboard.press('Escape'); await state(p, 'walk'); check('stars: Escape goes back to walking', await p.evaluate(() => __academy.space() === 'room1'));
     // into the wall, softly

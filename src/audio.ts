@@ -107,10 +107,7 @@ export class MotorSound {
     this.tone(2400, 0.08, 'square', 0.08); if (level === 'critical') this.tone(2400, 0.08, 'square', 0.08, 0.15);
   }
   chat() { this.tone(740, 0.08, 'sine', 0.16); this.tone(988, 0.12, 'sine', 0.16, 0.08); }
-  /** up: that many steps higher, so that a row of rings climbs a scale. */
-  chime(up = 0) { const k = 2 ** ([0, 2, 4, 7, 9][up % 5] / 12 + Math.floor(up / 5)); this.tone(880 * k, 0.18, 'triangle', 0.22); this.tone(1320 * k, 0.28, 'triangle', 0.2, 0.09); }
-  /** One star on the result screen, i = 0, 1, 2. */
-  star(i: number) { this.tone([784, 988, 1319][i] ?? 1319, 0.35, 'triangle', 0.22); this.tone(([784, 988, 1319][i] ?? 1319) * 2, 0.2, 'sine', 0.08, 0.02); }
+  chime() { this.tone(880, 0.18, 'triangle', 0.22); this.tone(1320, 0.28, 'triangle', 0.2, 0.09); }
   /** Race start lights: three low, one high. */
   count(go: boolean) { this.tone(go ? 1046 : 523, go ? 0.5 : 0.16, 'square', 0.12); }
   /** Plastic on plastic. k = 0..1 how hard. */

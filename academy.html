@@ -19,32 +19,15 @@
 
     <section class="panel">
       <h1>Drone Academy</h1>
-      <p class="lede">Learn to fly a drone in 12 short lessons, inside a real school.</p>
+      <p class="lede">Walk through the school, take a drone out of your bag and fly it.</p>
       <div id="loading" class="loading">
         <div class="bar"><i id="bar"></i></div>
         <div id="loadmsg">Starting</div>
       </div>
-      <form id="start" class="start" hidden novalidate>
-        <div id="who">
-          <label for="name">Your name</label>
-          <input id="name" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="First name is enough">
-          <div id="pilots" class="chips" role="group" aria-label="Pilots on this computer" hidden></div>
-          <details id="classbox">
-            <summary>I have a class code</summary>
-            <label for="class">Code from your teacher</label>
-            <input id="class" type="text" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234">
-            <p class="note">Your teacher then sees your name, your stars and what you are flying.</p>
-          </details>
-        </div>
-        <ol id="lessons" aria-label="Lessons"></ol>
-        <p id="about"></p>
-        <div id="go">
-          <button id="fly" type="submit" class="primary">Start</button>
-          <button id="vr" type="button" hidden>Enter VR</button>
-          <button id="enter" type="button">Walk around the school</button>
-          <button id="licence" type="button" hidden>See your licence</button>
-        </div>
-      </form>
+      <div id="start" class="start" hidden>
+        <button id="enter" type="button" class="primary">Start</button>
+        <button id="vr" type="button" hidden>Enter VR</button>
+      </div>
       <p id="warn" class="note warn" hidden></p>
       <details>
         <summary>Keys</summary>
@@ -67,7 +50,7 @@
       <div class="row"><kbd>Quest</kbd><span>stick: teleport and turn · A use · X fly · Y tablet · trigger click</span></div>
         </div>
       </details>
-      <p class="note links"><a href="./teacher.html">For teachers</a> <button id="copy" type="button" hidden>Copy my results</button> <a href="./">City simulator</a></p>
+      <p class="note"><span id="about">The school, built from its Matterport scans.</span> <a href="./">Skyline city sim</a></p>
     </section>
   </main>
   <script type="module" src="/src/academy/main.ts"></script>

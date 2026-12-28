@@ -23,7 +23,6 @@ export function drawWalk(g: CanvasRenderingContext2D, W: number, H: number, s: W
   const u = Math.min(W / 1920, H / 1080) * (W < 1500 ? 1.12 : 1); g.clearRect(0, 0, W, H); g.save(); g.scale(u, u); const w = W / u, h = H / u, m = 32, age = s.age ?? 9;
   const P = (x: number, y: number, pw: number, ph: number) => { g.fillStyle = 'rgba(20,22,27,.9)'; g.beginPath(); g.roundRect(x, y, pw, ph, 14); g.fill(); };
   const X = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 600, max = 9999) => { let z = size; g.textAlign = align; do g.font = `${weight} ${z}px ${UI}`; while (g.measureText(t).width > max && --z > 14); g.fillStyle = color; g.fillText(t, x, y); };
-  if (s.tip === '') { g.restore(); return; }      // a screen fills the picture: nothing over it
   if (s.tip != null) { g.font = `500 24px ${UI}`; const tw = g.measureText(s.tip).width; P(m, h - m - 60, tw + 44, 60); X(s.tip, m + 22, h - m - 22, 24, '#fff', 'left', 500); g.restore(); return; }
   const drop = (d: number) => { const k = outExpo((age - d) / 0.7); g.globalAlpha = k; return (1 - k) * -24; };
   const now = new Date();
