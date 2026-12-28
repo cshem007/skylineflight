@@ -1,9 +1,9 @@
 // Goes into every room of the school the way a player does, and flies there. Needs playwright and a running dev server.
-//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|learn ...] [url]        default: all, a few at a time
+//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn ...] [url]        default: all, a few at a time
 // walk   on foot from the home room, W held down, doors in their starting state, along the floor arrows, through the stairs
 // fly    every room's ring course, by an autopilot on the sticks (Normal mode, the ring size of a new player)
 // enter  the drone flies from the hall through each room's door
-// lasers, trivia, rescue, shot, delivery   the room's own mission: win it, then lose it
+// lasers, trivia, rescue, shot, delivery, sort, build   the room's own mission: win it, then lose it
 // learn  the flying lesson, with a crash in the middle
 // shut   doors that were not scanned: they stay shut, carry a sign, and pressing E says why; the elevator goes both ways
 import { createRequire } from 'node:module';
@@ -31,14 +31,21 @@ async function course(rooms) {
 /** Win and lose a mission: play(p) runs in the page and returns what to print; ok says if it is right. */
 async function mission(room, name, win, lose) {
   const p = await open(); await p.evaluate(pilot);
-  const go = f => p.evaluate(`(async () => { const a = __academy, V = a.THREE.Vector3; const s = a.manifest.spaces.find(q => q.id === '${room}'); if (a.state !== 'fly') { a.placeYou(new V(s.spawn.x, 0, s.spawn.z), 0); await sleep(100); window.label = a.flyHere(); await a.enterFly('${room}'); } a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); const extra = await (${f})(a, V); await until(() => a.mission.done, 6); return { label, extra, kind: a.mission.kind, phase: a.fm.phase, result: a.mission.result, saved: a.profile().courses['${room}:${name}'] }; })()`);
+  const go = f => p.evaluate(`(async () => { const a = __academy, V = a.THREE.Vector3; const s = a.manifest.spaces.find(q => q.id === '${room}'); if (a.state !== 'fly') { a.profile().pick['${room}'] = '${name}'; a.placeYou(new V(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); await sleep(100); window.label = a.flyHere(); await a.enterFly('${room}'); } a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); const extra = await (${f})(a, V); await until(() => a.mission.done, 6); return { label, extra, kind: a.mission.kind, phase: a.fm.phase, result: a.mission.result, saved: a.profile().courses['${room}:${name}'] }; })()`);
   const w = await go(win); check(`${name}: win`, w.result?.success === true && w.kind === name && w.saved?.completed === 1, JSON.stringify(w)); await p.screenshot({ path: `/tmp/${name}-win.png` });
   await p.keyboard.press('Enter'); await p.evaluate(() => { __academy.exitFly(); return sleep(700); });
+  const next = await p.evaluate(() => __academy.flyHere()); check(`${name}: the room offers the next mission`, next && next !== w.label, `${w.label} > ${next}`);
   const l = await go(lose); check(`${name}: lose`, l.result?.success === false && l.saved?.completed === 1 && l.saved?.runs === 2, JSON.stringify(l));
   await p.evaluate(() => { __academy.exitFly(); return sleep(700); }); check(`${name}: lights back on, no mission left`, await p.evaluate(() => !__academy.dark.on && !__academy.mission && __academy.state === 'walk'));
 }
 // a real crash: thrown at the floor, so the game's own hit check has to notice it
-const crash = `async a => { await sleep(600); a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); return a.fm.phase; }`;
+const crash = `async a => { await sleep(600); await until(() => { a.fm.vel.y = -9; return a.fm.phase === 'crashed'; }, 4); return a.fm.phase; }`;
+// carry every block to its place; the first one is let go on the way, to see it come back
+const ARM_RUN = `async (a, V) => { const m = a.mission, log = [], over = (p, y) => new V(p.x, y, p.z); let first = true;
+  for (let i = 0; i < 9 && !m.done; i++) { const t = m.wanted(); if (!t) { await sleep(100); continue; } const top = t.at.y + t.size.y + 0.2, n = m.count; await goTo(a.fm.pos.clone().setY(Math.max(a.fm.pos.y, top + 0.35)), 0.15); await goTo(over(t.at, top + 0.35), 0.05); await goTo(over(t.at, top), 0.03); await until(() => m.held, 3); if (m.held !== t) return { log, missed: t.name }; await goTo(over(t.at, top + 0.5), 0.1);
+    if (first) { first = false; m.letGo(null); await until(() => t.state === 'rest', 5); log.push('dropped ' + t.name + ', back home: ' + (t.at.distanceTo(t.home) < 0.01)); continue; }
+    const s = m.slot(t), y = s.at.y + t.size.y + 0.2; await goTo(over(s.at, y + 0.4), 0.06); if (window.shot) await window.shot(); await goTo(over(s.at, y + Math.min(0.03, s.high)), 0.03); await until(() => m.count > n && !t.to, 4); log.push(t.name + (t.state === 'done' ? ' ok' : ' ' + t.state)); await goTo(over(s.at, y + 0.45), 0.1); }
+  return { log }; }`;
 const tests = {
   lasers: () => mission('room2', 'lasers', `async (a, V) => {
     const m = a.mission; for (const g of m.gates) {
@@ -52,6 +59,8 @@ const tests = {
   rescue: () => mission('room4', 'rescue', `async (a, V) => { const m = a.mission, dark = a.dark.on, path = []; for (const p of [...m.people].sort((x, y) => x.pos.distanceTo(a.fm.pos) - y.pos.distanceTo(a.fm.pos))) { await goTo(a.fm.pos.clone().setY(1.75), 0.2); let ok = false; for (let r = 1.1; r < 1.8 && !ok; r += 0.3) for (let q = 0; q < 12 && !ok; q++) { const c = p.pos.clone().add(new V(Math.sin(q * Math.PI / 6) * r, 0, Math.cos(q * Math.PI / 6) * r)).setY(1.6); if (!a.phys.standFree(c.x, 1.05, c.z, 0.2, 0.75) || a.phys.ray(c, p.pos.clone().sub(c).normalize(), 3) < c.distanceTo(p.pos) - 0.3) continue; if (a.phys.ray(a.fm.pos, c.clone().sub(a.fm.pos).normalize(), 9) < c.distanceTo(a.fm.pos)) continue; ok = true; await goTo(c, 0.15); face(p.pos); await until(() => p.found || a.mission.done, 9); face(null); } path.push([ok, p.found]); if (window.shot) await window.shot(); } await goTo(m.start.clone().setY(1.2), 0.15); window.down = true; await until(() => m.done, 8); window.down = false; return { dark, path }; }`, crash),
   shot: () => mission('art', 'shot', `async (a, V) => { const m = a.mission, c = m.at, on = q => new V(c.x + Math.sin(q) * 1.4, c.y + 0.12, c.z + Math.cos(q) * 1.4); let q = Math.atan2(a.fm.pos.x - c.x, a.fm.pos.z - c.z); face(c); await goTo(on(q), 0.15); await until(() => m.rec, 5); const t = performance.now(); while (!m.done && performance.now() - t < 40000) { q = Math.atan2(a.fm.pos.x - c.x, a.fm.pos.z - c.z) + 0.55; aim(on(q)); await sleep(8); } face(null); return { points: m.points(), takes: m.takes, photo: !!document.getElementById('photo') }; }`, crash),
   delivery: () => mission('glass', 'delivery', `async (a, V) => { const m = a.mission, legs = []; for (let i = 0; i < 3 && !m.done; i++) { const p = m.path.slice(); legs.push(p.length); for (let k = 0; k < p.length; k += 2) { await goTo(p[k], 0.35); if (a.fm.phase === 'crashed') return { legs, i, at: a.fm.pos.toArray() }; } const s = m.stops[i].at; await goTo(s.clone().setY(s.y + 1.1), 0.2); await goTo(s.clone().setY(s.y + 0.6), 0.1); if (m.next === i) return { legs, stuck: i, at: a.fm.pos.toArray() }; await goTo(s.clone().setY(s.y + 1.2), 0.2); } return { legs }; }`, crash),
+  sort: () => mission('room6', 'sort', ARM_RUN, crash),
+  build: () => mission('room4', 'build', ARM_RUN, crash),
   async learn() {
     const p = await open(); await p.evaluate(pilot);
     const r = await p.evaluate(async () => {
