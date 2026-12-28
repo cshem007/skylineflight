@@ -68,6 +68,13 @@ const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 600);         // PC ey
 const droneCam = new THREE.PerspectiveCamera(90, 16 / 9, 0.02, 600);
 const rig = new THREE.Group(); scene.add(rig);                            // VR: your body; local-floor space sits on it
 const xrCam = new THREE.PerspectiveCamera(70, 1, 0.05, 600); rig.add(xrCam);
+/** Your head in the headset. three's own XR camera holds room coordinates at the start of a frame and world coordinates after it was drawn, so it must not be asked where you are. */
+const xrHead = new THREE.Camera(); rig.add(xrHead); let headNew = false;
+function readHead() {
+  const ref = renderer.xr.getReferenceSpace(), t = ref && renderer.xr.getFrame()?.getViewerPose(ref)?.transform; if (!t) return;
+  xrHead.position.set(t.position.x, t.position.y, t.position.z); xrHead.quaternion.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w); xrHead.updateMatrixWorld(true);
+  if (headNew) { headNew = false; vrSyncRig(true); }      // the first real head position: stand where the walker stands
+}
 const hudEl = $<HTMLCanvasElement>('hud'), hud = hudEl.getContext('2d')!;
 const goggles = new Goggles(), gogglesCtx = goggles.hudCanvas.getContext('2d')!;
 
@@ -243,7 +250,7 @@ async function enterVR() {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
     const qn = qualityPreset(isQuest, isQuest3S).name; renderer.xr.setFramebufferScaleFactor(qn === 'low' ? 0.8 : qn === 'medium' ? 0.9 : 1);
     await renderer.xr.setSession(session); sound.start(); applyQuality();
-    start(); vrSyncRig(true);
+    headNew = true; start(); vrSyncRig(true);
     session.addEventListener('end', () => { input.xrGamepads = {}; wristMesh.visible = false; promptSprite.visible = false; if (state === 'ui') closeUi(); resize(); });
   } catch (e) { $('vr').textContent = 'VR could not start'; console.warn(e); }
 }
@@ -297,7 +304,7 @@ function openUi(mode: 'wall' | 'tablet') {
 }
 function closeUi() { uiOn = null; tablet.visible = false; wizard.close(); state = 'walk'; uiCam = null; if (!hasXR()) lockMouse(); }
 function placeTablet() {
-  const head = hasXR() ? renderer.xr.getCamera() : cam, p = new THREE.Vector3(), q = new THREE.Quaternion();
+  const head = hasXR() ? xrHead : cam, p = new THREE.Vector3(), q = new THREE.Quaternion();
   head.getWorldPosition(p); head.getWorldQuaternion(q);
   const e = new THREE.Euler().setFromQuaternion(q, 'YXZ'), fwd = new THREE.Vector3(-Math.sin(e.y), 0, -Math.cos(e.y));
   const d = hasXR() ? 0.62 : 0.6;
@@ -376,10 +383,10 @@ function pickModel() {
 /* ---------- where you are ---------- */
 const head = new THREE.Vector3();
 function youPos() {
-  if (hasXR()) { renderer.xr.getCamera().getWorldPosition(head); return new THREE.Vector3(head.x, rig.position.y, head.z); }
+  if (hasXR()) { xrHead.getWorldPosition(head); return new THREE.Vector3(head.x, rig.position.y, head.z); }
   return walker.feet.clone();
 }
-function youYaw() { if (hasXR()) { const q = new THREE.Quaternion(); renderer.xr.getCamera().getWorldQuaternion(q); return new THREE.Euler().setFromQuaternion(q, 'YXZ').y; } return walker.yaw; }
+function youYaw() { if (hasXR()) { const q = new THREE.Quaternion(); xrHead.getWorldQuaternion(q); return new THREE.Euler().setFromQuaternion(q, 'YXZ').y; } return walker.yaw; }
 function currentSpace(): Space | null { if (!bld?.mapped) return null; const p = youPos(); return spaceAt(man, p.x, p.y, p.z); }
 
 /** Map teleport: fade, move, face the door. */
@@ -395,7 +402,7 @@ function placeYou(feet: THREE.Vector3, yaw: number) {
 }
 /** VR: put the rig so your head stands over the walker's feet (after a teleport or on entering VR). */
 function vrSyncRig(face = false, yaw = walker.yaw) {
-  const xc = renderer.xr.getCamera(), local = new THREE.Vector3(), q = new THREE.Quaternion();
+  const xc = xrHead, local = new THREE.Vector3(), q = new THREE.Quaternion();
   if (face) { // turn the rig so that where you look now becomes `yaw`
     xc.getWorldQuaternion(q); const headYaw = new THREE.Euler().setFromQuaternion(q, 'YXZ').y - rig.rotation.y;
     rig.rotation.set(0, yaw - headYaw, 0);
@@ -515,7 +522,7 @@ function vrWalkStep() {
   if (vrPressed('Y')) openUi('tablet');
 }
 function snapTurn(a: number) {
-  const xc = renderer.xr.getCamera(), hp = new THREE.Vector3(); xc.getWorldPosition(hp);
+  const xc = xrHead, hp = new THREE.Vector3(); xc.getWorldPosition(hp);
   rig.position.sub(hp).applyAxisAngle(new THREE.Vector3(0, 1, 0), a).add(hp); rig.rotation.y += a; rig.updateMatrixWorld(true);
 }
 function traceArc(h: Hand) {
@@ -759,7 +766,7 @@ function flyStep(dt: number) {
     if (outdoor && !fm.manual && fm.armed) fm.phase = fm.phase === 'rth' ? 'flying' : 'rth'; else { menuOpen = true; menuSel = 0; }
   }
   if (input.justPressed('mode')) fm.cycleMode();
-  if (input.justPressed('recenter') && hasXR()) goggles.recenter(renderer.xr.getCamera());
+  if (input.justPressed('recenter') && hasXR()) goggles.recenter(xrHead);
   const tilt = (input.isHeld('tiltUp') ? 1 : 0) - (input.isHeld('tiltDown') ? 1 : 0);
   if (fm.manual) fm.camTilt = THREE.MathUtils.clamp(fm.camTilt + tilt * 30 * dt, 0, 50); else gimbal = THREE.MathUtils.clamp(gimbal + tilt * 30 * dt, -90, 20);
 
@@ -839,7 +846,7 @@ function frame() {
   watchFps(raw);
   const xr = hasXR();
   if (xr) {
-    const pads: typeof input.xrGamepads = {};
+    readHead(); const pads: typeof input.xrGamepads = {};
     for (const src of renderer.xr.getSession()!.inputSources) { const h = src.handedness; if (src.gamepad && (h === 'left' || h === 'right')) pads[h] = src.gamepad; }
     input.xrGamepads = pads; vrButtons();
   }
@@ -856,7 +863,7 @@ function frame() {
       const prev = renderer.getRenderTarget(); renderer.xr.enabled = false; renderer.setRenderTarget(goggles.rt); renderer.render(scene, droneCam); if (mission?.down && !mission.done) bellyView(1920, 1080, goggles.rt); renderer.setRenderTarget(prev); renderer.xr.enabled = true;
       if (++hudTick % 2 === 0) { const h = hudState(); drawFlyHud(gogglesCtx, 1920, 1080, h, flyExtras(h)); goggles.hudTex.needsUpdate = true; }
       // the headset's place is one frame old: put the screen in front of you only after your body has moved, or it hangs in the old room
-      fadeSphere.material.opacity = center ? 1 : fadeT; renderer.render(goggles.scene, xrCam); if (center && !--center) goggles.recenter(renderer.xr.getCamera());
+      fadeSphere.material.opacity = center ? 1 : fadeT; renderer.render(goggles.scene, xrCam); if (center && !--center) goggles.recenter(xrHead);
     } else {
       if (droneCam.aspect !== innerWidth / innerHeight) { droneCam.aspect = innerWidth / innerHeight; droneCam.updateProjectionMatrix(); }
       renderer.render(scene, droneCam); photoStep(); if (mission?.down && !mission.done) bellyView(innerWidth, innerHeight); { const h = hudState(); drawFlyHud(hud, hudEl.width, hudEl.height, h, flyExtras(h)); }
@@ -935,7 +942,7 @@ settings.onChange(applyQuality);
 
 // test hook: lets automated checks read and drive the academy
 (window as unknown as { __academy: unknown }).__academy = {
-  THREE, walker, fm, phys, input, board, settings, profile: () => profile,
+  rig, get you() { return youPos(); }, THREE, walker, fm, phys, input, board, settings, profile: () => profile,
   get state() { return state; }, get mission() { return mission; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get building() { return bld; }, get outdoor() { return outdoor; }, get manifest() { return man; }, get frames() { return frames; },
   start, act, enterFly: async (id: string | null, watch = false) => { await enterFly(id ? spaceById(man, id) ?? null : null); if (watch) return; take?.skip(); while (state === 'takeoff') await wait(5); link = 9; }, get take() { return take; }, get avatar() { return avatar; }, exitFly, openUi, closeUi, nearby: () => nearby()?.label ?? null, flyHere: () => flyHere()?.label ?? null, get doors() { return doors; }, get guide() { return guide; }, get kiosks() { return kiosks.length; }, placeYou, dark,
   space: () => currentSpace()?.id ?? null, teleport: (id: string) => teleportTo(spaceById(man, id)!), controls: ctlStore, standardProfile
