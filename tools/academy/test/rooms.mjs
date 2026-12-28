@@ -1,8 +1,9 @@
 // Goes into every room of the school the way a player does, and flies there. Needs playwright and a running dev server.
-//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut ...] [url]        default: all four, side by side
+//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue ...] [url]        default: all, a few at a time
 // walk   on foot from the home room, W held down, doors in their starting state, along the floor arrows, through the stairs
 // fly    every room's ring course, by an autopilot on the sticks (Normal mode, the ring size of a new player)
 // enter  the drone flies from the hall through each room's door
+// lasers, trivia, rescue   the room's own mission: win it, then lose it
 // shut   doors that were not scanned: they stay shut, carry a sign, and pressing E says why; the elevator goes both ways
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -19,14 +20,35 @@ async function course(rooms) {
     for (const id of rooms) {
       const r = await p.evaluate(async id => {
         const a = __academy, V = a.THREE.Vector3, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new V(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); await sleep(100); const label = a.flyHere();
-        await a.enterFly(id); a.fm.arm(); await until(() => a.fm.phase === 'flying', 8);
+        a.profile().pick[id] = 'rings'; await a.enterFly(id); a.fm.arm(); await until(() => a.fm.phase === 'flying', 8);
         for (const g of a.mission.rings) { await goTo(g.pos.clone().addScaledVector(g.n, -0.42), 0.09); await goTo(g.pos.clone().addScaledVector(g.n, 0.35), 0.16); if (a.fm.phase === 'crashed' || a.mission.done) break; }
         await sleep(100); const out = { ok: !!a.mission.result?.success, rings: a.mission.next + '/' + a.mission.rings.length, time: a.mission.result?.score, phase: a.fm.phase, at: a.fm.pos.toArray().map(v => +v.toFixed(2)), label, saved: a.profile().courses[id] }; await a.exitFly(); return out;
       }, id);
       check(`fly the course in ${id}`, r.ok && r.saved?.completed === 1, JSON.stringify(r));
     }
   }
+/** Win and lose a mission: play(p) runs in the page and returns what to print; ok says if it is right. */
+async function mission(room, name, win, lose) {
+  const p = await open(); await p.evaluate(pilot);
+  const go = f => p.evaluate(`(async () => { const a = __academy, V = a.THREE.Vector3; const s = a.manifest.spaces.find(q => q.id === '${room}'); if (a.state !== 'fly') { a.placeYou(new V(s.spawn.x, 0, s.spawn.z), 0); await sleep(100); window.label = a.flyHere(); await a.enterFly('${room}'); } a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); const extra = await (${f})(a, V); await until(() => a.mission.done, 6); return { label, extra, kind: a.mission.kind, phase: a.fm.phase, result: a.mission.result, saved: a.profile().courses['${room}:${name}'] }; })()`);
+  const w = await go(win); check(`${name}: win`, w.result?.success === true && w.kind === name && w.saved?.completed === 1, JSON.stringify(w)); await p.screenshot({ path: `/tmp/${name}-win.png` });
+  await p.keyboard.press('Enter'); await p.evaluate(() => { __academy.exitFly(); return sleep(700); });
+  const l = await go(lose); check(`${name}: lose`, l.result?.success === false && l.saved?.completed === 1 && l.saved?.runs === 2, JSON.stringify(l));
+  await p.evaluate(() => { __academy.exitFly(); return sleep(700); }); check(`${name}: lights back on, no mission left`, await p.evaluate(() => !__academy.dark.on && !__academy.mission && __academy.state === 'walk'));
+}
+// a real crash: thrown at the floor, so the game's own hit check has to notice it
+const crash = `async a => { await sleep(600); a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); return a.fm.phase; }`;
 const tests = {
+  lasers: () => mission('room2', 'lasers', `async (a, V) => {
+    const m = a.mission; for (const g of m.gates) {
+      const wait = g.pos.clone().addScaledVector(g.n, -0.55); let y = null;
+      const free = (x, h) => { for (let t = 0.1; t < 1.5; t += 0.1) { const k = g.pos.clone().addScaledVector(g.across, x).setY(a.manifest.floors[0].y + h).addScaledVector(g.n, -0.55 + t * 0.8); if (m.gap(g, k, t) < 0.13) return false; } return true; };
+      const spots = []; for (const h of [1.55, 1.3, 1.8, 1.05, 2.05]) for (const x of [0, 0.25, 0.45, -0.25, -0.45]) spots.push([x, h]);
+      for (let i = 0; i < 40 && !a.mission.done; i++) { const s = spots.find(([x, h]) => free(x, h)); if (s) { const off = g.across.clone().multiplyScalar(s[0]).setY(s[1] - 1.55); await goTo(wait.clone().add(off), 0.08); if (free(...s)) { const n = m.next; await goTo(g.pos.clone().add(off).addScaledVector(g.n, 0.45), 0.15); if (m.next > n) break; } } else await sleep(60); }
+    } return { shields: m.shields, next: m.next }; }`, `async (a, V) => { const m = a.mission, g = m.gates[0]; await goTo(g.pos.clone().addScaledVector(g.n, -0.5).setY(1.05), 0.1); await goTo(g.pos.clone().setY(1.05), 0.05); await until(() => m.done, 8); return { shields: m.shields }; }`),
+  trivia: () => mission('room3', 'trivia', `async (a, V) => { const m = a.mission, side = [-1]; let k = -1; for (let q = 0; q < 5 && !m.done; q++) { const g = m.gates[m.correct], off = new V(0.55, 0, 0); await goTo(g.pos.clone().addScaledVector(off, k), 0.1); const n = m.asked; await goTo(g.pos.clone().addScaledVector(off, -k), 0.12); if (m.asked === n) return 'missed'; k = -k; await until(() => !m.last || m.done, 6); } return m.right; }`,
+    `async (a, V) => { const m = a.mission; let k = -1; for (let q = 0; q < 5 && !m.done; q++) { const g = m.gates[(m.correct + 1) % 3], off = new V(0.55, 0, 0); await goTo(g.pos.clone().addScaledVector(off, k), 0.1); await goTo(g.pos.clone().addScaledVector(off, -k), 0.12); k = -k; await until(() => !m.last || m.done, 6); } return m.right; }`),
+  rescue: () => mission('room4', 'rescue', `async (a, V) => { const m = a.mission, dark = a.dark.on, path = []; for (const p of [...m.people].sort((x, y) => x.pos.distanceTo(a.fm.pos) - y.pos.distanceTo(a.fm.pos))) { await goTo(a.fm.pos.clone().setY(1.75), 0.2); let ok = false; for (let r = 1.1; r < 1.8 && !ok; r += 0.3) for (let q = 0; q < 12 && !ok; q++) { const c = p.pos.clone().add(new V(Math.sin(q * Math.PI / 6) * r, 0, Math.cos(q * Math.PI / 6) * r)).setY(1.6); if (!a.phys.standFree(c.x, 1.05, c.z, 0.2, 0.75) || a.phys.ray(c, p.pos.clone().sub(c).normalize(), 3) < c.distanceTo(p.pos) - 0.3) continue; if (a.phys.ray(a.fm.pos, c.clone().sub(a.fm.pos).normalize(), 9) < c.distanceTo(a.fm.pos)) continue; ok = true; await goTo(c, 0.15); face(p.pos); await until(() => p.found || a.mission.done, 9); face(null); } path.push([ok, p.found]); if (window.shot) await window.shot(); } await goTo(m.start.clone().setY(1.2), 0.15); window.down = true; await until(() => m.done, 8); window.down = false; return { dark, path }; }`, crash),
   async walk() {
     const p = await open(); await p.keyboard.down('KeyW'); await p.keyboard.down('ShiftLeft');
     for (const id of [...ROOMS, 'room6']) {
@@ -72,14 +94,15 @@ const tests = {
 };
 /** A simple autopilot on the sticks, installed in the page. */
 function pilot() {
-  const a = __academy, V = a.THREE.Vector3; let goal = null; Object.assign(window, { sleep: ms => new Promise(r => setTimeout(r, ms)), until: async (f, s) => { const t = performance.now(); while (!f() && performance.now() - t < s * 1000) await sleep(8); } });
+  const a = __academy, V = a.THREE.Vector3; let goal = null, eye = null; window.face = p => { eye = p; }; Object.assign(window, { sleep: ms => new Promise(r => setTimeout(r, ms)), until: async (f, s) => { const t = performance.now(); while (!f() && performance.now() - t < s * 1000) await sleep(8); } });
   a.input.override = () => {
     const s = { throttle: 0, yaw: 0, pitch: 0, roll: 0 }, f = a.fm;
-    if (goal && f.phase === 'flying') { const d = goal.clone().sub(f.pos), v = f.vel, c = Math.cos(f.yaw), n = Math.sin(f.yaw), k = (x) => Math.max(-0.5, Math.min(0.5, x)), wx = d.x * 1.6 - v.x * 0.5, wz = d.z * 1.6 - v.z * 0.5; s.pitch = k((wx * -n + wz * -c) / 3); s.roll = k((wx * c - wz * n) / 3); s.throttle = Math.max(-1, Math.min(1, d.y * 2.5)); }
+    if (goal && f.phase === 'flying') { const d = goal.clone().sub(f.pos), v = f.vel, c = Math.cos(f.yaw), n = Math.sin(f.yaw), k = (x) => Math.max(-0.5, Math.min(0.5, x)), wx = d.x * 1.6 - v.x * 0.5, wz = d.z * 1.6 - v.z * 0.5; s.pitch = k((wx * -n + wz * -c) / 3); s.roll = k((wx * c - wz * n) / 3); s.throttle = Math.max(-1, Math.min(1, d.y * 2.5)); if (eye) { let e = Math.atan2(f.pos.x - eye.x, f.pos.z - eye.z) - f.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); s.yaw = Math.max(-1, Math.min(1, -e * 2)); } if (window.down) s.throttle = -0.8; }
     return { source: 'keyboard', sticks: s, buttons: { arm: false, rth: false, mode: false, view: false, recenter: false, tiltUp: false, tiltDown: false, menu: false } };
   };
   window.goTo = async (p, r) => { goal = p; await until(() => a.fm.pos.distanceTo(p) < r || a.fm.phase === 'crashed' || a.mission?.done, 9); };
   window.inPoly = (o, x, z) => { let i = false; for (let k = 0, j = o.length - 1; k < o.length; j = k++) { const [ax, az] = o[k], [bx, bz] = o[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) i = !i; } return i; }; void V;
 }
-await Promise.all((want.length ? want : Object.keys(tests)).map(k => tests[k]().catch(e => check(k, false, e.message.split('\n')[0]))));
+const queue = want.length ? want : Object.keys(tests), lane = async () => { for (let k; (k = queue.shift());) await tests[k]().catch(e => check(k, false, e.message.split('\n')[0])); };
+await Promise.all([lane(), lane(), lane()]);
 await browser.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0);

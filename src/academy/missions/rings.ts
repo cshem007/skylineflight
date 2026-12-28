@@ -1,13 +1,12 @@
 import * as THREE from 'three';
-import { Mission, type Objective } from '../../missions';
-import type { FlightModel } from '../../flight';
+import type { Objective } from '../../missions';
+import { RoomMission, type RoomEnv as Env } from './room';
 
 // Mission 8: fly through the rings in order. Built on Skyline's Mission base (results, best times)
 // and the same gate-crossing test as the city Gate run, but the course comes from building.json.
 
 export interface RingDef { pos: THREE.Vector3; r: number; }
 interface Ring extends RingDef { n: THREE.Vector3; mesh: THREE.Group; torus: THREE.Mesh; disc: THREE.Mesh; split?: number; }
-type Env = { fm: FlightModel };
 
 const CYAN = 0x3fd0ff, AMBER = 0xffb020, GREEN = 0x5be38c;
 const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), toneMapped: false, transparent: o < 1, opacity: o, depthWrite: o >= 1, side: THREE.DoubleSide });
@@ -22,13 +21,12 @@ function number(n: number) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false })); s.scale.setScalar(0.18); return s;
 }
 
-export class RingsMission extends Mission {
+export class RingsMission extends RoomMission {
+  readonly kind = 'rings' as const;
   id = 'academy-rings'; name = 'Fly through rings';
   objectives = ['Fly through the rings in order.', 'The timer starts at take-off.', 'A crash ends the run.'];
   rings: Ring[] = []; next = 0;
   private prev = new THREE.Vector3();
-  /** Called when the run ends, for the profile. */
-  onDone: ((success: boolean, time: number) => void) | null = null;
 
   /** ground: the floor height under a ring (for its pole). */
   constructor(defs: RingDef[], room: string, private start: THREE.Vector3, private ground: number | ((x: number, z: number) => number)) { super(); this.id = `academy-rings-${room}-${Math.round(defs[0].r * 200)}`; this.build(defs); }
@@ -67,13 +65,13 @@ export class RingsMission extends Mission {
     if (this.next >= this.rings.length && this.rings.length && !this.done) {
       const t = +this.elapsed.toFixed(2);
       this.finish(true, t, [['Time', fmt(t)], ['Rings', `${this.rings.length} / ${this.rings.length}`], ['Average split', `${(t / this.rings.length).toFixed(2)} s`], ['Drone', f.drone.name]], 'Course complete', true, f.drone.id);
-      this.onDone?.(true, t);
+      this.onDone?.(true, t, fmt(t), true);
     }
     this.rings.forEach((r, i) => { if (i === this.next) r.torus.rotation.z += dt; });
   }
   onCrash(env: Env) {
     this.finish(false, 0, [['Reason', `Crashed before ring ${this.next + 1}`], ['Rings', `${this.next} / ${this.rings.length}`], ['Time', fmt(this.elapsed)]], 'Run over', true, env.fm.drone.id);
-    this.onDone?.(false, this.elapsed);
+    this.onDone?.(false, 0, '', true);
   }
   objective(env: Env): Objective {
     const g = this.rings[this.next];
