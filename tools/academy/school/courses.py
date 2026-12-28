@@ -14,6 +14,10 @@ COURSES = dict(          # pad, then rings (x, y, height)
 LASERS = dict(room2=(f2, [(365, 1130), (440, 1095), (505, 1175), (450, 1240), (380, 1280), (325, 1215)]))
 TRIVIA = dict(room3=(f2, [(1125, 1148, 1.35), (1125, 1210, 1.35), (1125, 1262, 1.35)]))
 RESCUE = dict(room4=(f2, [(930, 70, -1.6), (1188, 100, 1.6), (1120, 191, 0), (1232, 148, 1.6), (925, 205, -.8)]))
+# balls of the free part of the flying lesson (x, y, height); where the statue to film stands; which rooms get a parcel
+LEARN = dict(room1=(f2, [(262, 1330, 1.5), (215, 1375, 1.2), (150, 1290, 1.6)]))
+SHOT = dict(art=(f2, [(1045, 909)]))
+DELIVERY = dict(glass=['room4', 'art', 'room3'])
 # where the standing screen goes when there is no free wall next to the door: (x, y, yaw), yaw = the way it looks
 SCREENS = dict(room3=(f2, 850, 1045, 1.571)); LIFT_SCREENS = {2: (f2, 420, 1000, -2.47), 3: (f3, 478, 278, 3.142)}
 def screen(k, r): f, x, y, yaw = k; return dict(x=r(f(x, y)[0]), z=r(f(x, y)[1]), yaw=yaw)
@@ -25,5 +29,6 @@ def add(spaces, r):
         if s['id'] in SCREENS: s['screen'] = screen(SCREENS[s['id']], r)
         f, pad, rings = c; p, q = f(*pad), f(*rings[0][:2])
         s.update(mission='rings', pad=dict(x=r(p[0]), z=r(p[1]), yaw=r(math.atan2(p[0] - q[0], p[1] - q[1]))), rings=[dict(x=r(f(x, y)[0]), z=r(f(x, y)[1]), h=h) for x, y, h in rings])
-        for kind, table in (('lasers', LASERS), ('trivia', TRIVIA), ('rescue', RESCUE)):
-            if s['id'] in table: f, pts = table[s['id']]; s['mission'] = kind; s[kind] = [dict(x=r(f(*q[:2])[0]), z=r(f(*q[:2])[1]), **(dict(h=q[2]) if kind == 'trivia' else dict(yaw=q[2]) if kind == 'rescue' else {})) for q in pts]
+        for kind, table in (('lasers', LASERS), ('trivia', TRIVIA), ('rescue', RESCUE), ('learn', LEARN), ('shot', SHOT)):
+            if s['id'] in table: f, pts = table[s['id']]; s['mission'] = kind; s[kind] = [dict(x=r(f(*q[:2])[0]), z=r(f(*q[:2])[1]), **(dict(h=q[2]) if kind in ('trivia', 'learn') else dict(yaw=q[2]) if kind == 'rescue' else {})) for q in pts]
+        if s['id'] in DELIVERY: s['mission'] = 'delivery'; s['delivery'] = DELIVERY[s['id']]

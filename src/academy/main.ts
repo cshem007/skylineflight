@@ -18,7 +18,7 @@ import { Physics } from './physics';
 import { Walker } from './walker';
 import { BAG, WHOOP } from './whoop';
 import { loadProfile, saveProfile, RING_SIZES } from './profile';
-import { controlsOverride, firstPad, profileFor, store as ctlStore, Wizard, useStandard, forgetPad, resetKeys, standardProfile, padSticks } from './controls';
+import { controlsOverride, firstPad, profileFor, store as ctlStore, Wizard, useStandard, forgetPad, resetKeys, standardProfile, padSticks, keyName, DEFAULT_KEYS } from './controls';
 import { Panel } from './ui/panel';
 import { drawBoard, W as BW, H as BH, type Page, type BoardModel } from './ui/whiteboard';
 import { drawWalkHud, drawWrist, type WalkInfo } from './ui/walkHud';
@@ -26,7 +26,10 @@ import { RingsMission } from './missions/rings';
 import { LasersMission } from './missions/lasers';
 import { TriviaMission } from './missions/trivia';
 import { RescueMission } from './missions/rescue';
-import { KINDS, type Kind, type RoomMission } from './missions/room';
+import { LearnMission, type How } from './missions/learn';
+import { ShotMission } from './missions/shot';
+import { DeliveryMission } from './missions/delivery';
+import { KINDS, OWN_FIRST, type Kind, type RoomEnv, type RoomMission } from './missions/room';
 import { dark } from './building/dark';
 import { buildOutdoor, shadeScan, outdoorSky, padMarker, type Outdoor, type OutdoorWorld } from './building/outdoor';
 import '../style.css';
@@ -185,7 +188,7 @@ function placeKiosks() {
   drawKiosks();
 }
 /** Missions a room has, its own one first, and the one you fly now (you can switch in the pause menu). */
-const kindsOf = (s: Space) => (['lasers', 'trivia', 'rescue', 'rings'] as Kind[]).filter(k => s[k as 'rings']?.length && s.pad);
+const kindsOf = (s: Space) => OWN_FIRST.filter(k => s[k as 'rings']?.length && s.pad);
 const kindOf = (s: Space): Kind | null => { const l = kindsOf(s); return l.find(k => k === profile.pick[s.id]) ?? l[0] ?? null; };
 const courseKey = (s: Space, k: Kind) => k === 'rings' ? s.id : `${s.id}:${k}`;
 function drawKiosks() {
@@ -575,6 +578,7 @@ async function enterFly(sp: Space | null) {
   });
 }
 function startMission() {
+  dropPhoto();
   if (mission) { mission.dispose(); mission = null; }
   resetOnPad();
   const sp = flySpace, kind = sp && kindOf(sp); setDark(kind === 'rescue'); if (!sp || !kind) return;
@@ -583,6 +587,9 @@ function startMission() {
   mission = kind === 'lasers' ? new LasersMission(sp.lasers!.map(at), sp.id, start, fy)
     : kind === 'trivia' ? new TriviaMission(sp.trivia!.map(at), sp.id, start, fy)
       : kind === 'rescue' ? new RescueMission(sp.rescue!.map(q => ({ at: at(q), yaw: q.yaw ?? 0 })), sp.id, start, (a, b) => { const d = b.clone().sub(a), l = d.length(); return phys.ray(a, d.normalize(), l) > l - 0.35; })
+        : kind === 'learn' ? new LearnMission(sp.learn!.map(at), sp.id, start, flyYaw, fy, how)
+          : kind === 'shot' ? new ShotMission(at(sp.shot![0]), sp.id, buildDrone('pip'))
+            : kind === 'delivery' ? new DeliveryMission(sp.delivery!.map(id => spaceById(man, id)!).map(s => ({ name: s.name, at: new THREE.Vector3(s.pad!.x, floorY(man, s.floor), s.pad!.z) })), sp.id, (from, i) => guide.route(from.clone().setY(fy), sp.floor, spaceById(man, sp.delivery![i])!))
         : new RingsMission(sp.rings!.map(r => ({ pos: at(r), r: r.r ?? profile.ringSize / 200 })), sp.id, start, outdoor ? gy : fy);
   mission.onDone = (ok, score, text, lower) => {
     const c = profile.courses[courseKey(sp, kind)] ??= { runs: 0, completed: 0, best: null }; c.runs++;
@@ -590,8 +597,28 @@ function startMission() {
     if (kind === 'rings') { const r = profile.rings; r.runs++; if (ok) { r.completed++; r.last = score; if (r.best === null || score < r.best) r.best = score; } }
     saveProfile(profile);
   };
-  scene.add(mission.group); mission.setup({ fm } as never);
+  scene.add(mission.group); mission.setup(env as never);
 }
+const env: RoomEnv = { fm, cam: droneCam };
+/** The impressive shot keeps its best picture and shows it next to the result, to save (PC only: in VR there is no page to show it on). */
+const photo = document.createElement('canvas'); let photoCard: HTMLAnchorElement | null = null;
+function dropPhoto() { photoCard?.remove(); photoCard = null; }
+function photoStep() {
+  const m = mission; if (!(m instanceof ShotMission)) return;
+  if (m.snap) { const w = canvas.width, h = canvas.height; photo.width = 1280; photo.height = Math.round(1280 * h / w); photo.getContext('2d')!.drawImage(canvas, 0, 0, photo.width, photo.height); }
+  if (m.done && m.result?.success && !photoCard && photo.width === 1280) {
+    const a = photoCard = document.createElement('a'); a.id = 'photo'; a.download = 'my-drone-shot.jpg'; a.href = photo.toDataURL('image/jpeg', 0.9);
+    a.style.cssText = 'position:fixed;right:2vw;top:50%;transform:translateY(-50%) rotate(2deg);width:min(25vw,420px);background:#fff;padding:10px 10px 12px;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,.5);color:#14202a;font:600 15px "Space Grotesk",system-ui,sans-serif;text-align:center;text-decoration:none;z-index:5';
+    const i = new Image(); i.src = a.href; i.alt = 'Your best picture'; i.style.cssText = 'width:100%;display:block;margin-bottom:8px'; a.append(i, 'Your best picture · click to save'); document.body.append(a);
+  }
+}
+/** What to press, on the controller you hold. */
+const how: How = k => {
+  if (k === 'arm') return input.source === 'keyboard' ? 'Press Enter' : 'Press A';
+  if (input.source === 'keyboard') return `Hold ${keyName((ctlStore.keys ?? DEFAULT_KEYS)[k])}`;
+  const m1 = settings.v.stickMode === 1, [side, dir] = ({ throttleUp: [m1, 'up'], throttleDown: [m1, 'down'], yawLeft: [false, 'left'], yawRight: [false, 'right'], pitchFwd: [!m1, 'up'], pitchBack: [!m1, 'down'], rollLeft: [true, 'left'], rollRight: [true, 'right'] } as Record<string, [boolean, string]>)[k];
+  return `Push the ${side ? 'right' : 'left'} stick ${dir}`;
+};
 /** Lights out for the rescue; the lamps for the few things that are not part of the school go off with them. */
 const SKY = new THREE.Color(0x05070a); let day: { bg: THREE.Scene['background']; hemi: number; sun: number } | null = null;
 function setDark(on: boolean) {
@@ -605,6 +632,7 @@ function resetOnPad() {
 }
 async function exitFly() {
   await fade(() => {
+    dropPhoto();
     if (mission) { mission.dispose(); mission = null; } setDark(false);
     if (droneMesh) droneMesh.visible = false;
     profile.secondsFlown += flewThisRun; flewThisRun = 0; saveProfile(profile);
@@ -701,7 +729,7 @@ function flyStep(dt: number) {
   if (fm.pos.y < -10) { fm.crash(); resetOnPad(); }
 
   const wasDone = !!mission?.done;
-  if (mission && !mission.done) { if (!wasCrashed && fm.phase === 'crashed') mission.onCrash({ fm } as never); else mission.update(dt, { fm } as never); }
+  if (mission && !mission.done) { if (!wasCrashed && fm.phase === 'crashed') mission.onCrash(env as never); else mission.update(dt, env as never); }
   if (!wasCrashed && fm.phase === 'crashed') { sound.crash(); input.buzz(1, 300); profile.crashes++; profile.lastCrash = new Date().toISOString(); saveProfile(profile); }
   if (mission) { for (const e of mission.events.splice(0)) { if (e === 'hit') { sound.fail(); input.buzz(1, 250); } else if (e === 'ping') input.buzz(0.15, 30); else { sound.chime(); input.buzz(0.5, 70); } } if (mission.done && !wasDone) { if (mission.result?.success) sound.success(); else sound.fail(); } }
   if (fm.battery < 0.2 && fm.armed) warnings.push('LOW BATTERY');
@@ -710,7 +738,7 @@ function flyStep(dt: number) {
   if (fm.phase === 'crashed') warnings.push('CRASHED');
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 ? 'critical' : fm.battery < 0.2 ? 'low' : null) : null);
   const key = input.source === 'keyboard' ? 'Enter' : 'A';
-  banner = mission?.done ? null : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset on the pad` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
+  banner = mission?.done ? null : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset on the pad` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : mission?.hint(env) ?? null;
   sound.update(fm.throttleOut, fm.armed, fm.drone.id, fm.vel.length(), fm.washing);
 }
 const X = new THREE.Vector3(1, 0, 0), tq = new THREE.Quaternion(), te = new THREE.Euler();
@@ -731,7 +759,7 @@ function hudState(): HudState {
     roll: fm.manual ? e.z : fm.tiltR, pitch: fm.manual ? e.x * pxPerRad / 600 : 0, drone: fm.drone.name,
     input: input.source === 'quest' ? 'Quest controllers' : input.source === 'gamepad' ? 'Gamepad' : 'Keyboard',
     warnings, banner, wind: fm.wind.length(), signal: outdoor ? THREE.MathUtils.clamp(1 - Math.hypot(fm.pos.x - fm.home.x, fm.pos.z - fm.home.z) / 400, 0.3, 1) : 1, camTilt: fm.manual ? fm.camTilt : gimbal,
-    extras: { objective: mission ? mission.objective({ fm } as never) : { title: flySpace?.freeFly ? 'FREE FLY' : 'FLY', detail: outdoor ? `${flySpace?.name ?? 'School grounds'} · ${input.source === 'keyboard' ? 'H' : 'B'}: return home · ${input.source === 'keyboard' ? 'Esc' : 'Start'}: menu` : `${flySpace?.name ?? 'Free flight'} · Esc / B: menu` }, target, flash: 0, result: mission?.result ?? null, resultKey: `${key}  fly again    ·    ${back}  back to walking` },
+    extras: { objective: mission ? mission.objective(env as never) : { title: flySpace?.freeFly ? 'FREE FLY' : 'FLY', detail: outdoor ? `${flySpace?.name ?? 'School grounds'} · ${input.source === 'keyboard' ? 'H' : 'B'}: return home · ${input.source === 'keyboard' ? 'Esc' : 'Start'}: menu` : `${flySpace?.name ?? 'Free flight'} · Esc / B: menu` }, target, flash: 0, result: mission?.result ?? null, resultKey: `${key}  fly again    ·    ${back}  back to walking` },
     menu: menuModel(), voltage: fm.voltage, cellV: fm.cellV, fps: settings.v.fps ? fpsAvg : null
   };
 }
@@ -762,7 +790,7 @@ function frame() {
       fadeSphere.material.opacity = fadeT; renderer.render(goggles.scene, xrCam);
     } else {
       if (droneCam.aspect !== innerWidth / innerHeight) { droneCam.aspect = innerWidth / innerHeight; droneCam.updateProjectionMatrix(); }
-      renderer.render(scene, droneCam); drawHud(hud, hudEl.width, hudEl.height, hudState());
+      renderer.render(scene, droneCam); photoStep(); drawHud(hud, hudEl.width, hudEl.height, hudState());
     }
     return;
   }
