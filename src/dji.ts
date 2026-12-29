@@ -7,7 +7,8 @@
 // The protocol is not published by DJI; the numbers below follow community work (mDjiController and RCSimBridge;
 // on Android arise-1, dji-rcn1c-flight-deck and dji-sim; the top socket: measured on an RC-N1 by the DMC100-Doom project
 // and on an RC-N3 by AStoker's ios-dji-rc-n3-inputs: the same messages, sticks and buttons on both).
-import { saveStore, store } from './academy/controls';
+import { saveStore, store, type AxisCal, type PadProfile } from './academy/controls';
+import { settings } from './settings';
 
 export const DJI_ID = 'DJI RC-N (USB)';
 const KEY = 'skyline.dji', POLL_MS = 25;       // the remote measures its sticks every 25 ms
@@ -146,12 +147,29 @@ const real = navigator.getGamepads?.bind(navigator);
 Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => live ? [pad as unknown as Gamepad, ...(real?.() ?? [])] : real?.() ?? [] });
 const announce = (type: 'gamepadconnected' | 'gamepaddisconnected') => { const e = new Event(type); Object.defineProperty(e, 'gamepad', { value: pad }); dispatchEvent(e); };
 
-/** Sticks spring back to the middle; turning the camera dial right is "take off / OK", left is "come home / back". */
-function firstTime() {
-  if (store.pads[DJI_ID]) return;
-  const ax = (i: number) => ({ i, center: 0, pos: 1, neg: -1 });
-  store.pads[DJI_ID] = { id: DJI_ID, layout: 'custom', throttleSprings: true, axes: { roll: ax(0), pitch: ax(1), throttle: ax(2), yaw: ax(3) }, buttons: { arm: { kind: 'axis', i: 4, dir: 1 }, back: { kind: 'axis', i: 4, dir: -1 } } };
-  saveStore();
+/** Which stick is which is the same on every RC-N, so only the middle and the ends (cal, by axis) can differ. Mode 1 has throttle on the right.
+ *  Sticks spring back to the middle; turning the camera dial right is "take off / OK", left is "come home / back". */
+export function djiProfile(mode1: boolean, cal: Omit<AxisCal, 'i'>[] = []): PadProfile {
+  const ax = (i: number): AxisCal => ({ ...(cal[i] ?? { center: 0, pos: 1, neg: -1 }), i });
+  return { id: DJI_ID, layout: 'custom', throttleSprings: true, axes: { roll: ax(0), pitch: ax(mode1 ? 2 : 1), throttle: ax(mode1 ? 1 : 2), yaw: ax(3) }, buttons: { arm: { kind: 'axis', i: 4, dir: 1 }, back: { kind: 'axis', i: 4, dir: -1 } } };
+}
+function firstTime() { if (!store.pads[DJI_ID]) { store.pads[DJI_ID] = djiProfile(settings.v.stickMode === 1); saveStore(); } }
+
+/** Watches for a moment in which nobody touches the sticks. Gives their resting place, or null while they move or are far from the middle. */
+export class Rest {
+  private n = 0; private t = 0; private lo: number[] = []; private hi: number[] = []; private sum = [0, 0, 0, 0];
+  constructor(private limit: number, private ms: number) {}
+  add(axes: readonly number[], now: number): number[] | null {
+    const v = axes.slice(0, 4); if (this.n) { this.lo = v.map((x, i) => Math.min(x, this.lo[i])); this.hi = v.map((x, i) => Math.max(x, this.hi[i])); }
+    if (!this.n || v.some((x, i) => Math.abs(x) > this.limit || this.hi[i] - this.lo[i] > 0.025)) { this.n = 0; this.t = now; this.lo = v; this.hi = v; this.sum = [0, 0, 0, 0]; if (v.some(x => Math.abs(x) > this.limit)) return null; }
+    this.n++; this.sum = this.sum.map((s, i) => s + v[i]); return this.n > 5 && now - this.t >= this.ms ? this.sum.map(s => s / this.n) : null;
+  }
+}
+/** Every time the remote connects: if the sticks rest a little beside the middle, that becomes the middle. */
+function setCentre(c: number[]) {
+  const f = store.pads[DJI_ID]; if (!f) return; let changed = false;
+  for (const a of Object.values(f.axes)) if (a.i < 4 && Math.abs(a.center - c[a.i]) > 0.005) { a.center = c[a.i]; changed = true; }
+  if (changed) saveStore();
 }
 
 export async function disconnect() { try { localStorage.removeItem(KEY); } catch { /* private window */ } await stop?.(); }
@@ -177,7 +195,7 @@ export async function connect(known?: Opener[]) {
 /** Runs one line. Gives null as soon as the remote answers, or the reason why it never did. */
 function talk(link: Link): Promise<string | null> {
   return new Promise(settle => {
-    const top = !!link.top; let n = 0, got = 0; const kinds = new Set<string>(); let polled = -1e9, dial = 0, shut = false, home = false; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
+    const top = !!link.top; let n = 0, got = 0; const kinds = new Set<string>(); let polled = -1e9, dial = 0, shut = false, home = false; const rest = new Rest(0.1, 1000); let looks = 0; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
     const end = async (note: string) => {
       if (closed) return; closed = true; clearInterval(poll); stop = null; if (live) { live = false; for (let i = 0; i < 4; i++) pad.buttons[i] = { pressed: false, touched: false, value: 0 }; announce('gamepaddisconnected'); }
       await link.close(); if (heard) { dji.state = 'off'; dji.note = note; if (app && note) setTimeout(auto, 1500); } settle(note);      // still plugged in? then once more
@@ -202,7 +220,7 @@ function talk(link: Link): Promise<string | null> {
             if (a) polled = now;
             if (p) { p.buttons.forEach((on, i) => { (pad.buttons as { pressed: boolean; touched: boolean; value: number }[])[i] = { pressed: on, touched: on, value: +on }; }); shut = p.buttons[0]; home = p.buttons[3]; }
             const v = a ?? (now - polled > 300 ? p!.axes : null);      // answers come faster than the push: use the push only when there are none
-            if (v) { pad.axes = [...v]; dial = v[4]; }
+            if (v) { pad.axes = [...v]; dial = v[4]; if (looks < 300) { looks++; const c = rest.add(v, now); if (c) { looks = 300; setCentre(c); } } /* the first few seconds, counted in answers: loading a city can outlast any clock */ }
             pad.axes[4] = shut ? 1 : home ? -1 : dial;      // the shutter does what the dial does to the right, return to home what it does to the left
             pad.timestamp = heard = now; quiet = 0;
             if (!live) { live = true; dji.state = 'on'; try { localStorage.setItem(KEY, '1'); } catch { /* private window */ } firstTime(); announce('gamepadconnected'); settle(null); }
