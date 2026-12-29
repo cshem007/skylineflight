@@ -17,7 +17,7 @@ export const shape = (v: number, expo = settings.v.expo) => {
 
 /** Optional input override (used by the Academy's controller calibration). It gets the raw keys and the gamepad;
  *  return sticks (already shaped) and buttons to use them, or null to fall back to the built-in mapping.
- *  Skyline never sets it, so the city sim keeps its own mapping. */
+ *  Upsyfly never sets it, so the city sim keeps its own mapping. */
 export type InputOverride = (raw: { key: (code: string) => boolean; pad: Gamepad | null; prev: Sticks }) =>
   { source: InputSource; sticks: Sticks; buttons?: Buttons; tilt?: number } | null;
 

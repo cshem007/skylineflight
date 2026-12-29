@@ -31,7 +31,7 @@ export class RoomDialog {
     else if (a === 'city') { this.dlg.close(); this.host.city(); }
     else if (a === 'start') this.host.start();
     else if (a === 'copy') { const b = this.$('[data-r=copy]'), url = p.link, done = () => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy link'; }, 1800); }; navigator.clipboard?.writeText(url).then(done, () => { prompt('Copy this link', url); }); }
-    else if (a === 'share') void send(`Race me in Skyline FPV. Room ${p.code}\n${p.link}`);
+    else if (a === 'share') void send(`Race me in Upsyfly. Room ${p.code}\n${p.link}`);
   }
   private say(t: string) { const e = this.$('.note'); if (e) { e.textContent = t; e.hidden = !t; } }
   render() {

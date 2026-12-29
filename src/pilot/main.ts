@@ -59,7 +59,7 @@ import { isTouch } from '../touch';
 //   walk  first person on foot (PC: WASD + mouse; VR: teleport)
 //   ui    the whiteboard or the tablet is in front of you; mouse / controller ray clicks it
 //   takeoff  your avatar takes the drone out of the bag and puts the goggles on (any key skips it)
-//   fly   the drone, FPV (PC: full screen; VR: the goggles screen from Skyline)
+//   fly   the drone, FPV (PC: full screen; VR: the goggles screen from Upsyfly)
 type State = 'boot' | 'walk' | 'ui' | 'takeoff' | 'fly';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

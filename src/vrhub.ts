@@ -173,7 +173,7 @@ export class VrHub {
   /** One question a newcomer has: what do I press to fly? Everything else is one step away. */
   private home_() {
     const s = this.host.state, d = DRONES[s.droneIdx], C = W / 2, X = C - 544, RW = 1088, rc = this.host.race?.() ?? null;
-    this.pic(mark(96), X, 32, 72); this.T('Skyline FPV', X + 90, 84, 42, INK, 'left', 700); this.btn('Exit VR', X + RW - 390, 34, 185, 76, () => this.host.exitVR()); this.btn('Menu', X + RW - 185, 34, 185, 76, () => this.go('menu'));
+    this.pic(mark(96), X, 32, 72); this.T('Upsyfly', X + 90, 84, 42, INK, 'left', 700); this.btn('Exit VR', X + RW - 390, 34, 185, 76, () => this.host.exitVR()); this.btn('Menu', X + RW - 185, 34, 185, 76, () => this.go('menu'));
     this.hits.push({ x: X, y: 130, w: RW, h: 390, on: () => {}, kind: 'spin' });                    // the real drone floats in front of this space
     this.T(d.name, C, 616, 78, INK, 'center', 700, SANS, 780); this.T(d.line ?? d.cls, C, 668, 32, SOFT, 'center', 400, SANS, 780);
     for (const [k, x, n] of [[-1, X, 'left'], [1, X + RW - 120, 'right']] as const) { this.btn('', x, 546, 120, 120, () => this.turn(k)); this.pic(icon(n, 96), x + 26, 572, 68, INK); }

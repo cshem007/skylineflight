@@ -132,7 +132,7 @@ async function choose(): Promise<Opener[]> {
   const p = await serial!.requestPort(); return [viaSerial(p), ...(await serial!.getPorts()).filter(o => o !== p).map(viaSerial)];
 }
 
-const APPLESS = 'The phone does not see the remote. Switch the remote on, close DJI Fly completely (Settings, Apps, DJI Fly, Force stop), then plug the cable in again. The normal short cable in the top socket is right. If the phone asks which app to use, choose Skyline.';
+const APPLESS = 'The phone does not see the remote. Switch the remote on, close DJI Fly completely (Settings, Apps, DJI Fly, Force stop), then plug the cable in again. The normal short cable in the top socket is right. If the phone asks which app to use, choose Upsyfly.';
 const windows = /Windows/.test(navigator.userAgent), mac = /Macintosh/.test(navigator.userAgent);
 const BASICS = 'Switch the remote on, use the USB-C socket at its bottom, and a cable that carries data (many only charge).';
 const MISSING = 'Nothing was connected. ' + (android ? 'If the list was empty, the phone does not see the remote. ' + BASICS + ' Some phones need "OTG" switched on in Settings. Still empty? Use a USB-C OTG adapter with a USB-A to USB-C cable. The short phone cable of the remote cannot work here.' : 'Was the remote missing from the list? ') + (android ? '' : windows ? 'Windows needs DJI\'s driver: install DJI Assistant 2 (Consumer Drones Series) once, close it, and plug the remote in again. Then pick "DJI USB VCOM For Protocol".' : mac ? BASICS + ' Press Allow if the Mac asks about the accessory.' : BASICS);

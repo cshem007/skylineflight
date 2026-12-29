@@ -14,7 +14,7 @@ export function appRow(): { sub: string } | null {
 }
 /** Android gets the file, others the browser's own question. Returns text to show when the player has to do it by hand. */
 export function getApp(): string | null {
-  if (android) { const a = document.createElement('a'); a.href = './app/skyline.apk'; a.download = 'skyline.apk'; a.click(); return '<p><b>1.</b> Open the downloaded file, skyline.apk.</p><p><b>2.</b> Android asks if your browser may install apps. Allow it once.</p><p><b>3.</b> Open Skyline FPV. For the DJI remote: close DJI Fly, switch the remote on and plug the phone in like always.</p><p class="soft">Android warns about apps from outside the Play Store. That is normal here: this one is not in the store.</p>'; }
+  if (android) { const a = document.createElement('a'); a.href = './app/skyline.apk'; a.download = 'upsyfly.apk'; a.click(); return '<p><b>1.</b> Open the downloaded file, upsyfly.apk.</p><p><b>2.</b> Android asks if your browser may install apps. Allow it once.</p><p><b>3.</b> Open Upsyfly. For the DJI remote: close DJI Fly, switch the remote on and plug the phone in like always.</p><p class="soft">Android warns about apps from outside the Play Store. That is normal here: this one is not in the store.</p>'; }
   if (offer) { void offer.prompt(); offer = null; return null; }
   return '<p>In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>';
 }
@@ -26,7 +26,7 @@ export async function send(text: string): Promise<'shared' | 'copied' | 'failed'
 }
 /** Keeps a photo where this device keeps photos. Says what happened, in words for the player. */
 export async function keepPhoto(b: Blob): Promise<string> {
-  const d = new Date(), name = `skyline-${[d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join('')}.jpg`;
+  const d = new Date(), name = `upsyfly-${[d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join('')}.jpg`;
   if (w.SkylineApp) {
     if (!w.SkylineApp.save) return 'To keep photos, get the new app';
     const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = no; r.readAsDataURL(b); });

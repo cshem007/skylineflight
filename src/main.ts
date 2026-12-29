@@ -479,7 +479,7 @@ const duelEl = document.createElement('dialog'); duelEl.id = 'duel'; document.bo
 function askChallenge(d: Duel) {
   duelEl.innerHTML = `<h2>Beat my ${fmt(d.time)}</h2><p>Your friend opens the link and races your ghost through the same rings. They can do it any time, you do not have to be online.</p><label>Your name<input maxlength="16" autocomplete="nickname" placeholder="So they know who to beat"></label><p class="say" role="status"></p><div class="row2"><button type="button">Close</button><button type="button" class="go2">Send the link</button></div>`;
   const inp = duelEl.querySelector('input')!, say = duelEl.querySelector('.say')!, [no, go] = duelEl.querySelectorAll('button'); inp.value = myName(); no.onclick = () => duelEl.close();
-  go.onclick = async () => { const link = duelLink({ ...d, name: keepName(inp.value) }); const how = await send(`Beat my ${fmt(d.time)} in Skyline FPV!\n${link}`); say.textContent = how === 'copied' ? 'Copied. Paste it in a chat. The link is long because your whole flight is inside it.' : how === 'failed' ? 'This browser would not copy it.' : ''; };
+  go.onclick = async () => { const link = duelLink({ ...d, name: keepName(inp.value) }); const how = await send(`Beat my ${fmt(d.time)} in Upsyfly!\n${link}`); say.textContent = how === 'copied' ? 'Copied. Paste it in a chat. The link is long because your whole flight is inside it.' : how === 'failed' ? 'This browser would not copy it.' : ''; };
   duelEl.showModal();
 }
 function challenged(d: Duel, city: string) {

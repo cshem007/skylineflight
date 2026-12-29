@@ -75,7 +75,7 @@ export class Hub {
     this.el.id = 'hub'; this.el.hidden = true;
     const tile = (tag: string, ic: string, name: string, sub: string, cls = '') => `<${tag} class="tile ${cls}">${icon(ic, 28)}<b>${name}</b><span>${sub}</span></${tag.split(' ')[0]}>`;
     this.el.innerHTML = `
-<header><div class="logo">${mark(34)}<b>Skyline FPV</b></div><nav><button type="button" class="vrbtn" data-a="vr" hidden>${icon('headset', 20)}Enter VR</button><button type="button" class="citychip" data-a="city">${icon('pin', 20)}<span></span></button><button type="button" data-a="menu" aria-label="Menu">${icon('menu', 20)}<span>Menu</span></button></nav></header>
+<header><div class="logo">${mark(34)}<b>Upsyfly</b></div><nav><button type="button" class="vrbtn" data-a="vr" hidden>${icon('headset', 20)}Enter VR</button><button type="button" class="citychip" data-a="city">${icon('pin', 20)}<span></span></button><button type="button" data-a="menu" aria-label="Menu">${icon('menu', 20)}<span>Menu</span></button></nav></header>
 <div class="stage" title="Drag to turn the drone"></div>
 <section class="drone"><button type="button" data-a="prev" aria-label="Previous drone">${icon('left', 26)}</button><div class="who" aria-live="polite"></div><button type="button" data-a="next" aria-label="Next drone">${icon('right', 26)}</button></section>
 <section class="go"><div class="fly"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><button type="button" class="optbtn" data-a="options">${icon('options')}<span>Options</span></button></div>

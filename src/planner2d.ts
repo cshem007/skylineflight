@@ -74,7 +74,7 @@ export class FlatPlanner {
     this.el.querySelector('.btns')!.addEventListener('click', e => { const a = (e.target as HTMLElement).closest('button')?.dataset.a; if (a) this.action(a); });
     this.el.querySelector<HTMLInputElement>('input[type=file]')!.addEventListener('change', async e => {
       const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const p = planFromText(await f.text()); (e.target as HTMLInputElement).value = '';
-      p ? this.load(p) : this.toast('That file is not a Skyline flight plan');
+      p ? this.load(p) : this.toast('That file is not an Upsyfly flight plan');
     });
     const c = this.cv;
     c.addEventListener('pointerdown', e => this.down(e)); c.addEventListener('pointermove', e => this.move(e)); c.addEventListener('pointerup', e => this.up(e)); c.addEventListener('pointercancel', e => { this.fingers.delete(e.pointerId); this.drag = null; });

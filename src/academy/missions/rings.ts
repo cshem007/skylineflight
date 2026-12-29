@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Objective } from '../../missions';
 import { RoomMission, type RoomEnv as Env } from './room';
 
-// Mission 8: fly through the rings in order. Built on Skyline's Mission base (results, best times)
+// Mission 8: fly through the rings in order. Built on Upsyfly's Mission base (results, best times)
 // and the same gate-crossing test as the city Gate run, but the course comes from building.json.
 
 export interface RingDef { pos: THREE.Vector3; r: number; }

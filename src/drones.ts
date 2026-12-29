@@ -1,4 +1,4 @@
-// The Skyline fleet: our own drones. Each one is a real type of aircraft, with the weight, speed and flight time
+// The Upsyfly fleet: our own drones. Each one is a real type of aircraft, with the weight, speed and flight time
 // that type has; the force and rate numbers are tuned so that every airframe feels different.
 // Race rooms send the place in this list: add new drones at the end, and raise the room version in race/party.ts.
 

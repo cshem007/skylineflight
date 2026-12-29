@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { decal, eyes, hull, Kit, lathe, lens, mats, mesh, motor, plastic, prop, rbox, screw, strut, vents, wire, type DroneModel, type V3 } from './models';
 
-// The Skyline fleet, our own designs. Real-world metres, nose towards -Z. Every fixed part is merged per material.
+// The Upsyfly fleet, our own designs. Real-world metres, nose towards -Z. Every fixed part is merged per material.
 type Sec = [number, number, number, number, number];
 const QUAD: [number, number][] = [[-1, -1], [1, -1], [-1, 1], [1, 1]], UP: V3 = [-Math.PI / 2, 0, 0], TAU = Math.PI * 2;
 
@@ -25,7 +25,7 @@ class Bench {
   lipo(w: number, h: number, l: number, p: V3, color: number, cells: string) {
     const [x, y, z] = p, wrap = plastic(color, 0.35, 0.8); this.k.add(rbox(w, h, l, h * 0.16, 3), wrap, p); this.k.add(rbox(w * 0.9, h * 0.86, l * 1.03, h * 0.16, 2), this.M.dark, p);
     for (const s of [-0.24, 0.24]) this.k.add(rbox(w * 1.05, h * 1.05, l * 0.13, h * 0.12, 2), this.M.rubber, [x, y, z + s * l]); this.k.add(rbox(w * 0.3, 0.002, l * 0.13, 0.0006, 1), this.M.gun, [x, y + h * 0.53, z + 0.24 * l]);
-    decal(this.g, cells, w * 0.95, [x, y + h * 0.505 + 0.0004, z], UP, '#ffffff', 'SKYLINE POWER');
+    decal(this.g, cells, w * 0.95, [x, y + h * 0.505 + 0.0004, z], UP, '#ffffff', 'UPSYFLY POWER');
     wire(this.k, this.M.amber, [[x + w * 0.18, y, z + l * 0.5], [x + w * 0.2, y - h * 0.2, z + l * 0.62], [x + w * 0.1, y - h * 0.7, z + l * 0.6]], h * 0.05 + 0.0004); wire(this.k, this.M.black, [[x - w * 0.02, y, z + l * 0.5], [x, y - h * 0.2, z + l * 0.64], [x - w * 0.05, y - h * 0.7, z + l * 0.6]], h * 0.05 + 0.0004);
   }
   /** Small FPV camera that tilts between two side plates. */

@@ -24,7 +24,7 @@ export const planLink = (p: Plan) => `${location.origin}${location.pathname}#pla
 export function planFromHash(): Plan | null {
   const m = /[#&]plan=([^&]+)/.exec(location.hash); return m ? decodePlan(m[1]) : null;
 }
-export function planToFile(p: Plan) { return new Blob([JSON.stringify({ app: 'skyline-fpv', ...p }, null, 1)], { type: 'application/json' }); }
+export function planToFile(p: Plan) { return new Blob([JSON.stringify({ app: 'upsyfly', ...p }, null, 1)], { type: 'application/json' }); }
 export function planFromText(t: string): Plan | null {
   try { const o = JSON.parse(t); if (o?.v === 1 && Array.isArray(o.wps)) return { v: 1, world: String(o.world ?? 'city'), drone: o.drone, mission: o.mission, wps: o.wps }; } catch { /* not json: maybe a bare code or link */ }
   const m = /plan=([A-Za-z0-9_-]+)/.exec(t); return decodePlan(m ? m[1] : t);

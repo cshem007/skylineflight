@@ -153,14 +153,14 @@ public class MainActivity extends Activity {
 
     /** Small things a page inside an app cannot do by itself. */
     class Phone {
-        /** A photo from the drone's camera, into the phone's own gallery (Pictures/Skyline). Android 10 and up need no permission for it. */
+        /** A photo from the drone's camera, into the phone's own gallery (Pictures/Upsyfly). Android 10 and up need no permission for it. */
         @JavascriptInterface public boolean save(String name, String b64) {
             if (Build.VERSION.SDK_INT < 29 || !name.matches("[a-z0-9-]{1,60}\\.jpg") || b64.length() > 20_000_000) return false;
             ContentResolver r = getContentResolver();
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Skyline");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Upsyfly");
             Uri u = null;
             try {
                 byte[] jpg = Base64.decode(b64, Base64.DEFAULT);
