@@ -1,4 +1,4 @@
-import { ControllerUI, onDji, padOverride } from './controllerui';
+import { anyDialog, ControllerUI, onDji, padOverride } from './controllerui';
 import { dji } from './dji';
 import { CAPITALS, chosenCapital, setCapital } from './capital';
 import { CityPicker } from './citypicker';
@@ -15,6 +15,9 @@ import { Hub } from './hub';
 import { icon } from './icons';
 import { onBack, send, keepPhoto } from './app';
 import { duelFromLink, duelLink, keepName, myName, type Duel } from './duel';
+import { DailyDrill } from './daily/drill';
+import { DailyPanel } from './daily/panel';
+import { DRILL_DRONE, today } from './daily/skills';
 import { FirstFlight, LESSON, type Words } from './lesson';
 import { Replay } from './replay';
 import './extras.css';
@@ -44,7 +47,7 @@ type View = 'fpv' | 'los' | 'imm' | 'desk';   // goggles screen · controller li
 /** vr.html: the page for the flight desk. Same simulator, it opens at the desk. */
 const DESK_PAGE = document.body.dataset.page === 'desk';
 type AppState = 'boot' | 'hub' | 'lobby' | 'briefing' | 'flight';
-interface LaunchConfig { droneIdx: number; missionIdx: number; view: View; waypoints: Waypoint[]; /** place on the grid when racing friends */ race?: number; }
+interface LaunchConfig { droneIdx: number; missionIdx: number; view: View; waypoints: Waypoint[]; /** place on the grid when racing friends */ race?: number; /** today's drill */ daily?: number; }
 
 /* ---------- renderer & cameras ---------- */
 const canvas = $<HTMLCanvasElement>('gl');
@@ -165,7 +168,7 @@ const waypoints = (): Waypoint[] => route.map(w => ({ ...w, action: ACTIONS[w.ac
 function onLaunch(c: LaunchConfig) {
   if (mission) endFlight();
   roomUi?.hide(); party?.setHere(true); if (c.race === undefined) party?.quit();
-  cfg = c; pickState.droneIdx = c.droneIdx; if (c.race === undefined && c.missionIdx !== LESSON) pickState.missionIdx = c.missionIdx; savePick(); hub?.hide(); flat?.close(); state = 'briefing'; briefT = 0;
+  cfg = c; if (c.daily === undefined) pickState.droneIdx = c.droneIdx; if (c.daily === undefined && c.race === undefined && c.missionIdx !== LESSON) pickState.missionIdx = c.missionIdx; savePick(); hub?.hide(); flat?.close(); state = 'briefing'; briefT = 0;
   const m = newMission();
   if (renderer.xr.isPresenting) { stopAttract(); if (vr) { if (!vr.active) vr.enter(); vr.showBrief(vrBrief = { mission: m.name, objectives: m.objectives, ready: false }); } }
   else { $('brief').innerHTML = `<h1>${m.name}</h1>${m.objectives.map(o => `<p>${o}</p>`).join('')}<div class="bar"><i></i></div>`; $('brief').hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => { const b = $('brief').querySelector('i'); if (b) b.style.width = '100%'; })); }
@@ -185,7 +188,7 @@ function prepareFlight() {
   prepared = false;
   const d = DRONES[cfg.droneIdx], t0 = performance.now();
   fm.setDrone(cfg.race !== undefined && party?.state.fair ? fair(d) : d); world.setDroneRadius(d.radius);
-  const si = d.modes.findIndex(m => m.id === (cfg.missionIdx === LESSON && cfg.race === undefined ? 'N' : settings.v.startMode)); if (si >= 0) fm.modeIdx = si;
+  const si = d.modes.findIndex(m => m.id === (cfg.daily !== undefined || cfg.missionIdx === LESSON && cfg.race === undefined ? 'N' : settings.v.startMode)); if (si >= 0) fm.modeIdx = si;
   if (mission?.id === 'freestyle') { const mi = d.modes.findIndex(m => m.id === 'M'); if (mi >= 0) fm.modeIdx = mi; }      // Settings: start in Normal / Sport / Manual
   film.clear(); resetToHome(); gimbal = 0; fm.battery = 1;
   droneCam.fov = d.vfov; droneCam.updateProjectionMatrix();
@@ -284,7 +287,7 @@ rig.add(remote);
 
 /* ---------- boot ---------- */
 (async () => {
-  const linkedDuel = duelFromLink(), linkedRoom = codeFromLink();      // read before the address is tidied
+  const linkedDuel = duelFromLink(), linkedRoom = codeFromLink(), linkedDrill = /[#&]daily\b/.test(location.hash);      // read before the address is tidied
   try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
   $('vr').hidden = !vrSupported; if (!isQuest) $('novr').hidden = vrSupported; if (isQuest) { document.body.classList.add('quest'); }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
@@ -313,9 +316,9 @@ rig.add(remote);
   const fallback = defaultRoute.map((p, i) => ({ x: p.x, z: p.z, alt: Math.min(ALT_LIMIT, Math.max([14, 22, 30, 18][i % 4], Math.ceil(Math.max(0, (world.groundAt(p.x, p.z) || 0) - world.home.y) + 10))), spd: 8, act: [2, 0, 4, 1][i % 4] }));
   route = savedPlan && savedPlan.world === WORLD_ID && savedPlan.wps.length ? savedPlan.wps : fallback;
   planReady = true;
-  if (planFromHash() || location.hash.includes('city=') || location.hash.includes('duel=') || location.hash.includes('room=')) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
+  if (planFromHash() || location.hash.includes('city=') || location.hash.includes('duel=') || location.hash.includes('room=') || linkedDrill) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
   const applyPlan = (p: Plan) => { if (p.world !== WORLD_ID) return; route = p.wps; saveRoute(); flat?.close(); if (state === 'lobby') vr!.redraw(); else if (state === 'hub') hub!.render(); };
-  addEventListener('hashchange', () => { if (location.hash.includes('duel=')) { location.reload(); return; } const c = codeFromLink(); if (c && party && c !== party.code) { history.replaceState(null, '', location.pathname + location.search); joinRoom(c); return; } const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
+  addEventListener('hashchange', () => { if (/[#&]daily\b/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); if (state === 'hub') daily?.open(); return; } if (location.hash.includes('duel=')) { location.reload(); return; } const c = codeFromLink(); if (c && party && c !== party.code) { history.replaceState(null, '', location.pathname + location.search); joinRoom(c); return; } const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
   flat = new FlatPlanner({
     heightGrid: () => world.heightGrid(), groundAt: (x, z) => world.groundAt(x, z), home: world.home,
     getPlan: () => route, setPlan: w => { route = w.map(p => ({ ...p })); saveRoute(); },
@@ -327,6 +330,7 @@ rig.add(remote);
     state: pickState, free, onChange: () => { savePick(); swapHero(); },
     launch: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     learn: DESK_PAGE ? undefined : () => { sound.start(); goFullscreen(); onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }); },
+    daily: DESK_PAGE || customW ? undefined : { open: () => daily?.open(), line: () => daily?.line() ?? { skill: '', text: '', medal: null } },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
     race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `Room ${party.code} · ${party.players.size}` : 'Race friends' },
     mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
@@ -334,6 +338,7 @@ rig.add(remote);
   hub.vr = vrSupported;
   if (!DESK_PAGE) setupRace(!!customW, cap?.name ?? 'Meridian', () => picker.open(), linkedRoom);
   if (vrSupported) vr = new VrHub(renderer, rig, {
+    daily: () => daily && WORLD_ID === DRILL_CITY ? { ...daily.line(), fly: flyDrill } : null,
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
     free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), plane: () => { location.href = './plane.html?mode=quest'; }, start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
@@ -347,6 +352,7 @@ rig.add(remote);
   { const b = $('homecity'); b.innerHTML = `${icon('pin', 22)}<span></span>`; b.lastElementChild!.textContent = customW?.name ?? cap?.name ?? 'Meridian'; b.onclick = () => picker.open(); }
   if (isQuest || DESK_PAGE || asked === 'quest') showBoot(); else goHome();
   if (vrSupported && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the airplane's cabin, still wearing the headset
+  if (!DESK_PAGE && !customW) setupDaily(linkedDrill);
   if (linkedDuel && linkedDuel.world === WORLD_ID && !DESK_PAGE) challenged(linkedDuel, cap?.name ?? 'Meridian');
   renderer.setAnimationLoop(frame);
   // lift the cover once the hangar has really been drawn behind it
@@ -374,7 +380,18 @@ function recenterImmersive() {
 let party: Party | null = null, rivals: Rivals | null = null, roomUi: RoomDialog | null = null, shout = '', shoutT = 0, beeped = 0, qchat: QuickChat | null = null, talking = false;
 const lastShove = new Map<string, number>(), RELOADED = 'skyline.room.city';
 const racing = () => mission instanceof RaceRun ? mission : null;
-const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : cfg.missionIdx === LESSON ? new FirstFlight(words) : createMission(cfg.missionIdx, cfg.waypoints);
+const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : createMission(cfg.missionIdx, cfg.waypoints);
+/* ---------- today's drill ---------- */
+let daily: DailyPanel | null = null, drillSeen: DailyDrill | null = null;
+const DRILL_CITY = 'meridian', GO_DRILL = 'skyline.godrill';
+function flyDrill() { onLaunch({ droneIdx: DRONES.findIndex(d => d.id === DRILL_DRONE), missionIdx: 1, view: renderer.xr.isPresenting ? settings.v.view : 'fpv', waypoints: [], daily: today() }); }
+function setupDaily(open: boolean) {
+  daily = new DailyPanel({
+    home: () => world.home, here: () => WORLD_ID === DRILL_CITY, changed: () => { if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); },
+    fly: () => { if (WORLD_ID !== DRILL_CITY) { try { sessionStorage.setItem(GO_DRILL, '1'); } catch { /* opens the home screen then */ } setCapital(''); location.reload(); return; } sound.start(); goFullscreen(); flyDrill(); }
+  });
+  hub!.render(); let go = open; try { go ||= !!sessionStorage.getItem(GO_DRILL); sessionStorage.removeItem(GO_DRILL); } catch { /* private window */ } if (go) daily.open();
+}
 let joinRoom = (_code: string) => { };
 function setupRace(own: boolean, cityName: string, city: () => void, linked: string) {
   const P = party = new Party(() => WORLD_ID, () => pickState.droneIdx, settings.v.weather); rivals = new Rivals(P, world, sound); let label = '';
@@ -451,6 +468,7 @@ function filmFrame(dt: number) {
 /** What you can do after a run besides flying again: buttons on a computer, extra rows in the phone's sheet. */
 function extrasNow(): MenuItem[] {
   const it: MenuItem[] = [], g = mission instanceof GateRun && !racing() ? mission.toSend(fm.drone.id, myName()) : null;
+  if (mission instanceof DailyDrill) it.push({ label: "Today's board", act: () => daily!.open() });
   if (g && CAPITALS.some(c => c.id === g.world) || g?.world === 'meridian') it.push({ label: 'Challenge a friend', act: () => askChallenge(g!) }); if (canReplay()) it.push({ label: 'Watch the crash', act: watchCrash }); return it;
 }
 const afterEl = document.createElement('div'); afterEl.id = 'after'; afterEl.hidden = true; document.body.append(afterEl); let afterKey = '';
@@ -487,8 +505,8 @@ function menuItems(): MenuItem[] {
   if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
   it.push(...man);
   if (canReplay()) it.push({ label: 'Watch the crash', act: watchCrash });
-  it.push({ label: fm.phase === 'crashed' ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
-  if (mission?.id !== 'free') it.push({ label: mission?.id === 'first' ? 'Start the lesson again' : 'Restart mission', act: retryMission });
+  if (!(mission instanceof DailyDrill)) it.push({ label: fm.phase === 'crashed' ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
+  if (mission?.id !== 'free') it.push({ label: mission?.id === 'first' ? 'Start the lesson again' : mission instanceof DailyDrill ? 'Start the drill again' : 'Restart mission', act: retryMission });
   it.push({ label: 'Exit to hangar', act: goHome });
   return it;
 }
@@ -542,8 +560,8 @@ function simulate(dt: number) {
   if (dj && !menuOpen && (fm.phase === 'rth' || fm.phase === 'landing') && input.justPressed('menu')) { fm.phase = 'flying'; return; }      // pause also stops what the drone does by itself
   if (mission?.done) {
     menuOpen = false;
-    if (input.justPressed('arm')) { raceAgain(); return; }
-    if (input.justPressed('rth') || input.justPressed('menu')) { goHome(); return; }
+    if (anyDialog()) { /* the board is open: its buttons decide */ } else if (input.justPressed('arm')) { raceAgain(); return; }
+    else if (input.justPressed('rth') || input.justPressed('menu')) { goHome(); return; }
   } else if (menuOpen || input.justPressed('menu')) {
     if (input.justPressed('menu') && !menuOpen) { menuOpen = true; menuSel = 0; }
     else if (input.justPressed('menu') || (input.justPressed('rth') && fm.phase !== 'crashed')) menuOpen = false;
@@ -768,7 +786,7 @@ function frame(at?: number) {
     return;
   }
   if ((film.on || !filmEl.hidden) && filmFrame(dt)) return;
-  raceFrame(dt); simulate(dt); coachUi(xr); afterUi(!!mission?.done && !xr && !touch && state === 'flight');
+  raceFrame(dt); simulate(dt); if (mission instanceof DailyDrill && mission.run && drillSeen !== mission) { drillSeen = mission; void daily?.landed(mission.result!.newBest); } coachUi(xr); afterUi(!!mission?.done && !xr && !touch && state === 'flight');
   if (state !== 'flight') return;          // simulate() may have sent us back to the hangar
   if (xr && mission?.done && view !== 'desk') view = 'fpv';   // results read best on the goggles screen
   if (droneMesh) droneMesh.visible = view === 'los'; updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); if (introT < 1.7 && view === 'fpv' && !xr) intro(dt); else if (hudCanvas.style.opacity) hudCanvas.style.opacity = ''; world.updateFence(fm.pos); world.followSun(rp); watchFps(raw, xr);
@@ -925,7 +943,7 @@ function phoneUi(xr: boolean) {
   const T = touch!, r = mission?.result ?? null, done = !!mission?.done, crashed = fm.phase === 'crashed', pad = input.source === 'gamepad';
   T.show(!xr && !menuOpen && !done && !pad && view !== 'desk'); keepAwake(!xr && !menuOpen && !done);
   if (xr) { T.sheet(null); return; } queueMicrotask(() => T.choose(pad && (menuOpen || done) ? done ? 0 : menuSel : -1));
-  if (done && r) T.sheet({ title: r.title, sub: [racing() ? party!.canStart ? '' : party!.state.phase === 'race' ? 'Others are still flying' : party!.isHost ? '' : 'The host starts the next race' : r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, items: [...(racing() ? party!.canStart ? [{ label: 'Race again', act: raceAgain }] : [] : [{ label: 'Fly again', act: retryMission }]), ...extrasNow(), { label: racing() ? 'Back to the room' : 'Back to hangar', act: goHome }] });
+  if (done && r) T.sheet({ title: r.title, sub: [racing() ? party!.canStart ? '' : party!.state.phase === 'race' ? 'Others are still flying' : party!.isHost ? '' : 'The host starts the next race' : r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, tip: r.tip, items: [...(racing() ? party!.canStart ? [{ label: 'Race again', act: raceAgain }] : [] : [{ label: 'Fly again', act: retryMission }]), ...extrasNow(), { label: racing() ? 'Back to the room' : 'Back to hangar', act: goHome }] });
   else if (menuOpen) T.sheet({ title: racing() ? 'The race goes on' : crashed ? 'You crashed' : 'Paused', bad: crashed && !racing(), items: menuItems() });
   else T.sheet(null);
   const auto = fm.phase === 'landing' || fm.phase === 'rth', land = fm.phase === 'landed';

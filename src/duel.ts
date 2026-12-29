@@ -39,18 +39,20 @@ function unflight(o: In): number[] {
   return s;
 }
 
+const text64 = (b: number[]) => { let bin = ''; for (const v of b) bin += String.fromCharCode(v); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, bytes = (t: string) => new In(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+function small(s: number[]) { let step = 3, f = flight(s, step); while (f.length > LIMIT && step < 30) f = flight(s, ++step); return f; }
+/** Only the path, for the board of the daily drill. */
+export const packPath = (s: number[]) => text64(small(s)), unpackPath = (t: string) => unflight(bytes(t));
 export function pack(d: Duel): string {
   const o = new Out(); o.put(1); o.put(Math.round(d.time * 100)); o.put(d.rows.length);
   for (const r of d.rows) { for (let k = 0; k < 3; k++) o.put(Math.round(r[k] * 20)); o.put(Math.round(Math.atan2(r[5], r[3]) * 500)); o.put(Math.round(r[6] * 50)); }
   let t = 0; for (const v of d.splits) { const c = Math.round(v * 100); o.put(c - t); t = c; }
-  let step = 3, f = flight(d.s, step); while (f.length > LIMIT && step < 30) f = flight(d.s, ++step);
-  let bin = ''; for (const v of [...o.b, ...f]) bin += String.fromCharCode(v);
-  return [d.drone, encodeURIComponent(cleanName(d.name)), btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')].join('~');
+  return [d.drone, encodeURIComponent(cleanName(d.name)), text64([...o.b, ...small(d.s)])].join('~');
 }
 export function unpack(world: string, text: string): Duel | null {
   try {
     const [drone, name, data] = text.split('~'); if (!DRONES.some(d => d.id === drone)) return null;
-    const o = new In(Uint8Array.from(atob(data.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); if (o.get() !== 1) return null;
+    const o = bytes(data); if (o.get() !== 1) return null;
     const time = o.get() / 100, n = o.get(); if (!(time > 0 && time < 3600) || n < 1 || n > 24) return null;
     const rows = Array.from({ length: n }, () => { const p = [o.get() / 20, o.get() / 20, o.get() / 20], a = o.get() / 500, r = o.get() / 50; if (!(r > 0.5 && r < 10)) throw new Error('bad ring'); return [...p, Math.cos(a), 0, Math.sin(a), r]; });
     let t = 0; const splits = rows.map(() => (t += o.get()) / 100);

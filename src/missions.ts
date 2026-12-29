@@ -12,11 +12,11 @@ export interface MissionEnv {
   pilotEye: THREE.Vector3; droneCam: THREE.PerspectiveCamera; view: 'fpv' | 'los' | 'imm';
 }
 export interface Objective { title: string; detail: string; progress?: number; }
-export interface Result { title: string; success: boolean; score: number; rows: [string, string][]; best: number | null; newBest: boolean; medal?: Medal | null; xp?: number; head?: string; }
+export interface Result { title: string; success: boolean; score: number; rows: [string, string][]; best: number | null; newBest: boolean; /** One sentence from the coach. */ tip?: string; medal?: Medal | null; xp?: number; head?: string; }
 export interface Waypoint { x: number; z: number; alt: number; spd: number; act: number; action: string; }
 
 const CYAN = 0x3fd0ff, AMBER = 0xffb020, GREEN = 0x5be38c;
-const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), toneMapped: false, transparent: o < 1, opacity: o, depthWrite: o >= 1 });
+export const glow = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), toneMapped: false, transparent: o < 1, opacity: o, depthWrite: o >= 1 });
 export const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
 function label(text: string, color = '#FFB020') {
@@ -98,14 +98,14 @@ export class FreeRide extends Mission {
 
 /* ---------------- Gate run ---------------- */
 const ghQ = new THREE.Quaternion();
-interface Gate { pos: THREE.Vector3; n: THREE.Vector3; mesh: THREE.Group; ring: THREE.Mesh; disc: THREE.Mesh; r: number; split?: number }
+export interface Gate { /** No post, no way through: a place to stop. */ bare?: boolean; pos: THREE.Vector3; n: THREE.Vector3; mesh: THREE.Group; ring: THREE.Mesh; disc: THREE.Mesh; r: number; split?: number }
 export class GateRun extends Mission {
   id = 'gates'; name = 'Gate run'; objectives = ['12 rings in order, same course every time.', 'Timer runs from take-off. No crashing.', 'Race the ghost of your best run.'];
-  private posts: RAPIER.Collider[] = []; private solid?: World; protected ghosts = true;
+  protected posts: RAPIER.Collider[] = []; private solid?: World; protected ghosts = true;
   dispose() { this.posts.forEach(c => this.solid!.removeFixed(c)); this.posts = []; super.dispose(); }
   gates: Gate[] = []; next = 0; protected prev = new THREE.Vector3(); private R = 3.2;
-  private ghost: { mesh: DroneModel; s: number[]; splits: number[] } | null = null; private rec: number[] = []; private recT = 0; private delta = ''; private deltaT = 0;
-  private versus: Duel | null = null;
+  private ghost: { mesh: DroneModel; s: number[]; splits: number[] } | null = null; protected rec: number[] = []; private recT = 0; protected delta = ''; protected deltaT = 0;
+  protected versus: Pick<Duel, 'name' | 'time'> | null = null;
   /** This run as something to send to a friend; null while there is nothing to send. */
   toSend(drone: string, name: string): Duel | null { return this.id === 'gates' && this.result?.success && this.rec.length > 14 ? { world: worldTag, drone, name, time: this.result.score, rows: this.rows(), splits: this.gates.map(q => q.split ?? 0), s: this.rec } : null; }
   protected get scoreId() { return 'gates2'; }      // fixed course: older random-course times do not count
@@ -148,7 +148,7 @@ export class GateRun extends Mission {
     if (this.ghosts && duel && duel.world === worldTag) { this.replace(w, duel.rows); this.versus = duel; this.objectives = [`${duel.name} flew it in ${fmt(duel.time)}.`, 'Chase the ghost. Timer runs from take-off.', 'No crashing.']; this.addGhost(duel.drone, duel.s, duel.splits); }
     else if (this.ghosts) try { const g = JSON.parse(localStorage.getItem(this.ghostKey(env.fm.drone.id)) ?? 'null') as { s: number[]; splits: number[]; n: number } | null; if (g && g.n === this.gates.length) this.addGhost(env.fm.drone.id, g.s, g.splits); } catch { /* no ghost */ }
   }
-  private build(w: World, p: THREE.Vector3, nrm: THREE.Vector3, radius: number): Gate {
+  protected build(w: World, p: THREE.Vector3, nrm: THREE.Vector3, radius: number): Gate {
       const n = this.gates.length + 1, h = p.y - w.groundAt(p.x, p.z);
       const mesh = new THREE.Group(); mesh.position.copy(p); mesh.lookAt(p.clone().add(nrm));
       const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.16, 12, 64), glow(CYAN)); mesh.add(ring);
@@ -158,9 +158,9 @@ export class GateRun extends Mission {
       pole.position.set(0, -radius - (h - radius) / 2, 0); mesh.add(pole);
       return { pos: p, n: nrm, mesh, ring, disc, r: radius };
   }
-  private plant(w: World, course: Gate[]) {
+  protected plant(w: World, course: Gate[]) {
     this.gates = course; this.group.clear(); course.forEach(g => this.group.add(g.mesh));
-    this.solid = w; for (const g of course) { const h = g.pos.y - w.groundAt(g.pos.x, g.pos.z) - g.r; if (h > 0.4) this.posts.push(w.addFixed(RAPIER.ColliderDesc.cylinder(h / 2, 0.07).setTranslation(g.pos.x, g.pos.y - g.r - h / 2, g.pos.z))); }      // the steel posts are real, the rings are light
+    this.solid = w; for (const g of course) { if (g.bare) continue; const h = g.pos.y - w.groundAt(g.pos.x, g.pos.z) - g.r; if (h > 0.4) this.posts.push(w.addFixed(RAPIER.ColliderDesc.cylinder(h / 2, 0.07).setTranslation(g.pos.x, g.pos.y - g.r - h / 2, g.pos.z))); }      // the steel posts are real, the rings are light
   }
   /** The course as plain numbers (place, direction, size), to fly the same one on another device. */
   rows() { return this.gates.map(g => [...g.pos.toArray(), ...g.n.toArray(), g.r].map(v => +v.toFixed(3))); }
@@ -169,7 +169,7 @@ export class GateRun extends Mission {
     this.dispose(); this.gates = []; for (const r of rows) this.gates.push(this.build(w, new THREE.Vector3(r[0], r[1], r[2]), new THREE.Vector3(r[3], r[4], r[5]).normalize(), r[6]));
     this.plant(w, this.gates); w.scene.add(this.group); this.paint();
   }
-  private addGhost(id: string, s: number[], splits: number[]) {
+  protected addGhost(id: string, s: number[], splits: number[]) {
     const mesh = buildDrone(id), m = new THREE.MeshBasicMaterial({ color: new THREE.Color(CYAN).multiplyScalar(1.1), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false });
     mesh.traverse(o => { const q = o as THREE.Mesh; if (q.isMesh && q.geometry.type !== 'CircleGeometry') { q.material = m; q.castShadow = false; } }); mesh.scale.setScalar(1.6); mesh.visible = false;   // a bit larger than life so you can see it at speed
     this.group.add(mesh); this.ghost = { mesh, s, splits };
@@ -188,17 +188,20 @@ export class GateRun extends Mission {
     });
   }
   update(dt: number, env: MissionEnv) {
-    const f = env.fm; if (f.armed) this.elapsed += dt;
-    if (f.armed && this.elapsed >= this.recT && this.rec.length < 7 * 3000) { this.recT += 0.1; this.rec.push(+f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.pos.z.toFixed(2), ...f.quat.toArray().map(v => +v.toFixed(3))); }
+    const f = env.fm, run = this.running(f); if (run) this.elapsed += dt;
+    if (run && this.elapsed >= this.recT && this.rec.length < 7 * 3000) { this.recT += 0.1; this.rec.push(+f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.pos.z.toFixed(2), ...f.quat.toArray().map(v => +v.toFixed(3))); }
     this.flyGhost(this.elapsed); this.deltaT = Math.max(0, this.deltaT - dt);
     this.pass(dt, f);
-    if (this.next >= this.gates.length && this.gates.length) {
+    if (this.next >= this.gates.length && this.gates.length && !this.done) this.complete(f);
+  }
+  protected running(f: FlightModel) { return f.armed; }
+  protected complete(f: FlightModel) {
       const t = +this.elapsed.toFixed(2);
       this.finish(true, t, [['Time', fmt(t)], ['Gates', `${this.gates.length} / ${this.gates.length}`], ['Average split', `${(t / this.gates.length).toFixed(2)} s`], ['Gold · silver · bronze', this.medals ? this.medals.map(v => fmt(v)).join(' · ') : '']], 'Course complete', true, f.drone.id);
       const v = this.versus; if (v && this.result) { const d = Math.abs(v.time - t).toFixed(2), won = t < v.time; this.result.title = won ? `You beat ${v.name}` : t === v.time ? 'A tie' : `${v.name} stays ahead`; this.result.rows.splice(1, 0, [v.name, `${fmt(v.time)}${t === v.time ? '' : won ? `, you were ${d} s faster` : `, you needed ${d} s more`}`]); }
       if (this.result?.newBest) try { localStorage.setItem(this.ghostKey(f.drone.id), JSON.stringify({ n: this.gates.length, s: this.rec, splits: this.gates.map(q => +(q.split ?? 0).toFixed(2)) })); } catch { /* storage full: no ghost */ }
-    }
   }
+  protected got(g: Gate) { g.split = this.elapsed; const gs = this.ghost?.splits[this.next]; if (gs !== undefined) { const d = this.elapsed - gs; this.delta = `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)} s vs ${this.versus?.name ?? 'best'}`; this.deltaT = 3; } this.next++; this.paint(); this.events.push('gate'); }
   /** Did the drone fly through the next ring since the last frame? */
   protected pass(dt: number, f: FlightModel) {
     const g = this.gates[this.next];
@@ -206,7 +209,7 @@ export class GateRun extends Mission {
       const a = this.prev.clone().sub(g.pos).dot(g.n), b = f.pos.clone().sub(g.pos).dot(g.n);
       if (a < 0 && b >= 0) { // crossed the gate plane this frame: where?
         const t = a / (a - b), hit = this.prev.clone().lerp(f.pos, t);
-        if (hit.distanceTo(g.pos) < g.r) { g.split = this.elapsed; const gs = this.ghost?.splits[this.next]; if (gs !== undefined) { const d = this.elapsed - gs; this.delta = `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)} s vs ${this.versus?.name ?? 'best'}`; this.deltaT = 3; } this.next++; this.paint(); this.events.push('gate'); }
+        if (hit.distanceTo(g.pos) < g.r) { this.got(g); }
       }
     }
     this.prev.copy(f.pos);

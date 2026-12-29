@@ -5,6 +5,7 @@ import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
 import './hub.css';
+import { SKILLS } from './daily/skills';
 import { anyDialog } from './controllerui';
 import { appRow, getApp, inApp } from './app';
 
@@ -24,6 +25,7 @@ export interface HubHost {
   cityName(): string;
   race?: { open(): void; label(): string };
   /** The one-minute lesson. */ learn?(): void;
+  /** Today's drill. */ daily?: { open(): void; line(): { skill: string; text: string; medal: string | null } };
 }
 interface M { id: string; name: string; text: string; manual?: boolean }
 export const MISSIONS: M[] = [
@@ -35,6 +37,7 @@ export const MISSIONS: M[] = [
   { id: 'route', name: 'My route', text: 'Fly the waypoints you placed on the map.' },
   { id: 'freestyle', name: 'Freestyle Skypark', text: 'A floating arena for flips, dives and combos.', manual: true }
 ];
+export const drillName = (id: string) => id.startsWith('daily.') ? SKILLS.find(s => s.id === id.slice(6))?.name ?? '' : '';
 const LEARNED = 'skyline.learned';
 export const learned = () => { try { localStorage.setItem(LEARNED, '1'); } catch { /* private window */ } };
 export const isNew = () => { try { return !log.flights && !localStorage.getItem(LEARNED); } catch { return !log.flights; } };
@@ -77,6 +80,7 @@ export class Hub {
 <section class="drone"><button type="button" data-a="prev" aria-label="Previous drone">${icon('left', 26)}</button><div class="who" aria-live="polite"></div><button type="button" data-a="next" aria-label="Next drone">${icon('right', 26)}</button></section>
 <section class="go"><div class="fly"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><button type="button" class="optbtn" data-a="options">${icon('options')}<span>Options</span></button></div>
 <p class="first"></p>
+<button type="button" class="today" data-a="daily" hidden></button>
 <div class="tiles">${tile('button type="button" data-a="missions"', 'missions', 'Missions', 'Rings, photos, tricks')}${host.race ? tile('button type="button" data-a="race"', 'race', 'Race friends', '2 to 8 pilots', 'racebtn') : ''}${tile(`a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}"`, 'plane', 'Fly a plane', 'Real cockpit')}</div></section>`;
     document.body.append(this.el, this.dlg); this.dlg.id = 'hubdlg';
     this.dlg.innerHTML = '<div class="dh"><h2></h2><button type="button" data-a="close" aria-label="Close">' + icon('close', 20) + '</button></div><div class="db"></div>';
@@ -127,6 +131,7 @@ export class Hub {
     else if (a === 'launch') { if (this.fresh && this.host.learn) this.learn(); else this.play(0); }
     else if (a === 'learn') this.learn(); else if (a === 'skip') { learned(); this.play(0); }
     else if (a === 'app') { const t = getApp(); if (t) this.dialog('Get the app', 'app', b => { b.innerHTML = t; }); }
+    else if (a === 'daily') this.host.daily?.open();
     else if (a === 'map') { this.dlg.close(); this.host.openMap(); } else if (a === 'race') this.host.race?.open();
     else if (a === 'missions') { this.dialog('Missions', 'missions', b => this.missions(b)); (this.dlg.querySelector<HTMLElement>(`[data-m="${this.host.state.missionIdx || 1}"]`))?.focus(); }
     else if (a === 'options') this.dialog('Flight options', 'options', () => this.setup());
@@ -139,7 +144,7 @@ export class Hub {
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.documentElement.requestFullscreen().then(() => (navigator as Navigator & { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['Escape'])).catch(() => null);   // Esc then opens the menu instead of leaving full screen
     }
-    else if (a === 'log') this.dialog('Pilot logbook', 'log', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${MISSIONS.find(m => m.id === r.m)?.name ?? (r.m === 'race' ? 'Race' : r.m === 'first' ? 'First flight' : r.m)}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
+    else if (a === 'log') this.dialog('Pilot logbook', 'log', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${MISSIONS.find(m => m.id === r.m)?.name ?? (drillName(r.m) ? `Drill: ${drillName(r.m)}` : r.m === 'race' ? 'Race' : r.m === 'first' ? 'First flight' : r.m)}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
     else if (a === 'settings') this.dialog('Settings', 'settings', b => { b.innerHTML = '<div class="opt"></div><div class="worlds"></div>'; this.options(); this.host.mountWorlds(b.querySelector('.worlds')!); });
   }
   private dialog(title: string, page: string, fill: (b: HTMLElement) => void) { this.page = page; this.dlg.dataset.page = page; this.dlg.querySelector('h2')!.textContent = title; if (!this.dlg.open) this.dlg.showModal(); fill(this.dlg.querySelector('.db')!); this.dlg.scrollTop = 0; }
@@ -171,6 +176,7 @@ export class Hub {
     const top = Math.max(...d.modes.map(m => m.vmax));
     this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${d.line ?? d.cls} Up to ${Math.round(top * 3.6)} km/h.</p>`;
     this.$('.first').innerHTML = this.fresh ? '<button type="button" data-a="skip">I can fly already. Skip the lesson</button>' : '';
+    const t = this.fresh ? null : this.host.daily?.line() ?? null, b = this.$('.today'); b.hidden = !t; if (t) b.innerHTML = `${icon('day', 22)}<b>Today's drill: ${t.skill}</b><span>${t.text}</span>${t.medal ? `<i class="dot" style="background:${MEDAL_COLOR[t.medal as 'gold']}" title="${t.medal} medal"></i>` : ''}`; b.setAttribute('aria-label', t ? `Today's drill: ${t.skill}. ${t.text}` : '');
     this.sub(); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }
   private sub() { this.$('.launch span').textContent = this.fresh ? 'Learn it in one minute' : flyLine(this.host.state.droneIdx); this.$('.launch b').textContent = this.fresh ? 'First flight' : 'Fly'; }
