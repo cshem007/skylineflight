@@ -10,6 +10,7 @@ import { JET_STARTS, Mission, type JetStart } from './emergency';
 import { onBar, PilotArm, UPRIGHT, type Hold, type Side } from '../hands';
 import { mode, modeName, openModes } from '../modes';
 import { icon, mark } from '../icons';
+import { onBack } from '../app';
 import { chosenCapital, setCapital } from '../capital';
 import { CityPicker } from '../citypicker';
 import { CITY, FIELD, RWY, Scenery, SIZE, landAt, type Time } from './scenery';
@@ -237,6 +238,7 @@ const CRAFTS = [['sky', 'Skylark 180', 'Light aircraft. Up to 126 knots.'], ['je
 const CHOICES: Record<string, [string, unknown][]> = { time: [['Day', 'day'], ['Evening', 'evening'], ['Night', 'night']], wind: [['Calm', 0], ['8 knots', 8], ['16 knots', 16]], help: [['Easy', 'easy'], ['Realistic', 'real'], ['With pedals', 'pedals']], up: [['Nose down', 'down'], ['Nose up', 'up']], steer: [['Thumb', 'thumb'], ['Tilt the phone', 'tilt']] };
 const HELP = { easy: 'The aircraft helps you stay level.', real: 'You do everything, but the rudder follows by itself.', pedals: 'You do everything, rudder too.' };
 const nameOf = (k: string) => CHOICES[k].find(c => c[1] === opt[k as keyof Opt])![0].toLowerCase(), startOf = () => STARTS.find(q => q.id === opt.start)!;
+onBack(() => { if (state !== 'fly') return false; pause(); return true; });      // Android's back button
 let paused = false, page = '';
 function openDlg(p: string, title: string, body: string) { page = p; dlg.dataset.page = p; const top = dlg.open ? dlg.scrollTop : 0; dlg.innerHTML = `<div class="dh"><h2>${title}</h2><button type="button" data-a="close" aria-label="Close">${icon('close', 20)}</button></div><div class="db">${body}</div>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = top; }
 function flights(only: boolean) {

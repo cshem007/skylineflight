@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skyline FPV</string>
+    <string name="offline">No internet. Skyline needs it the first time you open it.</string>
+    <string name="retry">Try again</string>
+    <string name="leave">Press back again to leave</string>
+    <string name="share">Send with</string>
+</resources>

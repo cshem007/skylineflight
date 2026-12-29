@@ -22,7 +22,7 @@ export function activeProfile(p: Gamepad): PadProfile {
 /** Drone sim: saved or guessed profile for the connected controller. */
 export const padOverride: InputOverride = ({ pad }) => {
   const p = pad ?? firstPad(); if (!p) return null; const f = activeProfile(p), std = looksLikeGamepad(p), b = (i: number) => std && !!p.buttons[i]?.pressed;
-  return { source: 'gamepad', sticks: padSticks(p, f), buttons: { arm: readBinding(p, f.buttons.arm), rth: readBinding(p, f.buttons.back), menu: readBinding(p, f.buttons.menu), mode: b(2), view: b(3), recenter: b(8), tiltUp: b(12) || b(5), tiltDown: b(13) || b(4) } };
+  return { source: 'gamepad', sticks: padSticks(p, f), buttons: { arm: readBinding(p, f.buttons.arm), rth: readBinding(p, f.buttons.back), menu: readBinding(p, f.buttons.menu), mode: b(2) || p.id === DJI_ID && !!p.buttons[1]?.pressed, view: b(3) || p.id === DJI_ID && !!p.buttons[2]?.pressed, recenter: b(8), tiltUp: b(12) || b(5), tiltDown: b(13) || b(4) } };
 };
 export const anyDialog = () => !!document.querySelector('dialog[open]');
 
@@ -67,9 +67,9 @@ export class ControllerUI {
   }
   /** The DJI remotes without a screen are not seen by the browser until you connect them here. */
   private djiRow(p: Gamepad | null) {
-    if (!dji.supported) return '<div class="dji"><p><b>DJI RC-N1, N2 or N3:</b> this browser cannot read it. Use Chrome or Edge on a computer, or Chrome on an Android phone. iPhone, iPad and the headset cannot.</p></div>';
+    if (!dji.supported) return '<div class="dji"><p><b>DJI RC-N1, N2 or N3:</b> this browser cannot read it. Use our Android app, or Chrome or Edge on a computer. iPhone, iPad and the headset cannot.</p></div>';
     const on = dji.state === 'on';
-    return `<div class="dji"><p>${on && p?.id === DJI_ID ? '<b>DJI remote connected.</b> Camera dial right: take off, OK. Left: come home, back.' : '<b>DJI RC-N1, N2 or N3:</b> turn it on, plug its bottom USB-C socket into this device, then connect.'}</p>${dji.windows && !on ? '<p>First time on Windows? Install <a href="https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series" target="_blank" rel="noopener">DJI Assistant 2</a> for its driver, then close it.</p>' : ''}${dji.note ? `<p role="status" class="bad">${dji.note}</p>` : ''}<button type="button" data-c="dji" ${dji.state === 'connecting' ? 'disabled' : ''}>${on ? 'Disconnect DJI remote' : dji.state === 'connecting' ? 'Connecting…' : 'Connect DJI remote'}</button></div>`;
+    return `<div class="dji"><p>${on && p?.id === DJI_ID ? dji.app ? '<b>DJI remote connected.</b> Shutter: take off, OK. Return to home: come home, back. Fn: view. Photo/video: flight mode.' : '<b>DJI remote connected.</b> Camera dial right: take off, OK. Left: come home, back.' : dji.app ? '<b>DJI RC-N1, N2 or N3:</b> close DJI Fly, switch the remote on and plug the phone in like you always do. Leave the real drone switched off.' : '<b>DJI RC-N1, N2 or N3:</b> turn it on, plug its bottom USB-C socket into this device, then connect. Leave the real drone switched off.'}</p>${dji.android && !dji.app ? '<p><b>Easier:</b> <a href="./app/skyline.apk" download>get our Android app</a>. It works with the normal short cable in the top socket.</p>' : ''}${dji.windows && !on ? '<p>First time on Windows? Install <a href="https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series" target="_blank" rel="noopener">DJI Assistant 2</a> for its driver, then close it.</p>' : ''}${dji.note ? `<p role="status" class="bad">${dji.note}</p>` : ''}<button type="button" data-c="dji" ${dji.state === 'connecting' ? 'disabled' : ''}>${on ? 'Disconnect DJI remote' : dji.state === 'connecting' ? 'Connecting…' : 'Connect DJI remote'}</button></div>`;
   }
   /** Two sticks as the player holds them. In the wizard a ghost dot shows the movement to make. */
   private sticks(p: Gamepad, t: number) {

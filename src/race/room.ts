@@ -2,6 +2,7 @@ import qrcode from 'qrcode-generator';
 import { DRONES } from '../drones';
 import { esc, phraseButtons } from './chat';
 import { cleanCode, newCode, MAX, type Party } from './party';
+import { inApp, send } from '../app';
 import './room.css';
 
 export interface RoomHost { drone(): number; setDrone(i: number): void; cityName(): string; city(): void; own(): boolean; weather(): string; start(): void; busy(): boolean }
@@ -30,7 +31,7 @@ export class RoomDialog {
     else if (a === 'city') { this.dlg.close(); this.host.city(); }
     else if (a === 'start') this.host.start();
     else if (a === 'copy') { const b = this.$('[data-r=copy]'), url = p.link, done = () => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy link'; }, 1800); }; navigator.clipboard?.writeText(url).then(done, () => { prompt('Copy this link', url); }); }
-    else if (a === 'share') void navigator.share?.({ title: 'Skyline FPV race', text: `Race me in Skyline FPV. Room ${p.code}`, url: p.link }).catch(() => null);
+    else if (a === 'share') void send(`Race me in Skyline FPV. Room ${p.code}\n${p.link}`);
   }
   private say(t: string) { const e = this.$('.note'); if (e) { e.textContent = t; e.hidden = !t; } }
   render() {
@@ -61,7 +62,7 @@ export class RoomDialog {
 <p class="note" role="status" hidden></p><p class="small">Only people with the code can come in. Your devices connect directly to each other where the network allows it, so people in the room can technically see your internet address. Play with people you know.</p>`;
   }
   private inside() {
-    return `<div class="top"><div class="code"><span>Room code</span><strong>${esc(this.party.code)}</strong><div class="row"><button type="button" data-r="copy">Copy link</button>${'share' in navigator ? '<button type="button" data-r="share">Share</button>' : ''}</div></div><div class="qr" aria-label="QR code of the room link"></div></div>
+    return `<div class="top"><div class="code"><span>Room code</span><strong>${esc(this.party.code)}</strong><div class="row"><button type="button" data-r="copy">Copy link</button>${'share' in navigator || inApp ? '<button type="button" data-r="share">Share</button>' : ''}</div></div><div class="qr" aria-label="QR code of the room link"></div></div>
 <h3 class="cnt"></h3><ul class="who" aria-live="polite"></ul><p class="note" role="status" hidden></p>
 <h3>Quick chat</h3><ul class="log" aria-live="polite"></ul><div class="phr">${phraseButtons()}</div>
 <h3>Your drone</h3><p>One of each. If somebody has the one you want, tap it to offer a swap.</p><div class="dgrid">${DRONES.map((d, i) => `<button type="button" data-d="${i}"><img src="./drones/${d.id}.webp" alt="" width="240" height="150" loading="lazy"><b>${d.name}</b><small></small></button>`).join('')}</div>
