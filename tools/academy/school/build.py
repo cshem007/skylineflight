@@ -8,6 +8,7 @@ Plan corners are read off the scans' floor plans, heights and openings off the r
 """
 import gzip, hashlib, json, math, pathlib, sys, time
 import numpy as np
+from PIL import Image
 from kit import Geo, bake, tone, write_glb
 from shapely.geometry import Polygon
 from shell import Room, skin
@@ -23,7 +24,7 @@ if floor2:
     skin(g, list(rooms2.values()), st, -.35, 3.15); skin(g, [r6, hall3], [st[0]], 3.2, floor3.Y + 2.95); skin(g, [Room(g, floor2.S2)], [], 3.15, 6.45, under=False)
 SUN = (lightmap.SUN, lightmap.SUN_POWER * 9.0); bake(g, L, rays=24 if FAST else 128, bounces=2 if FAST else 4, sun=SUN)
 E_ = np.concatenate([d['E'].mean(1) for d in g.m.values() if not (d['mat'].blend or d['mat'].far or d['mat'].glow)]); print('light: median', round(float(np.median(E_)), 3), '90%', round(float(np.percentile(E_, 90)), 3)); EXPO = dict(exposure=1.0 / float(np.percentile(E_, 90)), floor=.02)
-out = ROOT / 'public/academy/models/school.glb'; lm = lightmap.bake(g, L, lambda e: tone(e, **EXPO), fast=FAST, sun=9.0); lm.save(out.with_name('school-light.webp'), quality=86, method=6)
+out = ROOT / 'public/academy/models/school.glb'; lm = lightmap.bake(g, L, lambda e: tone(e, **EXPO), fast=FAST, sun=9.0); lm.save(out.with_name('school-light.webp'), quality=86, method=6); lm.resize((lm.width // 2, lm.height // 2), Image.BOX).save(out.with_name('school-light-small.webp'), quality=90, method=6)
 tris, col = write_glb(out, g, **EXPO); pack = out.with_name('school.glb.pack'); pack.write_bytes(gzip.compress(out.read_bytes(), 9, mtime=0)); print(f'{tris} triangles, {col} collision, {len(g.m)} materials, {out.stat().st_size / 1e6:.1f} MB, packed {pack.stat().st_size / 1e6:.1f} MB, light map {out.with_name("school-light.webp").stat().st_size / 1e6:.1f} MB, {time.time() - t0:.0f} s')
 top = sorted(((len(d['F']), str(n)) for n, d in g.m.items()), reverse=True)[:14]; print(top)
 r = lambda v: round(float(v), 2); px3 = floor3.px
@@ -45,7 +46,7 @@ B = np.array([P.bounds for P in allp]); lo, hi = B[:, :2].min(0) - .4, B[:, 2:].
 box = [r(lo[0]), r(lo[1]), r(hi[0]), r(hi[1])]; lightmap.lamp_map(g, [(0, q.P) for q in (rooms2.values() if floor2 else ())] + [(1, r6.P), (1, hall3.P)], box).save(out.with_name('school-shine.png'), optimize=True)
 tag = hashlib.md5(b''.join(out.with_name(n).read_bytes() for n in ('school.glb', 'school-light.webp', 'school-shine.png'))).hexdigest()[:8]          # new files get new addresses, so a browser never mixes an old model with new light
 man = dict(version=1, name='School interior', intro='This is the inside of the school, built from the Matterport scans: floor 3 with room 6 and the long hall, and floor 2 below it. Staircase 1 joins them.', task='Fly the rings here in room 6. When you finish, this room offers the drone arm. Or follow the arrows: room 1 on floor 2 teaches you to fly.', missionNote='Every room has a ring course and its own mission. Finish one and the room offers the next.',
-           note='Built by tools/academy/school/build.py from the Matterport scans Vardi 1 and Vardi2. Rooms that were not scanned have their doors shut ("shut"). Units: metres.', model=dict(url=f'academy/models/school.glb.pack?v={tag}', scale=1, light=f'academy/models/school-light.webp?v={tag}', shine=dict(url=f'academy/models/school-shine.png?v={tag}', box=box, floors=[0, r(Y3)], ceiling=2.62)), floors=floors, footprint=[r(lo[0]), r(lo[1]), r(hi[0]), r(hi[1])], roofY=r(Y3 + 2.8), home='room6', spaces=spaces, stairs=man_stairs, doors=doors, shut=shut, lifts=lifts, railings=[], signs=[])
+           note='Built by tools/academy/school/build.py from the Matterport scans Vardi 1 and Vardi2. Rooms that were not scanned have their doors shut ("shut"). Units: metres.', model=dict(url=f'academy/models/school.glb.pack?v={tag}', scale=1, light=f'academy/models/school-light.webp?v={tag}', lightSmall=f'academy/models/school-light-small.webp?v={tag}', shine=dict(url=f'academy/models/school-shine.png?v={tag}', box=box, floors=[0, r(Y3)], ceiling=2.62)), floors=floors, footprint=[r(lo[0]), r(lo[1]), r(hi[0]), r(hi[1])], roofY=r(Y3 + 2.8), home='room6', spaces=spaces, stairs=man_stairs, doors=doors, shut=shut, lifts=lifts, railings=[], signs=[])
 for q in man['spaces']:
     if q['id'] in BOARDS: q['board'] = BOARDS[q['id']]
 (ROOT / 'public/academy/building-school.json').write_text(json.dumps(man, indent=1, ensure_ascii=False) + '\n')

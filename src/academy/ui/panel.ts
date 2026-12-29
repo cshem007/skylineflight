@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { inPolygon } from '../building/manifest';
 import { T, UI } from '../look/theme';
+import { screenScale } from '../headset';
 
 // A screen in the 3D world: a canvas drawn in 2D, shown as a texture on one or more planes.
 // Clicks come in as a UV point (mouse ray on PC, controller ray in VR), so the same screen works everywhere.
@@ -19,8 +20,8 @@ export class Panel {
   tex: THREE.CanvasTexture;
   hits: Hit[] = [];
   hover: string | null = null;
-  constructor(public W: number, public H: number, public skin: Skin = C) {
-    this.canvas.width = W; this.canvas.height = H; this.g = this.canvas.getContext('2d')!;
+  constructor(public W: number, public H: number, public skin: Skin = C, scale = screenScale) {
+    this.canvas.width = Math.round(W * scale); this.canvas.height = Math.round(H * scale); this.g = this.canvas.getContext('2d')!; this.g.scale(this.canvas.width / W, this.canvas.height / H);
     this.tex = new THREE.CanvasTexture(this.canvas); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
   }
   /** A plane showing this panel, `width` metres wide. */

@@ -19,6 +19,8 @@ export interface ModelRef {
   rotationY?: number;
   /** Picture with the baked light, laid out by the model's second texture coordinates. */
   light?: string;
+  /** The same picture at half the size, for headsets. */
+  lightSmall?: string;
   /** What shiny surfaces mirror: a map of the lamps seen from above (see building/dark.ts). box = [x0, z0, x1, z1]. */
   shine?: { url: string; box: number[]; floors: number[]; ceiling: number };
 }

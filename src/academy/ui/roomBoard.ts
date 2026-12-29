@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Kind } from '../missions/room';
 import { dark } from '../building/dark';
+import { headset } from '../headset';
 
 // The whiteboard of a room, written with markers: what you do here, a sketch of it, how to win, your best result.
 // Only the ink is drawn (the board itself is part of the school), so it catches the same light and reflections.
@@ -14,19 +15,19 @@ const HOW: Record<Kind, [string, string, string]> = {
   build: ['Two posts first', 'Then the long block on top', 'Let go only when it is still'], code: ['Put the blocks in order', 'Run it and watch the drone', 'Change one thing, try again'],
   bench: ['Motors go on the arms', 'Two props turn left, two right', 'The battery goes in last']
 };
-const W = 1408;
+const W = 1408, K = headset ? 0.625 : 1;
 export class RoomBoard {
-  mesh: THREE.Mesh; private c = document.createElement('canvas'); private tex: THREE.CanvasTexture; private last = '';
+  mesh: THREE.Mesh; private c = document.createElement('canvas'); private tex: THREE.CanvasTexture; private last = ''; private H: number;
   /** at: the middle of the board, yaw: the way it looks, w and h in metres. */
   constructor(at: THREE.Vector3, yaw: number, w: number, h: number) {
-    this.c.width = W; this.c.height = Math.round(W * h / w); this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
+    this.H = Math.round(W * h / w); this.c.width = W * K; this.c.height = Math.round(this.H * K); this.c.getContext('2d')!.scale(K, K); this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), dark.patch(new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })));
     this.mesh.position.copy(at); this.mesh.rotation.y = yaw; this.mesh.renderOrder = 1;
   }
   /** The marker font has arrived: write it again. */
   fresh() { this.last = ''; }
   show(t: RoomBoardText) {
-    const k = JSON.stringify(t); if (k === this.last) return; this.last = k; const g = this.c.getContext('2d')!, H = this.c.height, u = H / 560; let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+    const k = JSON.stringify(t); if (k === this.last) return; this.last = k; const g = this.c.getContext('2d')!, H = this.H, u = H / 560; let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
     g.clearRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round';
     const X = (s: string, x: number, y: number, size: number, c = INK, max = 9999, align: CanvasTextAlign = 'left') => { let z = size * u; do g.font = `${z}px ${FONT}`; while (g.measureText(s).width > max && --z > 18); g.save(); g.translate(x, y); g.rotate(-0.008 + R() * 0.01); g.fillStyle = c; g.textAlign = align; g.fillText(s, 0, 0); g.restore(); return g.measureText(s).width; };
     /** A line by hand: through the points, a little off. */

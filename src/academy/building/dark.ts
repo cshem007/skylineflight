@@ -32,6 +32,8 @@ const SHINE = `
 }
 #endif`;
 export const dark = {
+  /** Set before the first patch: leave the reflections out of the shaders altogether (headsets). */
+  plain: false,
   /** Teach a material about the dark and the shine. Call before it is first drawn. glass: a window pane, which has no vertex colours to ask. */
   patch(m: THREE.Material, glass = false) {
     if (m.userData.dark) return m; m.userData.dark = true;
@@ -40,7 +42,7 @@ export const dark = {
       Object.assign(s.uniforms, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDarkPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvDarkPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDarkPos; uniform float uDark; uniform vec3 uLampPos; uniform vec3 uLampDir; uniform sampler2D uShine; uniform vec4 uBox; uniform vec3 uLevels;')
-        .replace('#include <opaque_fragment>', SHINE + '\nif (uDark > 0.0) { vec3 q = vDarkPos - uLampPos; float r = length(q), c = dot(q / max(r, 0.001), uLampDir); float lit = 0.012 + 1.15 * smoothstep(0.78, 0.96, c) / (1.0 + 0.16 * r * r); outgoingLight *= mix(1.0, lit, uDark); }\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', (dark.plain ? '' : SHINE) + '\nif (uDark > 0.0) { vec3 q = vDarkPos - uLampPos; float r = length(q), c = dot(q / max(r, 0.001), uLampDir); float lit = 0.012 + 1.15 * smoothstep(0.78, 0.96, c) / (1.0 + 0.16 * r * r); outgoingLight *= mix(1.0, lit, uDark); }\n#include <opaque_fragment>');
     };
     return m;
   },
