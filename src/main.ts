@@ -255,14 +255,14 @@ function env(): MissionEnv { return { world, fm, los, pilotEye: pilot.clone().ad
 $('fly').onclick = e => { (e.currentTarget as HTMLElement).blur(); if (state !== 'boot') return; if (DESK_PAGE) deskFlight(); else goHome(); };
 /** Straight to the desk with a free flight: the shortest way from the page to the lever. */
 function deskFlight() { sound.start(); $('menu').hidden = true; onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: 'desk', waypoints: waypoints() }); launchQueued = true; }
-async function enterVR() {
+async function enterVR(quiet = false) {
   try {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
     const qn = qualityPreset(isQuest, isQuest3S).name; renderer.xr.setFramebufferScaleFactor(qn === 'low' ? 0.8 : qn === 'medium' ? 0.9 : 1);
     await renderer.xr.setSession(session); sound.start(); applyQuality();
     goHome(); if (DESK_PAGE) deskFlight();
     session.addEventListener('end', () => { input.xrGamepads = {}; remote.visible = false; if (isQuest) { goHome(); showBoot(); } else goHome(); });
-  } catch (e) { $('vr').textContent = 'VR could not start'; console.warn(e); }
+  } catch (e) { if (!quiet) $('vr').textContent = 'VR could not start'; console.warn(e); }
 }
 $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
 /** Quest browser page (outside VR): one job, get into the headset view. */
@@ -333,7 +333,7 @@ rig.add(remote);
   if (!DESK_PAGE) setupRace(!!customW, cap?.name ?? 'Meridian', () => picker.open(), linkedRoom);
   if (vrSupported) vr = new VrHub(renderer, rig, {
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
-    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), start: () => { launchQueued = true; }, back: goHome,
+    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), plane: () => { location.href = './plane.html?mode=quest'; }, start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
     race: () => party?.inRoom ? { name: party.canStart ? 'Start race' : `Room ${party.code}`, text: party.canStart ? `${party.players.size} pilots are here` : party.isHost ? 'Waiting for friends' : 'The host starts it', start: party.canStart ? raceAgain : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
   });
@@ -344,6 +344,7 @@ rig.add(remote);
   if (!cover) $('loading').hidden = true; $('start').hidden = false; $('menu').hidden = false; resize();
   { const b = $('homecity'); b.innerHTML = `${icon('pin', 22)}<span></span>`; b.lastElementChild!.textContent = customW?.name ?? cap?.name ?? 'Meridian'; b.onclick = () => picker.open(); }
   if (isQuest || DESK_PAGE || asked === 'quest') showBoot(); else goHome();
+  if (vrSupported && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the airplane's cabin, still wearing the headset
   if (linkedDuel && linkedDuel.world === WORLD_ID && !DESK_PAGE) challenged(linkedDuel, cap?.name ?? 'Meridian');
   renderer.setAnimationLoop(frame);
   // lift the cover once the hangar has really been drawn behind it

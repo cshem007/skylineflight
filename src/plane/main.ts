@@ -203,7 +203,7 @@ function drawArms(dt: number) {
     else if (flat) { const c = ship.controls.find(q => q.id === (side === 'left' ? 'yoke' : 'throttle'))!, hold = holdOn(c, side, s)!; arm.update(dt, { pos: hold.pos, quat: hold.quat, trig: 0, grip: 1, hold, shoulder }); } else arm.hide();
   }
 }
-const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qz = new THREE.Quaternion(), MENU = ['Continue', 'Start again', 'Other flights', 'Leave VR'], FLIGHTS = [...STARTS.map(s => s.name), 'Back']; let vrSub = false; const vrList = () => vrSub ? FLIGHTS : MENU;
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qz = new THREE.Quaternion(), MENU = ['Continue', 'Start again', 'Other flights', 'Fly a drone', 'Leave VR'], FLIGHTS = [...STARTS.map(s => s.name), 'Back']; let vrSub = false; const vrList = () => vrSub ? FLIGHTS : MENU;
 function buzz(h: (typeof hands)[0], s: number) { try { (h.pad as unknown as { hapticActuators?: { pulse(a: number, b: number): void }[] })?.hapticActuators?.[0]?.pulse(s, 14); } catch { /* none */ } }
 function vrInput(dt: number) {
   vrYoke = null; if (!renderer.xr.isPresenting) { vrStick = null; return; } const st = { el: 0, ai: 0, ru: 0, br: 0 }; let nav = 0, ok = false;
@@ -219,11 +219,11 @@ function vrInput(dt: number) {
   vrStick = st;
   if (vrMenu >= 0) {
     const n = vrList().length; if (nav && !navHeld) vrMenu = (vrMenu + nav + n) % n;
-    if (ok) { const i = vrMenu; if (vrSub) { vrSub = false; if (i === n - 1) vrMenu = 2; else begin(STARTS[i].id); } else if (i === 2) { vrSub = true; vrMenu = 0; } else { vrMenu = -1; if (i === 3) void renderer.xr.getSession()?.end(); else if (i === 1 || state === 'end') begin(opt.start); } }
+    if (ok) { const i = vrMenu; if (vrSub) { vrSub = false; if (i === n - 1) vrMenu = 2; else begin(STARTS[i].id); } else if (i === 2) { vrSub = true; vrMenu = 0; } else { vrMenu = -1; if (i === 3) location.href = './?mode=quest'; else if (i === 4) void renderer.xr.getSession()?.end(); else if (i === 1 || state === 'end') begin(opt.start); } }
   } navHeld = !!nav;
 }
 function center() { const f = renderer.xr.getFrame(), r = renderer.xr.getReferenceSpace(), p = f && r ? f.getViewerPose(r) : null; if (!p) return; const o = p.transform.orientation, y = new THREE.Euler().setFromQuaternion(qz.set(o.x, o.y, o.z, o.w), 'YXZ').y; rig.rotation.set(0, -y, 0); v1.set(p.transform.position.x, p.transform.position.y, p.transform.position.z).applyEuler(rig.rotation); rig.position.copy(ship.eye).sub(v1); needCenter = false; }
-async function enterVR() { try { const s = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); renderer.xr.setFramebufferScaleFactor(Q.name === 'low' ? 0.85 : 1); await renderer.xr.setSession(s); renderer.xr.setFoveation(Q.foveation); begin(opt.start); s.addEventListener('end', () => { hands.forEach(h => { h.pad = null; h.hold = null; }); vrMenu = -1; vrStick = vrYoke = null; if (state === 'end') { view = 1; look.x = 0.9; look.y = 0.02; intro = true; drawMenu(false); } else pause(); }); } catch (e) { console.warn(e); const b = document.querySelector('.vrbtn') ?? document.querySelector('.launch b'); if (b) b.textContent = 'VR could not start'; } }
+async function enterVR(quiet = false) { try { const s = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); renderer.xr.setFramebufferScaleFactor(Q.name === 'low' ? 0.85 : 1); await renderer.xr.setSession(s); renderer.xr.setFoveation(Q.foveation); begin(opt.start); s.addEventListener('end', () => { hands.forEach(h => { h.pad = null; h.hold = null; }); vrMenu = -1; vrStick = vrYoke = null; if (state === 'end') { view = 1; look.x = 0.9; look.y = 0.02; intro = true; drawMenu(false); } else pause(); }); } catch (e) { console.warn(e); if (quiet) return; const b = document.querySelector('.vrbtn') ?? document.querySelector('.launch b'); if (b) b.textContent = 'VR could not start'; } }
 
 /* ---------- menu ---------- */
 const tilt = new Tilt(); let tiltNote = '', coachAge = 0, coachWas = '';
@@ -331,6 +331,7 @@ async function boot() {
   const p = (k: number, s: string) => { $('bar').style.width = k * 100 + '%'; $('loadmsg').textContent = s; }; await Promise.race([document.fonts.load('600 20px "Space Grotesk"'), new Promise(r => setTimeout(r, 2500))]).catch(() => null);
   await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); setCapital(''); alert(`${CNAME} could not be loaded. Back to Meridian.`); location.reload(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = JET ? buildJet(lite) : buildSkylark(); if (JET) S.big();  S.scene.add(ship.root); light(); vrOk = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false) ?? false;
   title(opt.start); $('load').hidden = true; renderer.setAnimationLoop(frame); snd.volume = settings.v.volume;
+  if (vrOk && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the drones, still wearing the headset
 }
 boot().catch(e => { console.error(e); $('loadmsg').textContent = 'Something went wrong while loading. Reload the page to try again.'; });
 (window as unknown as { __plane: unknown }).__plane = { a, S, opt, inst, look, THREE, renderer, hands, rig, cam, begin, act, setFlaps, get ship() { return ship; }, get state() { return state; }, get frames() { return frames; }, get fps() { return fpsAvg; }, get line() { return coachMsg; }, get step() { return step; }, value, tick, get vrMenu() { return vrMenu; }, set view(v: number) { view = v; }, get end() { return endText; }, ms, jf, jet, emg, set zoom(v: number) { zoom = v; }, set auto(f: typeof auto) { auto = f; }, yk, wind, get device() { return device; }, run(sec: number) { const L: string[] = []; for (let i = 0; i < sec * 60 && state === 'fly'; i++) { tick(1 / 60); flashT -= 1 / 60; const m = coach(1 / 60).replace(/<[^>]+>/g, '').replace(/[\d,.]+/g, '#'); if (m && !L.includes(m)) L.push(m); } return L; }, center() { needCenter = true; } };

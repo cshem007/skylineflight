@@ -16,7 +16,7 @@ import type { PlanWp } from './plan';
 export interface VrHost {
   state: HubState; route(): PlanWp[]; setRoute(w: PlanWp[]): void; flat(): FlatPlanner;
   groundAt(x: number, z: number): number; controls(): [string, string][];
-  onChange(): void; launch(): void; learn(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
+  onChange(): void; launch(): void; learn(): void; plane(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
   /** The race room, if you are in one: what the button says, and starting (null = you cannot start). */
   race?(): { name: string; text: string; start: (() => void) | null; party: Party; take(i: number): void } | null;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
@@ -179,9 +179,10 @@ export class VrHub {
     for (const [k, x, n] of [[-1, X, 'left'], [1, X + RW - 120, 'right']] as const) { this.btn('', x, 546, 120, 120, () => this.turn(k)); this.pic(icon(n, 96), x + 26, 572, 68, INK); }
     this.btn('', X, 704, RW - 240, 176, () => this.fly(), { go: true }); this.T(isNew() ? 'First flight' : 'Fly', X + (RW - 240) / 2, 792, 72, '#1A1000', 'center', 700); this.T(isNew() ? 'Learn it in one minute' : flyLine(s.droneIdx), X + (RW - 240) / 2, 846, 32, '#1A1000', 'center', 500, SANS, RW - 290);
     this.btn('', X + RW - 220, 704, 220, 176, () => this.go('options')); this.pic(icon('options', 96), X + RW - 142, 728, 64, INK); this.T('Options', X + RW - 110, 846, 34, INK, 'center');
-    const n = rc ? 3 : 2, w = (RW - 20 * (n - 1)) / n, at = (i: number) => X + i * (w + 20), y = 902, h = 186;
+    const n = 3, w = (RW - 20 * (n - 1)) / n, at = (i: number) => X + i * (w + 20), y = 902, h = 186;
     this.card('missions', 'Missions', 'Rings, photos, tricks', at(0), y, w, h, () => this.missions());
-    this.card('route', 'Plan a route', 'Place points on the map', at(1), y, w, h, () => this.map());
+    this.card('plane', 'Fly a plane', 'From a real cabin', at(1), y, w, h, () => this.host.plane());
+    if (!rc) this.card('route', 'Plan a route', 'Points on the map', at(2), y, w, h, () => this.map());
     if (rc) this.card('race', rc.start ? 'Race room' : rc.name, rc.start ? rc.text : 'Pilots, drones and chat', at(2), y, w, h, () => this.go('room'), !!rc.start);
   }
   private map() { this.sel = this.host.route().length ? 0 : -1; this.go('map'); }
