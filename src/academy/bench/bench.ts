@@ -29,10 +29,10 @@ export class Bench {
   parts: Part[] = []; spots: Spot[] = []; held: Part | null = null; private drone = new THREE.Group(); private over: Part | Spot | null = null; private msg: { text: string; bad: boolean } | null = null; private last: Part | null = null; private show: Show | null = null; private smoke: THREE.Sprite[] = []; private rpm = 0; private spin = 0; private sure = 0;
   /** at: the middle of the table top; yaw: the way you face when you stand at it. */
   constructor(at: THREE.Vector3, yaw: number, private best: () => string | null) {
-    this.group.position.copy(at); this.group.rotation.y = yaw;
+    this.group.position.copy(at); this.group.rotation.y = yaw; this.group.userData.bench = true;
     const mat = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.006, 0.44), new THREE.MeshStandardMaterial({ color: 0x23424f, roughness: 0.95 })); mat.position.y = 0.003; this.group.add(mat);
     const lines = new THREE.GridHelper(0.4, 8, 0x3f6878, 0x31596a); lines.position.y = 0.0068; this.group.add(lines);
-    this.screen = this.panel.mesh(BOARD.w); this.screen.position.set(0, 0.37, -0.27); this.screen.rotation.x = -0.12; this.screen.visible = false; this.group.add(this.screen);
+    this.screen = this.panel.mesh(BOARD.w); this.screen.position.set(0, 0.37, -0.27); this.screen.rotation.x = -0.12; this.screen.visible = false; this.screen.userData.big = true; this.group.add(this.screen);
     this.drone.add(frame()); this.drone.position.y = Y0; this.group.add(this.drone);
     const spot = (t: PartType, x: number, y: number, z: number, r = 0.024) => { const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.005, 36), new THREE.MeshBasicMaterial({ color: 0xffb020, toneMapped: false, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.004, z); ring.renderOrder = 6; const hit = new THREE.Mesh(new THREE.SphereGeometry(r + 0.012, 10, 8)); hit.position.set(x, y, z); hit.visible = ring.visible = false; this.drone.add(ring, hit); this.spots.push({ t, pos: new THREE.Vector3(x, y, z), ring, hit }); };
     for (const [x, z] of CORNER) spot('motor', x, 0.004, z); spot('esc', 0, 0.003, 0, 0.04); spot('fc', 0, 0.0125, 0, 0.034); spot('rx', 0, 0.003, 0.058, 0.016); spot('cam', 0, 0.003, -0.066, 0.018); spot('top', 0, 0.003, 0, 0.055); for (const [x, z] of CORNER) spot('prop', x, 0.036, z, 0.03); spot('battery', 0, 0.044, 0.004, 0.05);

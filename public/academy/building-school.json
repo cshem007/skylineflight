@@ -6,8 +6,23 @@
  "missionNote": "Every room has a ring course and its own mission. Finish one and the room offers the next.",
  "note": "Built by tools/academy/school/build.py from the Matterport scans Vardi 1 and Vardi2. Rooms that were not scanned have their doors shut (\"shut\"). Units: metres.",
  "model": {
-  "url": "academy/models/school.glb",
-  "scale": 1
+  "url": "academy/models/school.glb.pack?v=fa9edd6f",
+  "scale": 1,
+  "light": "academy/models/school-light.webp?v=fa9edd6f",
+  "shine": {
+   "url": "academy/models/school-shine.png?v=fa9edd6f",
+   "box": [
+    -18.32,
+    -22.36,
+    11.22,
+    12.91
+   ],
+   "floors": [
+    0,
+    3.57
+   ],
+   "ceiling": 2.62
+  }
  },
  "floors": [
   {
@@ -138,7 +153,15 @@
      "z": -0.45,
      "yaw": 0
     }
-   ]
+   ],
+   "board": {
+    "x": -10.586,
+    "y": 5.32,
+    "z": -0.867,
+    "yaw": 0.0,
+    "w": 1.8,
+    "h": 0.95
+   }
   },
   {
    "id": "hall3",
@@ -624,7 +647,15 @@
      "z": 7.96,
      "h": 1.6
     }
-   ]
+   ],
+   "board": {
+    "x": -12.216,
+    "y": 1.55,
+    "z": 6.397,
+    "yaw": -0.8794,
+    "w": 3.45,
+    "h": 1.15
+   }
   },
   {
    "id": "room2",
@@ -740,7 +771,15 @@
      "z": 3.86,
      "yaw": -0.87
     }
-   ]
+   ],
+   "board": {
+    "x": -10.399,
+    "y": 1.6,
+    "z": 3.408,
+    "yaw": 0.6802,
+    "w": 2.25,
+    "h": 1.15
+   }
   },
   {
    "id": "room3",
@@ -845,7 +884,15 @@
      "z": 7.3,
      "h": 1.35
     }
-   ]
+   ],
+   "board": {
+    "x": 5.514,
+    "y": 1.575,
+    "z": 3.93,
+    "yaw": -0.0089,
+    "w": 3.25,
+    "h": 1.2
+   }
   },
   {
    "id": "room4",
@@ -1005,7 +1052,15 @@
      "x": 8.1,
      "z": -19.62
     }
-   ]
+   ],
+   "board": {
+    "x": 7.232,
+    "y": 1.58,
+    "z": -17.118,
+    "yaw": -2.8263,
+    "w": 2.65,
+    "h": 1.15
+   }
   },
   {
    "id": "art",
@@ -1118,7 +1173,15 @@
      "x": 6.19,
      "z": -1.01
     }
-   ]
+   ],
+   "board": {
+    "x": 4.637,
+    "y": 1.245,
+    "z": -2.933,
+    "yaw": 1.5568,
+    "w": 1.55,
+    "h": 1.0
+   }
   },
   {
    "id": "glass",
@@ -1196,7 +1259,15 @@
     "room4",
     "art",
     "room3"
-   ]
+   ],
+   "board": {
+    "x": 8.661,
+    "y": 1.765,
+    "z": -7.712,
+    "yaw": 3.1275,
+    "w": 1.85,
+    "h": 0.96
+   }
   }
  ],
  "stairs": [

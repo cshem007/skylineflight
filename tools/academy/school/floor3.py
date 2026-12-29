@@ -5,6 +5,7 @@ from kit import Place
 from looks import ALL as M
 from shell import cuts, Room, window, louvre, door, backdrop
 from things import *
+import props as pr
 
 S = .025707; Y = 3.57; H = 2.63
 px = lambda x, y: ((x - 800) * S, (y - 560) * S)
@@ -14,7 +15,7 @@ HALL = [(138, 423), (138, 479), (161, 479), (161, 516), (245, 516), (245, 498.5)
         (689.8, 517.8), (696, 511.8), (725, 544.8), (731, 547.8), (755, 528.8), (755, 514), (866, 514), (866, 588), (900, 588), (900, 513), (912, 513), (912, 620), (968, 620), (968, 514), (1177, 514), (1177, 423)]
 TILE = 1.21                                             # top of the wall tiles
 def lights(L, g, spots, y, power=9.0, reach=6.5, s=.58, yaw=0.0):
-    for x, z in spots: p = Place(g, x, z, yaw, y); lamp(p, s); L.append(((x, y - .02, z), p.R @ np.array([s / 2, 0, 0]), p.R @ np.array([0, 0, s / 2]), (0, -1, 0), power, reach))
+    for x, z in spots: p = Place(g, x, z, yaw, y); lamp(p, s); g.lamps.append((np.array([x, y, z]), p.R @ np.array([s / 2, 0, 0]), p.R @ np.array([0, 0, s / 2]))); L.append(((x, y - .02, z), p.R @ np.array([s / 2, 0, 0]), p.R @ np.array([0, 0, s / 2]), (0, -1, 0), power, reach))
 def daylight(L, p, w, h, power=2.2, reach=5): c = p.pt((0, h / 2, .02)); L.append((c, p.R @ np.array([w / 2, 0, 0]), (0, h / 2, 0), p.R @ np.array([0, 0, 1.]), (power * .94, power, power * 1.08), reach))
 
 def room6(g, L):
@@ -32,22 +33,29 @@ def room6(g, L):
     f.box(M['white_metal'], (0, 2.09, .01), (1.11, .08, .03))
     q = n.at(2.2, 1.58); q.box(M['white_metal'], (0, 0, .05), (.40, .44, .1), solid=True); q.panel(M['s_elec'], (0, .1, .102), .15, .11); q.box(M['s_elec_y'], (-.14, -.28, .03), (.09, .08, .06)); cyl_front(n.at(2.06, 1.30, .06), M['red'], .03, .03); socket(n.at(2.35, 1.9))
     q = n.at(3.45, 2.36); q.box(M['rack'], (0, 0, .25), (.62, .42, .5), solid=True); q.panel(M['screen_off'], (0, .02, .502), .5, .3, fit=False); q.panel(M['mesh_dark'], (0, -.18, .503), .56, .05, fit=False)
-    ac(n.at(4.55, 2.33)); board(n.at(6.45, 1.25), 1.85, 1.0, 'board_blank', tray=False); ac(e.at(2.2, 2.33)); socket(e.at(1.35, 1.9)); socket(e.at(3.05, 1.9))
+    ac(n.at(4.55, 2.33)); board(n.at(6.45, 1.25), 1.85, 1.0, 'board_blank', tray=False, tell='room6'); ac(e.at(2.2, 2.33)); socket(e.at(1.35, 1.9)); socket(e.at(3.05, 1.9))
     # worktops round three walls, screens, chairs
     desk(n.at(4.83), 5.74); desk(e.at(2.29 + .31), 4.58 - .62); desk(s.at(2.95), 4.66)
-    on = {1: 'on0', 4: 'on1', 7: 'on2', 10: 'on0', 13: 'on1'}; k = 0; rnd = np.random.default_rng(6)
+    on = {1: 'on0', 2: 'on3', 4: 'on1', 5: 'on4', 7: 'on2', 8: 'on5', 10: 'on3', 12: 'on6', 13: 'on1', 14: 'on4', 16: 'on0'}; k = 0; rnd = np.random.default_rng(6)
     for wl, xs in ((n, (3.35, 4.1, 4.85, 5.6, 6.35, 7.0)), (e, (.95, 1.6, 2.25, 2.95, 3.65)), (s, (.95, 1.6, 2.25, 2.9, 3.55, 4.2, 4.85))):
         for x in xs:
             pc(wl.at(x, 0, .0, rnd.uniform(-.08, .08)), on=on.get(k)); m = ('blue_seat', 'black')
             if not (k in (3, 8, 12)): shell_chair(wl.at(x + rnd.uniform(-.06, .06), 0, .92 + rnd.uniform(-.04, .06), math.pi + rnd.uniform(-.25, .25)), 'grey_seat' if k in (2, 9) else 'blue_seat')
             k += 1
+    top = .7505; z = .32; T = lambda wl, x, dz=0.0, t=0.0: wl.at(x, top, z + dz, t)
+    for wl, c_, w_ in ((n, 4.83, 5.6), (e, 2.6, 3.8), (s, 2.95, 4.5)): pr.cables(wl.at(c_), w_, int(c_ * 10)); wl.at(c_ + (.5 if wl is n else 0), .93).box(M['white_metal'], (0, 0, .015), (w_ - (1.1 if wl is n else 0), .05, .03))
+    pr.headset(T(n, 3.73, .06, .4)); pr.bottle(T(n, 5.24, -.1)); pr.papers(T(n, 5.97, .12), 3, 2, .06); pr.headset(T(n, 6.68, .1, -.5)); pr.laptop(T(n, 2.45, -.02, .1), 'on3'); pr.stack(T(n, 2.95, -.08, .1), 3, 5); pr.papers(T(n, 2.85, .1), 14, 2, .1)
+    pr.cup(T(e, 1.27, -.12), 3); pr.stack(T(e, 1.93, -.06, .1), 9, 4); pr.headset(T(e, 2.6, .1, .3)); pr.bottle(T(e, 3.3, -.08), 'green_box'); pr.papers(T(e, 1.28, .14), 6, 2, .05)
+    pr.papers(T(s, 1.27, .1), 8, 2, .06); pr.headset(T(s, 1.93, .08, .8)); pr.row_books(T(s, 2.58, -.16), .16, 5, .24, .16); pr.bottle(T(s, 3.22, -.05)); pr.cup(T(s, 3.88, -.1), 7, 'blue_lip'); pr.papers(T(s, 4.52, .12), 12, 2, .06)
+    for x, k_ in ((.85, 'sticks'), (2.2, 'parts'), (3.55, 'check')): pr.poster(e.at(x, 1.73), k_, .5)
+    pr.poster(n.at(2.85, 1.74), 'race', .5)
     for i in (0, 1):
         for j in (0, 1): flip_table(Place(g, *px(287 + 55 * i, 600.4 + 27.6 * j), 0, Y), 1.41, .70); [Place(g, *px(287 + 55 * i, 600.4 + 27.6 * j), 0, Y).box(M['grey'], (x, .742, .2 - .4 * j), (.24, .004, .08)) for x in (-.35, .35)]
     for x, z, t in ((268, 574, 0), (300, 572, .2), (335, 575, -.15), (278, 652, math.pi + .1), (318, 655, math.pi), (350, 651, math.pi - .2)): garden_chair(Place(g, *px(x, z), t, Y)) if (x, z) == (268, 574) else shell_chair(Place(g, *px(x, z), t, Y))
     # board wall
     board(w.at(.52, 1.05), .55, 1.0, 'pin', tray=False); board(w.at(3.35, 1.08), 1.95, 1.12, tray=False); screen(w.at(1.98, .82), 2.35, 1.45); speaker(w.at(.5, 2.3)); speaker(w.at(3.75, 2.36))
-    flip_table(w.at(2.1, 0, .48), 1.4, .6); q = w.at(.62, 0, .72, math.pi / 2); flip_table(q, 1.35, .7, top='table'); pc(w.at(.55, 0, .78), z=.0, on='on1'); q = w.at(.42, .76, .55); q.box(M['black'], (0, .2, 0), (.19, .38, .4)); shell_chair(w.at(1.25, 0, 1.0, -math.pi / 2 - .3), 'grey_seat'); shell_chair(s.at(6.75, 0, .75, .4))
-    cabinet(n.at(.38), .62, .98, .46, 'white_metal'); bin_(w.at(4.0, 0, .42)); broom(w.at(3.72))
+    flip_table(w.at(2.1, 0, .48), 1.4, .6); q = w.at(2.1, .7415, .48); pr.mat_(sub(q, .33, 0), .6, .42); pr.drone(sub(q, .33, .02, .5), y=.004); pr.radio(sub(q, -.08, .05, -.2)); pr.goggles(sub(q, -.46, -.08, .25)); pr.batteries(sub(q, -.42, .2, .1), 4); pr.charge_hub(sub(q, .02, -.2)); pr.pinned(w.at(.52, 1.05 + .5, .021), .5, .95, 6); q = w.at(.62, 0, .72, math.pi / 2); flip_table(q, 1.35, .7, top='table'); pc(w.at(.55, 0, .78), z=.0, on='on1'); q = w.at(.42, .76, .55); q.box(M['black'], (0, .2, 0), (.19, .38, .4)); shell_chair(w.at(1.25, 0, 1.0, -math.pi / 2 - .3), 'grey_seat'); shell_chair(s.at(6.75, 0, .75, .4))
+    cabinet(n.at(.38), .62, .98, .46, 'white_metal'); pr.toolbox(n.at(.38, .98, .24, .1)); bin_(w.at(4.0, 0, .42)); broom(w.at(3.72))
     projector(Place(g, *px(255, 614), -math.pi / 2, Y + 2.61)); round_speaker(Place(g, *px(275, 640), 0, Y + 2.61)); detector(Place(g, *px(215, 610), 0, Y + 2.61)); detector(Place(g, *px(370, 610), 0, Y + 2.61))
     lights(L, g, [px(x, z) for x in (186, 256, 326, 396) for z in (567, 660)], Y + 2.606, 7.0)
     return r
@@ -91,10 +99,10 @@ def hall(g, L):
     for x in (-.45, .45): q.box(M['steel_brushed'], (x, 1.09, -.05), (.05, 2.18, .13))
     q.box(M['steel_brushed'], (0, 2.14, -.05), (.95, .08, .13)); q.box(M['white_metal'], (0, 2.4, .02), (.3, .12, .04)); q.box(M['screen_off'], (0, 2.4, .042), (.14, .07, .004)); p = r.wall(at(505, 619)).at(.25, 1.1); p.box(M['steel_brushed'], (0, 0, .008), (.1, .24, .016)); p.box(M['lamp'], (0, .03, .018), (.03, .03, .004))
     e, a, b = glass; q = e.at((a + b) / 2, .95)                                            # glazed supply cupboard
-    q.panel(M['cupboard'], (0, .65, -.335), .95, 1.3, fit=False, solid=True); rnd = np.random.default_rng(4); cols = ('red', 'cream', 'blue', 'green_box', 'white_metal', 'orange_box', 'purple')
+    q.panel(M['cupboard'], (0, .65, -.335), .95, 1.3, fit=False, solid=True)
     for y in (.0, .44, .87):
-        q.box(M['cupboard'], (0, y, -.17), (.94, .018, .33)); x = -.42
-        while x < .36: ww, hh = rnd.uniform(.05, .13), rnd.uniform(.08, .3); q.box(M[cols[rnd.integers(len(cols))]], (x + ww / 2, y + .01 + hh / 2, -.2 + rnd.uniform(-.05, .05)), (ww, hh, rnd.uniform(.06, .16))); x += ww + rnd.uniform(.01, .06)
+        q.box(M['cupboard'], (0, y, -.17), (.94, .018, .33))
+    a_ = sub(q, 0, -.18, 0, .01); pr.tray(sub(a_, -.27, 0), .32, .24, .13, 'blue_lip', 3); pr.stack(sub(a_, .03, 0, .1), 4, 6, .2, .26); pr.carton2(sub(a_, .32, 0), .26, .2, .24, 1, solid=False); a_ = sub(a_, 0, 0, 0, .44); pr.row_books(sub(a_, -.17, 0), .52, 8, .28, .19); pr.cup(sub(a_, .2, .05), 4); pr.batteries(sub(a_, .35, .03), 3); a_ = sub(a_, 0, 0, 0, .43); pr.drone(sub(a_, -.3, 0, .4), 'white_metal'); pr.goggles(sub(a_, -.02, 0)); pr.tray(sub(a_, .3, 0), .28, .22, .12, 'crate', 8)
     q.panel(M['pane'], (0, .65, .0), .93, 1.28, fit=False, solid=True)
     # white cupboards
     e = r.wall(at(313, 498.5)); lockers(e.at(e.L / 2), e.L, H - .03, 8, split=1.06, chain=True); e = r.wall(at(1050, 514)); a0 = e.where(at(968, 514)); L1 = lambda x: e.where(at(x, 514)); d = lambda xa, xb, *k, **o: lockers(e.at((L1(xa) + L1(xb)) / 2), abs(L1(xa) - L1(xb)), *k, **o)
@@ -111,7 +119,7 @@ def hall(g, L):
     for dx, w1, h1, t, mt in ((575, 1.0, 1.35, .22, 'cork'), (548, .75, 1.1, .3, 'cork')): q = e.at(e.where(at(912, dx)), 0, .03); q.box(M['teal'], (0, h1 / 2, .16), (w1, h1, .025), tilt=-t); q.box(M[mt], (0, h1 / 2, .172), (w1 - .08, h1 - .08, .025), tilt=-t); q.solid((0, h1 / 2, .12), (w1, h1, .22))
     fountain(W.at(W.where(at(1165.5, 423)))); socket(W.at(25.0, 1.88)); e = r.wall(at(1177, 470))
     # tables along the painted wall
-    for i, s in enumerate((5.72, 6.95, 8.18, 9.41, 10.64, 11.87)): tube_table(W.at(s + .615, 0, .34), 1.22, .6)
+    for i, s in enumerate((5.72, 6.95, 8.18, 9.41, 10.64, 11.87)): tube_table(W.at(s + .615, 0, .34), 1.22, .6); (pr.used(W.at(s + .615, .7425, .34), (2, 0, 6)[i // 2], 1.05) if i % 2 else None)
     for i, s in enumerate((17.0, 18.24)): tube_table(W.at(s + .615, 0, .36), 1.22, .6)
     tube_table(W.at(20.1, 0, .40), 1.22, .62, top='table', edge='black'); garden_chair(W.at(5.15, 0, .36, .1), 3); garden_chair(W.at(14.6, 0, .4, -.2))
     # stairs edge: yellow warning strip, railing over the lower flight

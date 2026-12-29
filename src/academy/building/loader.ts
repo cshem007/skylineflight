@@ -48,17 +48,18 @@ export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, on
     return { root, collision, source: 'placeholder', name: m.name, mapped: true, bounds: new THREE.Box3().setFromObject(root), stats: { meshes: n, tris: Math.round(t), collisionTris: Math.round(collision.reduce((a, c) => a + tris(c), 0)), separateCollision: false } };
   }
   const loader = gltfLoader();
-  let scene: THREE.Object3D, name: string, scale: number, source: BuildingSource;
+  let scene: THREE.Object3D, name: string, scale: number, source: BuildingSource, light: THREE.Texture | null = null, shine: THREE.Texture | null = null;
   if (dropped) {
     onProgress(0.3, `Reading ${dropped.name}`);
     scene = (await loader.parseAsync(dropped.buffer.slice(0), '')).scene; name = dropped.name; scale = dropped.scale; source = 'dropped';
   } else {
-    const ref = m.model!, url = `${import.meta.env.BASE_URL}${ref.url.replace(/^\//, '')}`;
-    onProgress(0.2, `Loading ${ref.url}`);
+    const ref = m.model!, at = (u: string) => `${import.meta.env.BASE_URL}${u.replace(/^\//, '')}`, url = at(ref.url);
+    onProgress(0.2, 'Loading the building'); const pictures = Promise.all([ref.light, ref.shine?.url].map(u => u ? new THREE.TextureLoader().loadAsync(at(u)) : null));
     const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
     if (!head || !head.ok || /text\/html/.test(head.headers.get('content-type') ?? '')) throw new Error(`${ref.url} was not found (check "model.url" in building.json)`);
-    scene = (await loader.loadAsync(url, e => { if (e.total) onProgress(0.2 + 0.6 * e.loaded / e.total, `Loading the building · ${Math.round(e.loaded / e.total * 100)} %`); })).scene;
-    name = ref.url.split('/').pop()!.replace(/\.(glb|gltf)$/i, ''); scale = ref.scale ?? 1; source = 'config';
+    scene = (await loader.parseAsync(await download(url, (a, all) => onProgress(0.2 + 0.6 * a / all, `Loading the building · ${Math.round(a / all * 100)} %`)), url.replace(/[^/]*$/, ''))).scene;
+    name = ref.url.split('?')[0].split('/').pop()!.replace(/\.(glb|gltf)(\.pack)?$/i, ''); scale = ref.scale ?? 1; source = 'config';
+    [light, shine] = await pictures; if (light) { light.flipY = false; light.channel = 1; light.colorSpace = THREE.SRGBColorSpace; } if (shine) dark.shine(shine, ref.shine!.box, ref.shine!.floors, ref.shine!.ceiling);
     if (ref.rotationY) scene.rotation.y = ref.rotationY;
     if (ref.position) scene.position.set(...ref.position);
   }
@@ -74,7 +75,7 @@ export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, on
     const mm = o as THREE.Mesh; if (!mm.isMesh) return;
     if (isCollisionNode(mm)) { marked.push(mm); mm.visible = false; return; }
     n++; t += tris(mm); visible.push(mm);
-    for (const mat of (Array.isArray(mm.material) ? mm.material : [mm.material])) { mat.side = THREE.DoubleSide; dark.patch(mat); if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) mat.toneMapped = false; /* baked light is already display-ready */ const ms = mat as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8; }
+    for (const mat of (Array.isArray(mm.material) ? mm.material : [mm.material])) { mat.side = THREE.DoubleSide; dark.patch(mat, mat.name === 'pane'); if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) { mat.toneMapped = false; /* baked light is already display-ready */ if (light && mm.geometry.hasAttribute('uv1')) { const b = mat as THREE.MeshBasicMaterial; b.lightMap = light; b.lightMapIntensity = Math.PI; } } const ms = mat as THREE.MeshStandardMaterial; if (ms.map) ms.map.anisotropy = 8; }
   });
   const collision = marked.length ? marked : visible;
   return {
@@ -97,4 +98,11 @@ export function collisionBuffers(meshes: THREE.Mesh[]) {
   const verts = new Float32Array(nv), ind = new Uint32Array(ni); let ov = 0, oi = 0;
   for (const p of parts) { verts.set(p.verts, ov); for (let i = 0; i < p.ind.length; i++) ind[oi + i] = p.ind[i] + ov / 3; ov += p.verts.length; oi += p.ind.length; }
   return { verts, ind };
+}
+/** Get a model file. A ".pack" file is a .glb with gzip around it (less than half the download); a plain .glb works as well. */
+async function download(url: string, on: (got: number, all: number) => void): Promise<ArrayBuffer> {
+  const r = await fetch(url); if (!r.ok || !r.body) throw new Error(`${url}: ${r.status}`); const all = +(r.headers.get('content-length') ?? 0), parts: Uint8Array[] = [], read = r.body.getReader(); let got = 0;
+  for (;;) { const { done, value } = await read.read(); if (done) break; parts.push(value); got += value.length; if (all) on(Math.min(got, all), all); }
+  const file = new Blob(parts as BlobPart[]), head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  return head[0] === 0x1f && head[1] === 0x8b ? new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : file.arrayBuffer();
 }
