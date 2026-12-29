@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // The parts of a small racing drone, in metres. Front is -Z. Built from simple shapes, about 1.4 times real size so that they are easy to pick up.
 export type PartType = 'motor' | 'esc' | 'fc' | 'rx' | 'cam' | 'top' | 'prop' | 'battery';
@@ -23,10 +24,17 @@ const around = (g: CanvasRenderingContext2D, W: number, dir: number, color: stri
 };
 const word = (g: CanvasRenderingContext2D, t: string, x: number, y: number, s: number, c: string) => { g.font = `700 ${s}px "Space Grotesk", system-ui, sans-serif`; g.fillStyle = c; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
 
+/** Pieces of one material become one mesh: a part is drawn in two or three steps instead of fifteen. Named pieces and decals stay apart. */
+function join(g: THREE.Group) {
+  const by = new Map<THREE.Material, THREE.Mesh[]>(); for (const o of g.children as THREE.Mesh[]) if (o.isMesh && !o.children.length && !o.name && (o.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) by.set(o.material as THREE.Material, [...by.get(o.material as THREE.Material) ?? [], o]);
+  for (const [m, l] of by) { if (l.length < 2) continue; const q = mergeGeometries(l.map(o => { o.updateMatrix(); return o.geometry.applyMatrix4(o.matrix); })); if (!q) continue; g.remove(...l); for (const o of l) o.geometry.dispose(); g.add(new THREE.Mesh(q, m)); }
+  return g;
+}
+
 export function frame() {
   const g = new THREE.Group(); g.add(box(0.075, 0.006, 0.15, M.carbon));
   CORNER.forEach(([x, z], i) => { const l = Math.hypot(x, z), a = box(0.032, 0.007, l * 2 - 0.02, M.carbon); if (i === 1 || i === 0) { a.rotation.y = Math.atan2(x, z); g.add(a); } g.add(cyl(0.027, 0.008, M.carbon, x, 0, z)); const f = cyl(0.005, 0.02, M.black, x, -0.014, z, 0.007, 12); g.add(f); const d = decal(0.034, 0.034, (q, W) => around(q, W, SPIN[i], '#ffffff', 0.33, 0.12)); d.position.set(x * 0.62, 0.0045, z * 0.62); g.add(d); });
-  const f = decal(0.05, 0.022, (q, W, H) => { word(q, 'FRONT ▲', W / 2, H / 2, 52, '#ffb020'); }); f.position.set(0, 0.0042, -0.062); g.add(f); return g;
+  const f = decal(0.05, 0.022, (q, W, H) => { word(q, 'FRONT ▲', W / 2, H / 2, 52, '#ffb020'); }); f.position.set(0, 0.0042, -0.062); g.add(f); return join(g);
 }
 export function part(t: PartType, v = 0): THREE.Group {
   const g = new THREE.Group();
@@ -43,5 +51,5 @@ export function part(t: PartType, v = 0): THREE.Group {
     for (let i = 0; i < 3; i++) { const s = new THREE.Shape(); s.moveTo(0.004, -0.004); s.quadraticCurveTo(0.03, -0.013, 0.063, -0.004); s.lineTo(0.063, 0.004); s.quadraticCurveTo(0.03, 0.007, 0.004, 0.004); const b = new THREE.Mesh(new THREE.ShapeGeometry(s), c); b.rotation.set(-Math.PI / 2 - v * 0.35, 0, 0); const h = new THREE.Group(); h.add(b); h.rotation.y = i * Math.PI * 2 / 3; h.position.y = 0.004; if (v < 0) b.scale.y = -1; g.add(h); }
     const d = decal(0.036, 0.036, (q, W) => { q.fillStyle = 'rgba(8,18,26,.78)'; q.beginPath(); q.arc(W / 2, W / 2, W / 2, 0, 7); q.fill(); around(q, W, v, '#ffffff', 0.32, 0.12); }); d.position.y = 0.0095; d.name = 'arrow'; g.add(d);
   }
-  return g;
+  return join(g);
 }

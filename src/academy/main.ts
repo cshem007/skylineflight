@@ -48,6 +48,7 @@ import { Bench } from './bench/bench';
 import { KINDS, OWN_FIRST, SEATED, type Kind, type RoomEnv, type RoomMission } from './missions/room';
 import { dark } from './building/dark';
 import { buildOutdoor, shadeScan, outdoorSky, padMarker, type Outdoor, type OutdoorWorld } from './building/outdoor';
+import { headset, present, trace, warm } from './headset';
 import '../style.css';
 import { isTouch } from '../touch';
 
@@ -59,7 +60,7 @@ import { isTouch } from '../touch';
 type State = 'boot' | 'walk' | 'ui' | 'takeoff' | 'fly';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), isQuest3S = /Quest 3S/i.test(navigator.userAgent);
+const isQuest = headset, isQuest3S = /Quest 3S/i.test(navigator.userAgent);
 
 /* ---------- renderer, scene, cameras ---------- */
 const canvas = $<HTMLCanvasElement>('gl');
@@ -84,7 +85,9 @@ function readHead() {
   if (headNew) { headNew = false; vrSyncRig(true); }      // the first real head position: stand where the walker stands
 }
 const hudEl = $<HTMLCanvasElement>('hud'), hud = hudEl.getContext('2d')!;
-const goggles = new Goggles(), gogglesCtx = goggles.hudCanvas.getContext('2d')!;
+const goggles = new Goggles(), hudW = headset ? 1440 : 1920, hudH = hudW * 9 / 16; goggles.hudCanvas.width = hudW; goggles.hudCanvas.height = hudH; const gogglesCtx = goggles.hudCanvas.getContext('2d')!;
+if (headset) { goggles.hudTex.generateMipmaps = false; goggles.hudTex.minFilter = THREE.LinearFilter; dark.plain = true; }
+if (trace.crashed) guard.drop = 1;          // the last visit on this headset stopped by itself: start one step lighter
 
 const phys = new Physics();
 const walker = new Walker(phys);
@@ -131,7 +134,7 @@ const landMat = padMarker(0, 0, 0); landMat.scale.setScalar(0.6); landMat.visibl
 let outdoor: OutdoorWorld | null = null;
 
 /* ---------- boot ---------- */
-const bar = (p: number, m: string) => { $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
+const bar = (p: number, m: string) => { trace.step(`loading: ${m.replace(/ · .*/, '')}`); $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
 function tickClock() {
   const n = new Date();
   $('clock').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -173,7 +176,10 @@ let vrSupported = false;
     { avatar.apply(pose({ head: [0.04, -0.3, 0] })); avatar.root.traverse(o => { o.frustumCulled = false; }); face = portrait(renderer, avatar.root, 444, new THREE.Vector3(0.55, 1.62, -1.5), new THREE.Vector3(0, 1.53, 0), 24); }
     pickFor(spaceById(man, man.home) ?? null); if (man.home === 'room6') setTitle();
     drawBoard(board, boardModel());
-    bar(1, 'Ready');
+    // a headset must not stop for this later: a picture that arrives late holds your view still
+    if (headset) { thin(true); await warm(renderer, scene, k => bar(0.95 + 0.05 * k, 'Preparing the pictures')); }
+    bar(1, 'Ready'); trace.step('start page');
+    if (trace.crashed) warn(`Last time the simulator stopped by itself (${trace.crashed}). It starts with lighter graphics now. If it happens again, take a picture of this line.`);
     $('loading').hidden = true; $('start').hidden = false; $('vr').hidden = !vrSupported;
     if (isQuest && vrSupported) { $('vr').classList.add('primary'); $('enter').classList.remove('primary'); }
     else if (isTouch && !matchMedia('(any-pointer: fine)').matches) warn('The academy needs a keyboard or a gamepad. Open this page on a laptop, a PC or a Quest.');
@@ -279,22 +285,22 @@ $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR()
 function start() { if (state !== 'boot') return; endTitle(); gear.start(); air.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); say(boardWall ? (man.doors ? 'You are in your home room. F: fly here. Q: another mission. Or follow the arrows to the next room.' : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
 async function enterVR() {
   try {
-    const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+    trace.step('entering VR'); const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
     const qn = qualityPreset(isQuest, isQuest3S).name; renderer.xr.setFramebufferScaleFactor(qn === 'low' ? 0.8 : qn === 'medium' ? 0.9 : 1);
-    await renderer.xr.setSession(session); sound.start(); applyQuality();
+    await present(renderer, session); sound.start(); applyQuality(); slowT = -6; boardOld = '';
     headNew = true; start(); vrSyncRig(true);
-    session.addEventListener('end', () => { input.xrGamepads = {}; wristMesh.visible = false; promptSprite.visible = false; if (state === 'ui') closeUi(); resize(); });
-  } catch (e) { $('vr').textContent = 'VR could not start'; console.warn(e); }
+    session.addEventListener('end', () => { trace.step('back on the page'); input.xrGamepads = {}; wristMesh.visible = false; promptSprite.visible = false; if (state === 'ui') closeUi(); resize(); });
+  } catch (e) { $('vr').textContent = 'VR could not start'; trace.step('start page'); console.warn(e); }
 }
-/** Graphics on Auto, on a PC or laptop: 3 s below 45 frames a second = one step down (preset by preset, then a softer picture). */
+/** Graphics on Auto: 3 s below 45 frames a second (60 in a headset) = one step down (preset by preset, then a softer picture on a PC). */
 let slowT = 0, sharpness = 1;
 function watchFps(raw: number) {
-  if (settings.v.quality !== 'auto' || raw > 0.5 || document.hidden || state === 'boot' || hasXR()) return;
-  slowT = 1 / raw < 45 ? slowT + raw : Math.max(0, slowT - raw * 2);
+  if (settings.v.quality !== 'auto' || raw > 0.5 || document.hidden || state === 'boot') return; const xr = hasXR();
+  slowT = 1 / raw < (xr ? 60 : 45) ? slowT + raw : Math.max(0, slowT - raw * 2);
   if (slowT < 3) return;
   slowT = -4;
-  if (qualityPreset(isQuest, isQuest3S).name !== 'low') guard.drop++; else if (sharpness > 0.6) sharpness -= 0.2; else return;
-  applyQuality(); resize();
+  if (qualityPreset(isQuest, isQuest3S).name !== 'low') guard.drop++; else if (xr) return; else if (sharpness > 0.6) sharpness -= 0.2; else return;
+  applyQuality(); if (!xr) resize();
 }
 function applyQuality() {
   const q = qualityPreset(isQuest, isQuest3S);
@@ -952,11 +958,43 @@ function soundStep(dt: number) {
   air.update(dt, { x: you.x, y: you.y, z: you.z, place: outdoor ? 'out' : kind === 'room' ? 'room' : 'hall', walking: state === 'walk', flying });
   for (const d of doors?.list ?? []) { if ((heard.get(d) ?? 0) !== d.want) { heard.set(d, d.want); air.door(d.want > 0, d.center.distanceTo(you)); } }
 }
+/** What nobody can see from here is not drawn: the workbench and the screens of the other floor. */
+function thin(now = false) {
+  if (!now && frames % 12) return; const y = state === 'fly' ? fm.pos.y : youPos().y, near = (o: THREE.Object3D) => Math.abs(o.position.y - y) < 2.4;
+  for (const { k } of kiosks) k.group.visible = near(k.group); for (const { b } of roomBoards) b.mesh.visible = Math.abs(b.mesh.position.y - 1.4 - y) < 2.4;
+  if (bench) bench.group.visible = uiOn === 'bench' || Math.abs(bench.group.position.y - 0.7 - y) < 2.4 && bench.group.position.distanceTo(state === 'fly' ? fm.pos : youPos()) < 14;
+}
+/** The big screen is a large picture to send to the graphics card. In a headset: when something on it changed, a few times a second while you use it, else once a second. */
+let boardOld = '', boardAt = 0;
+function boardDue(xr: boolean, now: number) {
+  if (!xr) return state === 'ui' || ++boardTick % 60 === 0;
+  const live = page === 'controllers' || wizard.step >= 0, k = [state, page, board.hover, floorTab, cardSel, cardRoom].join('|');
+  if (k === boardOld && now - boardAt < (state !== 'ui' ? 1000 : live ? 100 : 250)) return false;
+  boardOld = k; boardAt = now; return true;
+}
+/** One mistake in one frame must not end the game: three.js asks for the next headset frame only after this one went well. */
+let lastError = '';
 function frame() {
+  try { drawFrame(); } catch (e) {
+    const t = `${(e as Error).message ?? e}`; if (t !== lastError) { lastError = t; console.error(e); say(`Something went wrong: ${t.slice(0, 80)}`, 8); } trace.alive(`error "${t.slice(0, 120)}"`);
+    renderer.setRenderTarget(null); renderer.xr.enabled = true;
+  }
+}
+canvas.addEventListener('webglcontextlost', () => { trace.fail('the graphics stopped'); warn('The graphics of this device stopped. Reload the page to go on.'); $('menu').hidden = false; void renderer.xr.getSession()?.end().catch(() => {}); });
+// in a headset, no new picture for 3 s while you look at it: that is a freeze, write it down
+if (headset) setInterval(() => { const s = renderer.xr.getSession(); if (!hasXR() || s?.visibilityState !== 'visible' || performance.now() - last < 3000) return; const t = trace.fail('the picture stood still for 3 s'); if (t) warn(`The simulator stopped by itself (${t}). Take a picture of this line.`); $('menu').hidden = false; }, 1000);
+let traceAt = 0;
+function traceStep(now: number, xr: boolean) {
+  if (!headset || now - traceAt < 1000) return; traceAt = now;
+  if (state !== 'boot') trace.step(`${xr ? 'in VR' : 'on the page'}, ${state === 'ui' ? `screen ${uiOn}` : state}`);
+  const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+  trace.alive([currentSpace()?.name, `${Math.round(fpsAvg)} frames a second`, `${renderer.info.memory.textures} pictures`, m && `${Math.round(m.usedJSHeapSize / 1e6)} MB`, lastError && `error "${lastError.slice(0, 80)}"`].filter(Boolean).join(', '));
+}
+function drawFrame() {
   frames++;
   const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; if (raw > 0) fpsAvg = fpsAvg * 0.95 + 0.05 / raw;
   watchFps(raw);
-  const xr = hasXR();
+  const xr = hasXR(); thin(); traceStep(now, xr);
   if (xr) {
     readHead(); const pads: typeof input.xrGamepads = {};
     for (const src of renderer.xr.getSession()!.inputSources) { const h = src.handedness; if (src.gamepad && (h === 'left' || h === 'right')) pads[h] = src.gamepad; }
@@ -974,8 +1012,8 @@ function frame() {
     updateDroneCam(); if (dark.on) dark.lamp(droneCam); if (droneMesh) spinProps(droneMesh, fm.throttleOut, fm.armed, dt);
     if (xr) {
       if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
-      const prev = renderer.getRenderTarget(); renderer.xr.enabled = false; renderer.setRenderTarget(goggles.rt); renderer.render(scene, droneCam); if (mission?.down && !mission.done) bellyView(1920, 1080, goggles.rt); renderer.setRenderTarget(prev); renderer.xr.enabled = true;
-      if (++hudTick % 2 === 0) { const h = hudState(); drawFlyHud(gogglesCtx, 1920, 1080, h, flyExtras(h)); goggles.hudTex.needsUpdate = true; }
+      const prev = renderer.getRenderTarget(); renderer.xr.enabled = false; renderer.setRenderTarget(goggles.rt); renderer.render(scene, droneCam); if (mission?.down && !mission.done) bellyView(goggles.rt.width, goggles.rt.height, goggles.rt); renderer.setRenderTarget(prev); renderer.xr.enabled = true;
+      if (++hudTick % (headset ? 3 : 2) === 0) { const h = hudState(); drawFlyHud(gogglesCtx, hudW, hudH, h, flyExtras(h)); goggles.hudTex.needsUpdate = true; }
       // the headset's place is one frame old: put the screen in front of you only after your body has moved, or it hangs in the old room
       fadeSphere.material.opacity = center ? 1 : fadeT; renderer.render(goggles.scene, xrCam); if (center && !--center) goggles.recenter(xrHead);
     } else {
@@ -997,7 +1035,7 @@ function frame() {
   if (xr) vrLasers();
   if (uiOn === 'code') { if (!xr) placeCode(); code.draw(); } else if (uiOn === 'bench') bench!.update(dt);
   // redraw the board: every frame while you use it, once a second otherwise (the clock)
-  if (state === 'ui' || (xr && board.hover) || ++boardTick % 60 === 0) drawBoard(board, boardModel());
+  if (boardDue(xr, now)) drawBoard(board, boardModel());
 
   const use = state === 'walk' ? nearby() : null, fly = state === 'walk' ? flyHere() : null, act = use ?? fly, padHeld = xr || input.source === 'gamepad';
   const more = state === 'walk' ? choice() : null, sp = currentSpace(), you = youPos(), f = bld.mapped ? floorAt(man, you.y) : null;

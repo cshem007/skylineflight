@@ -8,7 +8,7 @@
  "model": {
   "url": "academy/models/school.glb.pack?v=fa9edd6f",
   "scale": 1,
-  "light": "academy/models/school-light.webp?v=fa9edd6f",
+  "light": "academy/models/school-light.webp?v=fa9edd6f", "lightSmall": "academy/models/school-light-small.webp?v=fa9edd6f",
   "shine": {
    "url": "academy/models/school-shine.png?v=fa9edd6f",
    "box": [
