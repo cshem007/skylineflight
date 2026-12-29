@@ -1,3 +1,4 @@
+import '../app';
 import './stories.css';
 
 // Mark the story you are reading in the list at the side.

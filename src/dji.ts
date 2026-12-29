@@ -1,8 +1,11 @@
 // DJI RC-N1 / N2 / N3 (the remotes without a screen) over a USB cable.
 // They are not joysticks: they answer on a serial port in DJI's own framing ("DUML"). We ask for the stick positions
 // and hand them to the game as one more gamepad, so flying, menus and calibration need nothing special.
+// Two roads lead in. Bottom socket: a plain serial line, the browser can open it. Top socket (the short phone cable): there the
+// remote is the USB host and the phone an "Android accessory". Only an app can open that, so our Android app (android/) does,
+// and hands the bytes to this file. The top socket wraps every message, and also tells us about the buttons.
 // The protocol is not published by DJI; the numbers below follow community work (mDjiController and RCSimBridge;
-// on Android arise-1, dji-rcn1c-flight-deck and dji-sim use the same socket, commands and offsets).
+// on Android arise-1, dji-rcn1c-flight-deck and dji-sim; the top socket: measured on an RC-N1 by the DMC100-Doom project).
 import { saveStore, store } from './academy/controls';
 
 export const DJI_ID = 'DJI RC-N (USB)';
@@ -13,14 +16,16 @@ function crc(bytes: ArrayLike<number>, n: number, poly: number, seed: number) {
   for (let i = 0; i < n; i++) { c ^= bytes[i]; for (let b = 0; b < 8; b++) c = c & 1 ? (c >>> 1) ^ poly : c >>> 1; }
   return c;
 }
-/** One request from "the app" (0x0A) to the remote (0x06), command set 0x06. */
-export function frame(cmd: number, payload: number[] = []) {
+/** One request to the remote (0x06), command set 0x06, from a computer (0x0A) or a phone app (0x02). */
+export function frame(cmd: number, payload: number[] = [], from = 0x0a) {
   const n = 13 + payload.length, f = new Uint8Array(n);
   f.set([0x55, n & 255, (n >> 8) | 4]); f[3] = crc(f, 3, 0x8c, 0x77);
-  f.set([0x0a, 0x06, 0xeb, 0x34, 0x40, 0x06, cmd, ...payload], 4);
+  f.set([from, 0x06, 0xeb, 0x34, 0x40, 0x06, cmd, ...payload], 4);
   const c = crc(f, n - 2, 0x8408, 0x3692); f[n - 2] = c & 255; f[n - 1] = c >> 8;
   return f;
 }
+/** The top socket ignores a message without this envelope: a magic word, then the length. */
+export function wrap(f: Uint8Array) { const o = new Uint8Array(8 + f.length); o.set([0x55, 0xcc, 0x49, 0x57, f.length & 255, f.length >> 8]); o.set(f, 8); return o; }
 /** Cuts a byte stream into checked frames; returns what is left over. */
 export function split(buf: number[], each: (f: number[]) => void): number[] {
   for (;;) {
@@ -34,10 +39,15 @@ export function split(buf: number[], each: (f: number[]) => void): number[] {
     each(buf.slice(0, n)); buf = buf.slice(n);
   }
 }
+const axis = (f: number[], i: number) => Math.max(-1, Math.min(1, ((f[i] | (f[i + 1] << 8)) - 1024) / 660));      // raw 364..1684
 /** Stick reply to axes in the order roll, pitch, throttle, yaw, camera dial; each -1..1, up and right positive. */
 export function sticks(f: number[]): number[] | null {
-  if (f[9] !== 0x06 || f[10] !== 0x01 || f.length < 29) return null;
-  return [13, 16, 19, 22, 25].map(i => Math.max(-1, Math.min(1, ((f[i] | (f[i + 1] << 8)) - 1024) / 660)));      // raw 364..1684
+  return f[9] !== 0x06 || f[10] !== 0x01 || f.length < 29 ? null : [13, 16, 19, 22, 25].map(i => axis(f, i));
+}
+/** What the top socket sends by itself about 8 times a second: the same sticks, and the buttons shutter, photo/video, Fn, return to home. */
+export function push(f: number[]): { axes: number[]; buttons: boolean[] } | null {
+  if (f[9] !== 0x06 || f[10] !== 0x05 || f.length < 26) return null;
+  return { axes: [11, 13, 15, 17, 19].map(i => axis(f, i)), buttons: [f[23] & 0x40, f[23] & 0x01, f[23] & 0x10, f[22] & 0x08].map(Boolean) };
 }
 
 interface Port { open(o: { baudRate: number }): Promise<void>; close(): Promise<void>; readable: ReadableStream<Uint8Array> | null; writable: WritableStream<Uint8Array> | null; }
@@ -51,13 +61,17 @@ interface UsbDev {
   transferOut(e: number, d: Uint8Array): Promise<unknown>; transferIn(e: number, n: number): Promise<{ data?: DataView }>;
 }
 interface Usb { requestDevice(o: { filters: { vendorId: number }[] }): Promise<UsbDev>; getDevices(): Promise<UsbDev[]>; }
+/** Our Android app puts this on the page. ways(): what is plugged in, as JSON. Answers come back through __skylineUsb. */
+interface AppUsb { ways(): string; open(id: string): void; write(b64: string): void; close(): void }
+interface Way { id: string; top: boolean; name: string }
+const app = (window as unknown as { SkylineUsb?: AppUsb }).SkylineUsb;
 const nav = navigator as unknown as { serial?: Serial; usb?: Usb };
 // Chrome on Android offers Web Serial, but its list of wired ports stays empty on nearly every phone. There we talk to the USB device itself.
 // Computers need Web Serial: their own serial driver already holds the device.
-const android = /Android/.test(navigator.userAgent), serial = android ? undefined : nav.serial, usb = android ? nav.usb : undefined;
+const android = /Android/.test(navigator.userAgent), serial = android ? undefined : nav.serial, usb = android && !app ? nav.usb : undefined;
 
 /** An open line to the remote, whichever way the browser gives it. */
-interface Link { read(): Promise<Uint8Array | null>; write(f: Uint8Array): Promise<unknown>; close(): Promise<void>; }
+interface Link { top?: boolean; read(): Promise<Uint8Array | null>; write(f: Uint8Array): Promise<unknown>; close(): Promise<void>; }
 async function serialLink(port: Port): Promise<Link> {
   await port.open({ baudRate: 115200 });
   const writer = port.writable!.getWriter(), reader = port.readable!.getReader();
@@ -88,24 +102,43 @@ async function usbLink(d: UsbDev, n: number): Promise<Link> {
     return { read: async () => { const { data: v } = await d.transferIn(i, 4096); return v ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(); }, write: f => d.transferOut(o, f), close: () => d.close().catch(() => {}) };
   } catch (e) { await d.close().catch(() => {}); throw e; }
 }
+/** The same line through our Android app, which has already asked the player for permission. */
+let fromApp: ((kind: string, data: string) => void) | null = null;
+function appLink(w: Way): Promise<Link> {
+  return new Promise((ok, no) => {
+    const queue: Uint8Array[] = []; let wake: ((v: Uint8Array | null) => void) | null = null, over = false;
+    fromApp = (kind, data) => {
+      if (kind === 'open') ok({
+        top: w.top, read: () => queue.length ? Promise.resolve(queue.shift()!) : over ? Promise.resolve(null) : new Promise(r => { wake = r; }),
+        write: async f => { if (over) throw new Error('closed'); app!.write(btoa(String.fromCharCode(...f))); }, close: async () => { over = true; app!.close(); wake?.(null); wake = null; }
+      });
+      else if (kind === 'data') { const v = Uint8Array.from(atob(data), c => c.charCodeAt(0)); if (wake) { const f = wake; wake = null; f(v); } else queue.push(v); }
+      else if (kind === 'closed') { over = true; no(new Error(data)); wake?.(null); wake = null; }
+    };
+    app!.open(w.id);
+  });
+}
 type Opener = () => Promise<Link>;
 const viaSerial = (p: Port): Opener => () => serialLink(p), viaUsb = (d: UsbDev): Opener[] => [0, 1, 2, 3].map(n => () => usbLink(d, n));
 /** What the browser may already use without asking. */
-async function allowed(): Promise<Opener[]> { return serial ? (await serial.getPorts()).map(viaSerial) : usb ? (await usb.getDevices()).flatMap(viaUsb) : []; }
+const viaApp = () => (JSON.parse(app!.ways()) as Way[]).map(w => () => appLink(w));
+async function allowed(): Promise<Opener[]> { return app ? viaApp() : serial ? (await serial.getPorts()).map(viaSerial) : usb ? (await usb.getDevices()).flatMap(viaUsb) : []; }
 /** Ask first; other allowed ports follow, because the remote shows up as two and only one of them answers. */
 async function choose(): Promise<Opener[]> {
+  if (app) return viaApp();
   if (usb) return viaUsb(await usb.requestDevice({ filters: [] }));      // no filter: the list then shows everything the phone sees, so an empty list means cable or phone, not us
   const p = await serial!.requestPort(); return [viaSerial(p), ...(await serial!.getPorts()).filter(o => o !== p).map(viaSerial)];
 }
 
+const APPLESS = 'The phone does not see the remote. Switch the remote on, close DJI Fly completely (Settings, Apps, DJI Fly, Force stop), then plug the cable in again. The normal short cable in the top socket is right. If the phone asks which app to use, choose Skyline.';
 const windows = /Windows/.test(navigator.userAgent), mac = /Macintosh/.test(navigator.userAgent);
 const BASICS = 'Switch the remote on, use the USB-C socket at its bottom, and a cable that carries data (many only charge).';
 const MISSING = 'Nothing was connected. ' + (android ? 'If the list was empty, the phone does not see the remote. ' + BASICS + ' Some phones need "OTG" switched on in Settings. Still empty? Use a USB-C OTG adapter with a USB-A to USB-C cable. The short phone cable of the remote cannot work here.' : 'Was the remote missing from the list? ') + (android ? '' : windows ? 'Windows needs DJI\'s driver: install DJI Assistant 2 (Consumer Drones Series) once, close it, and plug the remote in again. Then pick "DJI USB VCOM For Protocol".' : mac ? BASICS + ' Press Allow if the Mac asks about the accessory.' : BASICS);
-const SILENT = 'The port opened, but the remote did not answer. ' + (android ? BASICS + ' Close the DJI Fly app.' : `If the list shows two DJI entries, connect again and pick the other one${windows ? ' ("For Protocol")' : ''}. Otherwise: ${BASICS}`);
+const SILENT = app ? 'The remote is plugged in but does not answer. Close DJI Fly completely (Force stop), switch the remote off and on, then plug it in again.' : 'The port opened, but the remote did not answer. ' + (android ? BASICS + ' Close the DJI Fly app.' : `If the list shows two DJI entries, connect again and pick the other one${windows ? ' ("For Protocol")' : ''}. Otherwise: ${BASICS}`);
 
-if (serial || usb) document.documentElement.classList.add('serial');
-export const dji = { supported: !!(serial || usb), windows, android, state: 'off' as 'off' | 'connecting' | 'on', note: '' };
-const pad = { id: DJI_ID, index: 0, connected: true, mapping: '', axes: [0, 0, 0, 0, 0], buttons: [] as GamepadButton[], timestamp: 0 };
+if (app || serial || usb) document.documentElement.classList.add('serial');
+export const dji = { supported: !!(app || serial || usb), app: !!app, windows, android, state: 'off' as 'off' | 'connecting' | 'on', note: '' };
+const pad = { id: DJI_ID, index: 0, connected: true, mapping: '', axes: [0, 0, 0, 0, 0], buttons: [0, 1, 2, 3].map(() => ({ pressed: false, touched: false, value: 0 })) as GamepadButton[], timestamp: 0 };
 let live = false, stop: (() => Promise<void>) | null = null;
 
 const real = navigator.getGamepads?.bind(navigator);
@@ -129,6 +162,7 @@ export async function connect(known?: Opener[]) {
   let list: Opener[];
   try { list = known ?? await choose(); }
   catch (e) { dji.state = 'off'; dji.note = (e as Error).name === 'NotFoundError' ? MISSING : `The browser refused: ${(e as Error).name}.`; return; }
+  if (app && !list.length) { dji.state = 'off'; dji.note = known ? '' : APPLESS; return; }
   let note = '';
   for (const open of list) {
     let link: Link;
@@ -142,27 +176,33 @@ export async function connect(known?: Opener[]) {
 /** Runs one line. Gives null as soon as the remote answers, or the reason why it never did. */
 function talk(link: Link): Promise<string | null> {
   return new Promise(settle => {
-    let buf: number[] = [], heard = 0, busy = false, closed = false; const began = performance.now();
+    const top = !!link.top; let polled = -1e9, dial = 0, shut = false, home = false; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
     const end = async (note: string) => {
-      if (closed) return; closed = true; clearInterval(poll); stop = null; if (live) { live = false; announce('gamepaddisconnected'); }
-      await link.close(); if (heard) { dji.state = 'off'; dji.note = note; } settle(note);
+      if (closed) return; closed = true; clearInterval(poll); stop = null; if (live) { live = false; for (let i = 0; i < 4; i++) pad.buttons[i] = { pressed: false, touched: false, value: 0 }; announce('gamepaddisconnected'); }
+      await link.close(); if (heard) { dji.state = 'off'; dji.note = note; if (app && note) setTimeout(auto, 1500); } settle(note);      // still plugged in? then once more
     };
     const send = (f: Uint8Array) => { if (busy || closed) return; busy = true; link.write(f).then(() => { busy = false; }, () => void end('The remote was unplugged.')); };
     stop = () => end('');
     const poll = setInterval(() => {
       const now = performance.now();
-      if (now - (heard || began) > (heard || !usb ? 3000 : 1500)) return void end(heard ? 'The remote stopped answering.' : SILENT);
+      quiet += Math.min(100, now - tick); tick = now;      // silence counts only while the page is awake: loading a city can freeze it for seconds, and that is not the remote's fault
+      if (quiet > (heard || !usb ? app && !heard ? 4000 : 3000 : 1500)) return void end(heard ? 'The remote stopped answering.' : SILENT);
       if (heard && now - heard > 300) pad.axes.fill(0);      // never keep flying on an old stick position
-      send(frame(0x01));
-    }, POLL_MS);
-    send(frame(0x24, [1]));      // "simulator mode": without it some remotes report centred sticks
+      send(top ? wrap(frame(0x01, [], 0x02)) : frame(0x01));
+    }, top ? 40 : POLL_MS);
+    if (!top) send(frame(0x24, [1]));      // "simulator mode": without it some remotes report centred sticks
     void (async () => {
       try {
         for (;;) {
           const v = await link.read(); if (!v || closed) break;
           buf = split(buf.concat([...v]), f => {
-            const a = sticks(f); if (!a) return;
-            pad.axes = a; pad.timestamp = heard = performance.now();
+            const a = sticks(f), p = push(f), now = performance.now(); if (!a && !p) return;
+            if (a) polled = now;
+            if (p) { p.buttons.forEach((on, i) => { (pad.buttons as { pressed: boolean; touched: boolean; value: number }[])[i] = { pressed: on, touched: on, value: +on }; }); shut = p.buttons[0]; home = p.buttons[3]; }
+            const v = a ?? (now - polled > 300 ? p!.axes : null);      // answers come faster than the push: use the push only when there are none
+            if (v) { pad.axes = [...v]; dial = v[4]; }
+            pad.axes[4] = shut ? 1 : home ? -1 : dial;      // the shutter does what the dial does to the right, return to home what it does to the left
+            pad.timestamp = heard = now; quiet = 0;
             if (!live) { live = true; dji.state = 'on'; try { localStorage.setItem(KEY, '1'); } catch { /* private window */ } firstTime(); announce('gamepadconnected'); settle(null); }
           });
         }
@@ -172,5 +212,10 @@ function talk(link: Link): Promise<string | null> {
   });
 }
 
+/** Plugged in is enough, nothing to press. */
+const auto = () => { if (app && dji.state === 'off') { const l = viaApp(); if (l.length) void connect(l); } };
 // used before and still allowed: connect by itself, also after moving between the drone and plane pages
-try { if (dji.supported && localStorage.getItem(KEY)) void allowed().then(l => { if (l.length) void connect(l); }).catch(() => {}); } catch { /* private window */ }
+if (app) {
+  (window as unknown as { __skylineUsb: (k: string, d: string) => void }).__skylineUsb = (k, d) => { if (k === 'plug') auto(); else fromApp?.(k, d); };
+  setTimeout(auto, 0);
+} else try { if (dji.supported && localStorage.getItem(KEY)) void allowed().then(l => { if (l.length) void connect(l); }).catch(() => {}); } catch { /* private window */ }

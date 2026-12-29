@@ -5,6 +5,7 @@ import type { FlightModel } from './flight';
 import { buildDrone } from './fleet';
 import type { DroneModel } from './models';
 import type { Medal } from './logbook';
+import type { Duel } from './duel';
 
 export interface MissionEnv {
   world: World; fm: FlightModel; los: { visible: boolean; lostFor: number; dist: number };
@@ -27,6 +28,9 @@ function label(text: string, color = '#FFB020') {
 }
 /** Scores belong to one world: the same mission in another city is another course. */
 let worldTag = 'meridian';
+/** Somebody's run from a link: while it is set, the gate run is flown against it. */
+let duel: Duel | null = null;
+export const setDuel = (d: Duel | null) => { duel = d; }, getDuel = () => duel;
 export const setMissionWorld = (id: string) => { worldTag = id; };
 function bestKey(id: string, drone: string) { return `skyline.best.${worldTag}.${id}.${drone}`; }
 /** Seeded random numbers: every pilot, every run, gets the same course, so times can be compared. */
@@ -101,6 +105,9 @@ export class GateRun extends Mission {
   dispose() { this.posts.forEach(c => this.solid!.removeFixed(c)); this.posts = []; super.dispose(); }
   gates: Gate[] = []; next = 0; protected prev = new THREE.Vector3(); private R = 3.2;
   private ghost: { mesh: DroneModel; s: number[]; splits: number[] } | null = null; private rec: number[] = []; private recT = 0; private delta = ''; private deltaT = 0;
+  private versus: Duel | null = null;
+  /** This run as something to send to a friend; null while there is nothing to send. */
+  toSend(drone: string, name: string): Duel | null { return this.id === 'gates' && this.result?.success && this.rec.length > 14 ? { world: worldTag, drone, name, time: this.result.score, rows: this.rows(), splits: this.gates.map(q => q.split ?? 0), s: this.rec } : null; }
   protected get scoreId() { return 'gates2'; }      // fixed course: older random-course times do not count
   private ghostKey(d: string) { return `skyline.ghost.${worldTag}.${d}`; }
   setup(env: MissionEnv) {
@@ -138,7 +145,8 @@ export class GateRun extends Mission {
     let L = 0, p = env.fm.home; for (const g of this.gates) { L += g.pos.distanceTo(p); p = g.pos; }
     const slow = Math.min(1, env.fm.drone.modes.reduce((m, x) => Math.max(m, x.vmax), 0) / 21);
     this.medals = [L / (10.5 * slow) + 3, L / (7.5 * slow) + 4, L / (4.5 * slow) + 6].map(v => Math.round(v)) as [number, number, number];
-    if (this.ghosts) try { const g = JSON.parse(localStorage.getItem(this.ghostKey(env.fm.drone.id)) ?? 'null') as { s: number[]; splits: number[]; n: number } | null; if (g && g.n === this.gates.length) this.addGhost(env.fm.drone.id, g.s, g.splits); } catch { /* no ghost */ }
+    if (this.ghosts && duel && duel.world === worldTag) { this.replace(w, duel.rows); this.versus = duel; this.objectives = [`${duel.name} flew it in ${fmt(duel.time)}.`, 'Chase the ghost. Timer runs from take-off.', 'No crashing.']; this.addGhost(duel.drone, duel.s, duel.splits); }
+    else if (this.ghosts) try { const g = JSON.parse(localStorage.getItem(this.ghostKey(env.fm.drone.id)) ?? 'null') as { s: number[]; splits: number[]; n: number } | null; if (g && g.n === this.gates.length) this.addGhost(env.fm.drone.id, g.s, g.splits); } catch { /* no ghost */ }
   }
   private build(w: World, p: THREE.Vector3, nrm: THREE.Vector3, radius: number): Gate {
       const n = this.gates.length + 1, h = p.y - w.groundAt(p.x, p.z);
@@ -187,6 +195,7 @@ export class GateRun extends Mission {
     if (this.next >= this.gates.length && this.gates.length) {
       const t = +this.elapsed.toFixed(2);
       this.finish(true, t, [['Time', fmt(t)], ['Gates', `${this.gates.length} / ${this.gates.length}`], ['Average split', `${(t / this.gates.length).toFixed(2)} s`], ['Gold · silver · bronze', this.medals ? this.medals.map(v => fmt(v)).join(' · ') : '']], 'Course complete', true, f.drone.id);
+      const v = this.versus; if (v && this.result) { const d = Math.abs(v.time - t).toFixed(2), won = t < v.time; this.result.title = won ? `You beat ${v.name}` : t === v.time ? 'A tie' : `${v.name} stays ahead`; this.result.rows.splice(1, 0, [v.name, `${fmt(v.time)}${t === v.time ? '' : won ? `, you were ${d} s faster` : `, you needed ${d} s more`}`]); }
       if (this.result?.newBest) try { localStorage.setItem(this.ghostKey(f.drone.id), JSON.stringify({ n: this.gates.length, s: this.rec, splits: this.gates.map(q => +(q.split ?? 0).toFixed(2)) })); } catch { /* storage full: no ghost */ }
     }
   }
@@ -197,7 +206,7 @@ export class GateRun extends Mission {
       const a = this.prev.clone().sub(g.pos).dot(g.n), b = f.pos.clone().sub(g.pos).dot(g.n);
       if (a < 0 && b >= 0) { // crossed the gate plane this frame: where?
         const t = a / (a - b), hit = this.prev.clone().lerp(f.pos, t);
-        if (hit.distanceTo(g.pos) < g.r) { g.split = this.elapsed; const gs = this.ghost?.splits[this.next]; if (gs !== undefined) { const d = this.elapsed - gs; this.delta = `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)} s vs best`; this.deltaT = 3; } this.next++; this.paint(); this.events.push('gate'); }
+        if (hit.distanceTo(g.pos) < g.r) { g.split = this.elapsed; const gs = this.ghost?.splits[this.next]; if (gs !== undefined) { const d = this.elapsed - gs; this.delta = `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)} s vs ${this.versus?.name ?? 'best'}`; this.deltaT = 3; } this.next++; this.paint(); this.events.push('gate'); }
       }
     }
     this.prev.copy(f.pos);
@@ -205,7 +214,7 @@ export class GateRun extends Mission {
   }
   onCrash(env: MissionEnv) { this.finish(false, 0, [['Reason', `Crashed before gate ${this.next + 1}`], ['Gates', `${this.next} / ${this.gates.length}`], ['Time', fmt(this.elapsed)]], 'Run over', true, env.fm.drone.id); }
   objective(env: MissionEnv): Objective { const g = this.gates[this.next]; return { title: `GATE ${Math.min(this.next + 1, this.gates.length)} / ${this.gates.length}`, detail: g ? `${Math.round(g.pos.distanceTo(env.fm.pos))} m · ${fmt(this.elapsed)}${this.deltaT > 0 ? ' · ' + this.delta : ''}` : fmt(this.elapsed) }; }
-  target() { return this.gates[this.next]?.pos ?? null; }
+  target(): THREE.Vector3 | null { return this.gates[this.next]?.pos ?? null; }
 }
 
 /* ---------------- Photo hunt ---------------- */
