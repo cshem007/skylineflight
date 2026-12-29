@@ -10,7 +10,7 @@ import { JET_STARTS, Mission, type JetStart } from './emergency';
 import { onBar, PilotArm, UPRIGHT, type Hold, type Side } from '../hands';
 import { mode, modeName, openModes } from '../modes';
 import { icon, mark } from '../icons';
-import { onBack } from '../app';
+import { inApp, onBack } from '../app';
 import { chosenCapital, setCapital } from '../capital';
 import { CityPicker } from '../citypicker';
 import { CITY, FIELD, RWY, Scenery, SIZE, landAt, type Time } from './scenery';
@@ -251,7 +251,7 @@ function options() {
 }
 function menuList() {
   const row = (a: string, ic: string, name: string, text: string) => `<button type="button" data-a="${a}">${icon(ic)}<b>${name}</b><span>${text}</span></button>`;
-  openDlg('menu', 'Menu', `<div class="mlist">${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`)}<a href="./stories.html">${icon('book')}<b>Flight stories</b><span>Fifteen flights worth reading about</span></a><a href="./">${icon('drone')}<b>Fly a drone</b><span>Back to the drones</span></a>${row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game')}</div>`);
+  openDlg('menu', 'Menu', `<div class="mlist">${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`)}<a href="./stories.html">${icon('book')}<b>Flight stories</b><span>Fifteen flights worth reading about</span></a><a href="./">${icon('drone')}<b>Fly a drone</b><span>Back to the drones</span></a>${document.fullscreenEnabled && !inApp ? row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game') : ''}</div>`);
 }
 /** Start a flight, in the headset if this is the cabin page and there is one. */
 function go(id: StartId, screen = false) { dlg.close(); opt.start = id; save(); if (cabin() && !screen) { void enterVR(); return; } goFullscreen(); if (isTouch && opt.steer === 'tilt' && !tilt.on) void setTilt(); begin(id); }

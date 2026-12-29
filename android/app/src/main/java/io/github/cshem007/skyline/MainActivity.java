@@ -79,7 +79,14 @@ public class MainActivity extends Activity {
         root.addView(lost = lostView());
         setContentView(root);
         immersive();
+        if (tooOld(s.getUserAgentString())) { ((TextView) lost.findViewWithTag("text")).setText(R.string.old); lost.setVisibility(View.VISIBLE); return; }
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    }
+
+    /** The simulator is written for browsers from 2021 on; an older one would show the loading bar forever. */
+    private static boolean tooOld(String agent) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(agent);
+        return m.find() && Integer.parseInt(m.group(1)) < 94;
     }
 
     private View lostView() {
@@ -89,13 +96,14 @@ public class MainActivity extends Activity {
         l.setBackgroundColor(Color.rgb(4, 7, 10));
         l.setPadding(60, 60, 60, 60);
         TextView t = new TextView(this);
+        t.setTag("text");
         t.setText(R.string.offline);
         t.setTextColor(Color.WHITE);
         t.setTextSize(20);
         t.setGravity(Gravity.CENTER);
         Button b = new Button(this);
         b.setText(R.string.retry);
-        b.setOnClickListener(v -> { l.setVisibility(View.GONE); if (web.getUrl() == null) web.loadUrl(HOME); else web.reload(); });
+        b.setOnClickListener(v -> { if (tooOld(web.getSettings().getUserAgentString())) return; l.setVisibility(View.GONE); if (web.getUrl() == null) web.loadUrl(HOME); else web.reload(); });
         l.addView(t);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
         p.topMargin = 50;

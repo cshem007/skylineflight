@@ -5,4 +5,5 @@
     <string name="retry">Try again</string>
     <string name="leave">Press back again to leave</string>
     <string name="share">Send with</string>
+    <string name="old">The part of Android that shows web pages is too old on this phone.\n\nOpen the Play Store, update "Android System WebView" and "Chrome", then start Skyline again.</string>
 </resources>

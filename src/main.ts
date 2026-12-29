@@ -425,7 +425,7 @@ function raceFrame(dt: number) {
 
 /* ---------- the first flight, a friend's challenge, the crash on film ---------- */
 function words(): Words {
-  const pad = padLike(), key = input.source === 'keyboard' && !touch, one = settings.v.stickMode === 1, R = touch && !pad ? 'thumb' : 'stick';
+  const pad = padLike(), key = !pad && !touch, one = settings.v.stickMode === 1, R = touch && !pad ? 'thumb' : 'stick';
   return key ? { up: 'Hold W', turn: 'Hold D', go: 'Hold ↑', arm: 'Press Enter to take off', land: 'Press Enter to land' }
     : { up: `${one ? 'Right' : 'Left'} ${R} up`, turn: `Left ${R} sideways`, go: `${one ? 'Left' : 'Right'} ${R} forward`, arm: R === 'thumb' ? 'Tap Take off' : 'Press A to take off', land: R === 'thumb' ? 'Tap Land' : 'Press A to land' };
 }

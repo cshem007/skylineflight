@@ -219,7 +219,8 @@ export class VrHub {
   private menu_() {
     const w = 942, h = 220, r = rank();
     this.card('gear', 'Settings', 'Graphics, sound, sticks, screen size', 56, 180, w, h, () => this.go('settings')); this.card('log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, 1050, 180, w, h, () => this.go('log'));
-    this.card('pin', 'Move this panel', 'Puts it in front of you again', 56, 430, w, h, () => { this.recenter(); this.go('home'); }); this.card('headset', 'Exit VR', 'Back to the page. Cities, controller and race rooms are there.', 1050, 430, w, h, () => this.host.exitVR());
+    this.card('pin', 'Move this panel', 'Puts it in front of you again', 56, 430, w, h, () => { this.recenter(); this.go('home'); });
+    this.T('Cities, controller and race rooms are on the page outside VR.', W / 2, 740, 32, SOFT, 'center', 500);
   }
   private settings_() {
     OPTIONS.filter(o => !['view', 'startMode', 'weather'].includes(o.key)).forEach((o, i) => {
