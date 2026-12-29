@@ -40,6 +40,8 @@ public class MainActivity extends Activity {
     private Remote remote;
     private ValueCallback<Uri[]> picking;
     private long backAt = -9999;
+    private boolean failed;
+    private final Runnable again = this::load;      // no internet: try again by itself, the message stays until a page really arrives
 
     /** Only our own pages run inside the app, because they can use the USB port. Everything else opens in the browser. */
     static boolean ours(Uri u) { return "https".equals(u.getScheme()) && HOST.equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith("/skylineflight"); }
@@ -65,8 +67,9 @@ public class MainActivity extends Activity {
                 outside(r.getUrl());
                 return true;
             }
-            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) lost.setVisibility(View.VISIBLE); }
-            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { remote.stop(); }      // the old page is gone, so is its line
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) { failed = true; lost.setVisibility(View.VISIBLE); web.removeCallbacks(again); web.postDelayed(again, 4000); } }
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { failed = false; remote.stop(); }      // the old page is gone, so is its line
+            @Override public void onPageFinished(WebView v, String url) { if (!failed) lost.setVisibility(View.GONE); }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {      // "your own world"
@@ -108,7 +111,7 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         Button b = new Button(this);
         b.setText(R.string.retry);
-        b.setOnClickListener(v -> { if (tooOld(web.getSettings().getUserAgentString())) return; l.setVisibility(View.GONE); if (web.getUrl() == null) web.loadUrl(HOME); else web.reload(); });
+        b.setOnClickListener(v -> { if (tooOld(web.getSettings().getUserAgentString())) return; l.setVisibility(View.GONE); load(); });
         l.addView(t);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
         p.topMargin = 50;
@@ -116,6 +119,8 @@ public class MainActivity extends Activity {
         l.setVisibility(View.GONE);
         return l;
     }
+
+    private void load() { web.removeCallbacks(again); if (web.getUrl() == null) web.loadUrl(HOME); else web.reload(); }
 
     private void outside(Uri u) {
         if (!"https".equals(u.getScheme())) return;
@@ -135,7 +140,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
     @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
-    @Override protected void onDestroy() { remote.destroy(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { web.removeCallbacks(again); remote.destroy(); web.destroy(); super.onDestroy(); }
     @Override protected void onActivityResult(int q, int r, Intent d) {
         super.onActivityResult(q, r, d);
         if (q == 1 && picking != null) { picking.onReceiveValue(r == RESULT_OK && d != null && d.getData() != null ? new Uri[]{ d.getData() } : null); picking = null; }

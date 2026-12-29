@@ -4,8 +4,12 @@ P=io.github.cshem007.skyline
 for i in $(seq 1 30); do curl -fsS https://cshem007.github.io/skylineflight/app/skyline.apk -o /tmp/live.apk && cmp -s /tmp/live.apk public/app/skyline.apk && break; sleep 10; done
 cmp /tmp/live.apk public/app/skyline.apk || exit 1
 adb install public/app/skyline.apk || exit 1
+# first without internet: the app must say so, and go on by itself when the internet is back
+adb shell svc wifi disable; adb shell svc data disable; sleep 4
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity
+sleep 6; adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "--- without internet: $(adb shell cat /sdcard/u.xml | grep -oE 'No internet[^"]*|too old' | head -1)"
+adb shell svc wifi enable; adb shell svc data enable
 # what a person would see: the home screen, or on an old system the advice to update
 seen=""
 for i in $(seq 1 20); do sleep 6; adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; seen=$(adb shell cat /sdcard/u.xml | grep -o 'text="[^"]\+"' | tr '\n' ' '); echo "$seen" | grep -qE "First flight|too old" && break; done

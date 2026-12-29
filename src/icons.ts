@@ -20,5 +20,5 @@ const P = {
 };
 export type IconName = keyof typeof P;
 export const icon = (n: string, size = 24) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n as IconName] ?? ''}</svg>`;
-/** The mark: a U that is also a drone and a smiling face. Same drawing as public/icon.svg, without the tile. */
-export const mark = (size = 30) => `<svg class="mark" width="${size}" height="${size}" viewBox="2 2 60 60" aria-hidden="true"><path d="M16 17v16a16 16 0 0 0 32 0V17" fill="none" stroke="#ffb020" stroke-width="9.500" stroke-linecap="round"/><path d="M6.500 12h19M38.500 12h19" stroke="#fff" stroke-width="6" stroke-linecap="round"/><g fill="#fff"><circle cx="26.300" cy="28.500" r="3.700"/><circle cx="37.700" cy="28.500" r="3.700"/></g></svg>`;
+/** The mark: a U that is also a flight: down, then up again. Same drawing as public/icon.svg, without the tile. */
+export const mark = (size = 30) => `<svg class="mark" width="${size}" height="${size}" viewBox="2 2 60 60" aria-hidden="true"><path d="M10 14c1 21 6 37 17 37 12 0 16-15 21.500-28" fill="none" stroke="#ffb020" stroke-width="8.500" stroke-linecap="round"/><path d="M54.300 9.400L57.100 27.200 38.900 18.800z" fill="#ffb020" stroke="#ffb020" stroke-width="4" stroke-linejoin="round"/></svg>`;
