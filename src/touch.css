@@ -44,3 +44,4 @@
 .touch [data-page=desk] .links a { display: inline-flex; align-items: center; min-height: 44px; }
 .touch body.jet #touch .tops { left: calc(var(--l) + 56px); justify-content: flex-end; gap: 6px; pointer-events: none; }
 @media (max-width: 400px) { .touch body.jet #touch .tops button { min-width: 0; padding: 0 8px; font-size: 13px; } }
+#sheet button.sel { outline: 3px solid var(--cyan); outline-offset: 2px; }

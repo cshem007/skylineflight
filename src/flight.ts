@@ -50,8 +50,11 @@ export class FlightModel {
     this.cellV = ocv - sag; this.voltage = this.cellV * this.drone.cells;
     this.power = Math.sqrt(THREE.MathUtils.clamp((this.cellV - 3.0) / 1.2, 0.16, 1));
   }
-  cycleMode() {
-    const was = this.manual; this.modeIdx = (this.modeIdx + 1) % this.drone.modes.length;
+  cycleMode() { this.toMode((this.modeIdx + 1) % this.drone.modes.length); }
+  /** By letter. A drone without Cine stays in Normal. */
+  setMode(id: string) { const at = (x: string) => this.drone.modes.findIndex(m => m.id === x), i = at(id) >= 0 ? at(id) : at('N'); if (i >= 0 && i !== this.modeIdx) this.toMode(i); }
+  private toMode(i: number) {
+    const was = this.manual; this.modeIdx = i;
     if (was && !this.manual) { // leaving manual: capture heading from attitude
       tmpE.setFromQuaternion(this.quat, 'YXZ'); this.yaw = tmpE.y;
     }
@@ -118,7 +121,7 @@ export class FlightModel {
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const target = fwd.multiplyScalar(sp * m.vmax).add(right.multiplyScalar(sr * m.vmax));
     let mag = target.length(); if (mag > m.vmax) target.multiplyScalar(m.vmax / mag);
-    target.y = st >= 0 ? st * m.vUp * this.power : st * m.vDown;
+    target.y = st >= 0 ? st * m.vUp * this.power : Math.max(st * m.vDown, -(1.2 + Math.max(0, agl - this.drone.radius) * 1.6));      // like a real one, it slows down by itself in the last metres above the ground
 
     // GPS position hold leaves a small drift that grows with wind / wind resistance
     const windEffect = this.wind.clone().multiplyScalar(0.12 * Math.min(1.5, this.wind.length() / this.drone.windResist));

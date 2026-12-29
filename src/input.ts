@@ -19,7 +19,7 @@ export const shape = (v: number, expo = settings.v.expo) => {
  *  return sticks (already shaped) and buttons to use them, or null to fall back to the built-in mapping.
  *  Skyline never sets it, so the city sim keeps its own mapping. */
 export type InputOverride = (raw: { key: (code: string) => boolean; pad: Gamepad | null; prev: Sticks }) =>
-  { source: InputSource; sticks: Sticks; buttons?: Buttons } | null;
+  { source: InputSource; sticks: Sticks; buttons?: Buttons; tilt?: number } | null;
 
 export class Input {
   override: InputOverride | null = null;
@@ -30,6 +30,7 @@ export class Input {
   /** The flight desk: a lever or stick in your hand replaces the thumb stick; a grip that holds something does nothing else. */
   desk: { sticks: Partial<Sticks>; press: Set<string>; mute: { left: boolean; right: boolean } } | null = null; raw: Sticks = this.sticks; private at = 0;
   source: InputSource = 'keyboard';
+  /** A camera dial, -1 (down) to 1 (up). */ tilt = 0;
   private keys = new Set<string>();
   private taps = new Set<string>(); // keys pressed since last update (so quick taps are never lost)
   private prev: Partial<Buttons> = {};
@@ -69,7 +70,7 @@ export class Input {
 
     const L = this.xrGamepads.left, R = this.xrGamepads.right;
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected && p.axes.length >= 4) || null;
-    let ov: ReturnType<InputOverride> = null;
+    let ov: ReturnType<InputOverride> = null; this.tilt = 0;
 
     if (L || R) {
       this.source = 'quest';
@@ -93,7 +94,7 @@ export class Input {
         : { yaw: shape(l.x), throttle: shape(l.y, 0.15), roll: shape(r.x), pitch: shape(r.y) };
       b = { arm: h('arm'), rth: h('rth'), mode: h('mode'), view: h('view'), recenter: false, tiltUp: h('tiltUp'), tiltDown: h('tiltDown'), menu: h('menu') };
     } else if (this.override && (ov = this.override({ key: k, pad, prev: this.sticks }))) {
-      this.source = ov.source; s = ov.sticks; if (pad) this.pad = pad;
+      this.source = ov.source; s = ov.sticks; this.tilt = ov.tilt ?? 0; if (pad) this.pad = pad;
       if (ov.buttons) b = ov.buttons;
       else if (ov.source === 'keyboard') b = { arm: k('Enter') || k('Space'), rth: k('KeyH'), mode: k('KeyM'), view: k('KeyV'), recenter: k('KeyC'), tiltUp: k('KeyR'), tiltDown: k('KeyF'), menu: k('Escape') || k('KeyP') };
     } else if (pad) {

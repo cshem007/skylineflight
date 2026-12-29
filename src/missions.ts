@@ -236,6 +236,8 @@ export class PhotoHunt extends Mission {
       this.group.add(mesh); this.spots.push({ pos, mesh, shot: null });
     }
   }
+  /** The player presses the shutter: no need to hold still if a beacon is in the frame. */
+  shoot() { if (this.aim >= 0) this.steady = 9; }
   update(dt: number, env: MissionEnv) {
     const f = env.fm; if (f.armed) this.elapsed += dt;
     this.flash = Math.max(0, this.flash - dt * 2);

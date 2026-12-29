@@ -46,10 +46,10 @@ const axis = (f: number[], i: number) => Math.max(-1, Math.min(1, ((f[i] | (f[i 
 export function sticks(f: number[]): number[] | null {
   return f[9] !== 0x06 || f[10] !== 0x01 || f.length < 29 ? null : [13, 16, 19, 22, 25].map(i => axis(f, i));
 }
-/** What the top socket sends by itself about 8 times a second: the same sticks, and the buttons shutter, photo/video, Fn, return to home. */
-export function push(f: number[]): { axes: number[]; buttons: boolean[] } | null {
+/** What the top socket sends by itself about 8 times a second: the same sticks, the buttons shutter, photo/video, Fn, pause (return to home), and the switch: 0 Sport, 1 Normal, 2 Cine. */
+export function push(f: number[]): { axes: number[]; buttons: boolean[]; sw: number } | null {
   if (f[9] !== 0x06 || f[10] !== 0x05 || f.length < 26) return null;
-  return { axes: [11, 13, 15, 17, 19].map(i => axis(f, i)), buttons: [f[23] & 0x40, f[23] & 0x01, f[23] & 0x10, f[22] & 0x08].map(Boolean) };
+  return { axes: [11, 13, 15, 17, 19].map(i => axis(f, i)), buttons: [f[23] & 0x40, f[23] & 0x01, f[23] & 0x10, f[22] & 0x08].map(Boolean), sw: (f[22] >> 4) & 3 };
 }
 
 interface Port { open(o: { baudRate: number }): Promise<void>; close(): Promise<void>; readable: ReadableStream<Uint8Array> | null; writable: WritableStream<Uint8Array> | null; }
@@ -139,7 +139,18 @@ const MISSING = 'Nothing was connected. ' + (android ? 'If the list was empty, t
 const SILENT = app ? 'The remote is plugged in but does not answer. Close DJI Fly completely (Force stop), switch the remote off and on, then plug it in again.' : 'The port opened, but the remote did not answer. ' + (android ? BASICS + ' Close the DJI Fly app.' : `If the list shows two DJI entries, connect again and pick the other one${windows ? ' ("For Protocol")' : ''}. Otherwise: ${BASICS}`);
 
 if (app || serial || usb) document.documentElement.classList.add('serial');
-export const dji = { supported: !!(app || serial || usb), app: !!app, windows, android, state: 'off' as 'off' | 'connecting' | 'on', note: '' };
+export const dji = { supported: !!(app || serial || usb), app: !!app, windows, android, state: 'off' as 'off' | 'connecting' | 'on', note: '',
+  /** The page says whether the player is flying right now: then the buttons fly, otherwise they work the menus. */ flying: false,
+  /** The remote tells us its buttons (always on the top socket). */ keys: false,
+  /** Flight mode switch, by mode letter; empty when the remote does not tell. */ sw: '' as '' | 'S' | 'N' | 'C' };
+/** The pause button: a tap pauses, holding it brings the drone home, as on the real thing. A press that began in a menu does nothing in the air. */
+const pauseKey = { down: false, live: false, at: 0 }, did = { tap: false, hold: false };
+function pausing(down: boolean) {
+  const now = performance.now(), k = pauseKey;
+  if (down && !k.down) { k.live = dji.flying; k.at = now; } else if (down && k.live && now - k.at > 800) { k.live = false; did.hold = true; } else if (!down && k.down && k.live) { k.live = false; did.tap = true; }
+  k.down = down;
+}
+export const take = (what: 'tap' | 'hold') => { const v = did[what]; did[what] = false; return v && dji.flying; };
 const pad = { id: DJI_ID, index: 0, connected: true, mapping: '', axes: [0, 0, 0, 0, 0], buttons: [0, 1, 2, 3].map(() => ({ pressed: false, touched: false, value: 0 })) as GamepadButton[], timestamp: 0 };
 let live = false, stop: (() => Promise<void>) | null = null;
 
@@ -148,12 +159,13 @@ Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () 
 const announce = (type: 'gamepadconnected' | 'gamepaddisconnected') => { const e = new Event(type); Object.defineProperty(e, 'gamepad', { value: pad }); dispatchEvent(e); };
 
 /** Which stick is which is the same on every RC-N, so only the middle and the ends (cal, by axis) can differ. Mode 1 has throttle on the right.
- *  Sticks spring back to the middle; turning the camera dial right is "take off / OK", left is "come home / back". */
+ *  Sticks spring back to the middle. In menus the shutter is OK and the pause button is back. */
 export function djiProfile(mode1: boolean, cal: Omit<AxisCal, 'i'>[] = []): PadProfile {
   const ax = (i: number): AxisCal => ({ ...(cal[i] ?? { center: 0, pos: 1, neg: -1 }), i });
-  return { id: DJI_ID, layout: 'custom', throttleSprings: true, axes: { roll: ax(0), pitch: ax(mode1 ? 2 : 1), throttle: ax(mode1 ? 1 : 2), yaw: ax(3) }, buttons: { arm: { kind: 'axis', i: 4, dir: 1 }, back: { kind: 'axis', i: 4, dir: -1 } } };
+  return { id: DJI_ID, layout: 'custom', throttleSprings: true, axes: { roll: ax(0), pitch: ax(mode1 ? 2 : 1), throttle: ax(mode1 ? 1 : 2), yaw: ax(3) }, buttons: { arm: { kind: 'button', i: 0 }, back: { kind: 'button', i: 3 } } };
 }
-function firstTime() { if (!store.pads[DJI_ID]) { store.pads[DJI_ID] = djiProfile(settings.v.stickMode === 1); saveStore(); } }
+/** The buttons of these remotes have fixed jobs, so only the sticks of an older calibration are kept. */
+export function firstTime() { const f = djiProfile(settings.v.stickMode === 1), old = store.pads[DJI_ID]; store.pads[DJI_ID] = old ? { ...old, throttleSprings: true, buttons: f.buttons } : f; saveStore(); }
 
 /** Watches for a moment in which nobody touches the sticks. Gives their resting place, or null while they move or are far from the middle. */
 export class Rest {
@@ -195,9 +207,9 @@ export async function connect(known?: Opener[]) {
 /** Runs one line. Gives null as soon as the remote answers, or the reason why it never did. */
 function talk(link: Link): Promise<string | null> {
   return new Promise(settle => {
-    const top = !!link.top; let n = 0, got = 0; const kinds = new Set<string>(); let polled = -1e9, dial = 0, shut = false, home = false; const rest = new Rest(0.1, 1000); let looks = 0; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
+    const top = !!link.top; let n = 0, got = 0; const kinds = new Set<string>(); let polled = -1e9, dial = 0, shut = false, home = false; const press = (i: number, on: boolean) => { (pad.buttons as { pressed: boolean; touched: boolean; value: number }[])[i] = { pressed: on, touched: on, value: +on }; }; const rest = new Rest(0.1, 1000); let looks = 0; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
     const end = async (note: string) => {
-      if (closed) return; closed = true; clearInterval(poll); stop = null; if (live) { live = false; for (let i = 0; i < 4; i++) pad.buttons[i] = { pressed: false, touched: false, value: 0 }; announce('gamepaddisconnected'); }
+      if (closed) return; closed = true; clearInterval(poll); stop = null; if (live) { live = false; dji.keys = false; dji.sw = ''; pausing(false); did.tap = did.hold = false; for (let i = 0; i < 4; i++) pad.buttons[i] = { pressed: false, touched: false, value: 0 }; announce('gamepaddisconnected'); }
       await link.close(); if (heard) { dji.state = 'off'; dji.note = note; if (app && note) setTimeout(auto, 1500); } settle(note);      // still plugged in? then once more
     };
     const send = (f: Uint8Array) => { if (busy || closed) return; busy = true; link.write(f).then(() => { busy = false; }, () => void end('The remote was unplugged.')); };
@@ -218,10 +230,10 @@ function talk(link: Link): Promise<string | null> {
           buf = split(buf.concat([...v]), f => {
             const a = sticks(f), p = push(f), now = performance.now(); if (!heard) kinds.add([f[9], f[10]].map(x => x.toString(16).padStart(2, '0')).join('/')); if (!a && !p) return;
             if (a) polled = now;
-            if (p) { p.buttons.forEach((on, i) => { (pad.buttons as { pressed: boolean; touched: boolean; value: number }[])[i] = { pressed: on, touched: on, value: +on }; }); shut = p.buttons[0]; home = p.buttons[3]; }
+            if (p) { press(1, p.buttons[1]); press(2, p.buttons[2]); shut = p.buttons[0]; home = p.buttons[3]; dji.keys = true; dji.sw = (['S', 'N', 'C', ''] as const)[p.sw]; }
             const v = a ?? (now - polled > 300 ? p!.axes : null);      // answers come faster than the push: use the push only when there are none
             if (v) { pad.axes = [...v]; dial = v[4]; if (looks < 300) { looks++; const c = rest.add(v, now); if (c) { looks = 300; setCentre(c); } } /* the first few seconds, counted in answers: loading a city can outlast any clock */ }
-            pad.axes[4] = shut ? 1 : home ? -1 : dial;      // the shutter does what the dial does to the right, return to home what it does to the left
+            press(0, shut || !dji.keys && dial > 0.5); press(3, home || !dji.keys && dial < -0.5); pausing(home);      // no buttons heard (bottom socket): then the dial is OK to the right and back to the left
             pad.timestamp = heard = now; quiet = 0;
             if (!live) { live = true; dji.state = 'on'; try { localStorage.setItem(KEY, '1'); } catch { /* private window */ } firstTime(); announce('gamepadconnected'); settle(null); }
           });

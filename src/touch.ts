@@ -103,10 +103,13 @@ export class TouchControls {
     if (label !== null && b.textContent !== label) b.textContent = label; b.classList.toggle('lit', lit);
   }
   hint(side: 'left' | 'right', text: string) { const s = this.pads[side]?.ring.querySelector('span'); if (s && s.textContent !== text) s.textContent = text; }
+  private chosen = -1;
+  /** With a controller: which row of the sheet it is on. */
+  choose(i: number) { if (i === this.chosen) return; this.chosen = i; this.sheetEl.querySelectorAll<HTMLElement>('[data-i]').forEach((b, n) => { b.classList.toggle('sel', n === i); if (n === i) b.scrollIntoView({ block: 'nearest' }); }); }
   /** Pause, crash and result screens: real buttons, big enough for a thumb. Null hides it. */
   sheet(s: { title: string; sub?: string; bad?: boolean; rows?: [string, string][]; items: { label: string; act: () => void }[] } | null) {
     const key = s ? JSON.stringify([s.title, s.sub, s.rows, s.items.map(i => i.label)]) : ''; if (key === this.sheetKey) return; this.sheetKey = key; const el = this.sheetEl; el.hidden = !s; if (!s) return;
     el.innerHTML = `<div class="card" role="dialog" aria-modal="true"><div class="info"><h2 class="${s.bad ? 'bad' : ''}">${s.title}</h2>${s.sub ? `<p>${s.sub}</p>` : ''}${s.rows?.length ? `<dl>${s.rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}</div><div class="acts">${s.items.map((i, n) => `<button type="button" data-i="${n}"${n ? '' : ' class="first"'}>${i.label}</button>`).join('')}</div></div>`;
-    el.querySelectorAll<HTMLElement>('[data-i]').forEach(b => { b.onclick = () => { vibrate(8); s.items[+b.dataset.i!].act(); }; });
+    this.chosen = -1; el.querySelectorAll<HTMLElement>('[data-i]').forEach(b => { b.onclick = () => { vibrate(8); s.items[+b.dataset.i!].act(); }; });
   }
 }

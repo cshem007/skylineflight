@@ -1,5 +1,5 @@
 // The simulator as an app: our Android app around this page, or "install" where the browser offers it.
-interface Phone { share(text: string): void }
+interface Phone { share(text: string): void; save?(name: string, b64: string): boolean }
 interface InstallEvent extends Event { prompt(): Promise<void> }
 const w = window as unknown as { SkylineApp?: Phone; __back?: () => boolean };
 export const inApp = !!w.SkylineApp;
@@ -23,6 +23,16 @@ export async function send(text: string): Promise<'shared' | 'copied' | 'failed'
   if (w.SkylineApp) { w.SkylineApp.share(text); return 'shared'; }
   if (navigator.share && navigator.maxTouchPoints > 0) try { await navigator.share({ text }); return 'shared'; } catch (e) { if ((e as Error).name === 'AbortError') return 'shared'; }
   try { await navigator.clipboard.writeText(text); return 'copied'; } catch { return 'failed'; }
+}
+/** Keeps a photo where this device keeps photos. Says what happened, in words for the player. */
+export async function keepPhoto(b: Blob): Promise<string> {
+  const d = new Date(), name = `skyline-${[d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join('')}.jpg`;
+  if (w.SkylineApp) {
+    if (!w.SkylineApp.save) return 'To keep photos, get the new app';
+    const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = no; r.readAsDataURL(b); });
+    return w.SkylineApp.save(name, url.slice(url.indexOf(',') + 1)) ? 'Saved to your photos' : 'This phone could not save it';
+  }
+  const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 20000); return 'Saved to Downloads';
 }
 /** Android's back button. The page says what is open; an open window always goes first. */
 export function onBack(more: () => boolean = () => false) {

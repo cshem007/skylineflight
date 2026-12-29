@@ -1,12 +1,16 @@
 package io.github.cshem007.skyline;
 
 import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -26,6 +30,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.OutputStream;
 
 /** The simulator, full screen, from our own site (so it is always the newest one), plus the USB port a web page cannot open. */
 public class MainActivity extends Activity {
@@ -148,6 +153,23 @@ public class MainActivity extends Activity {
 
     /** Small things a page inside an app cannot do by itself. */
     class Phone {
+        /** A photo from the drone's camera, into the phone's own gallery (Pictures/Skyline). Android 10 and up need no permission for it. */
+        @JavascriptInterface public boolean save(String name, String b64) {
+            if (Build.VERSION.SDK_INT < 29 || !name.matches("[a-z0-9-]{1,60}\\.jpg") || b64.length() > 20_000_000) return false;
+            ContentResolver r = getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Skyline");
+            Uri u = null;
+            try {
+                byte[] jpg = Base64.decode(b64, Base64.DEFAULT);
+                u = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                if (u == null) return false;
+                try (OutputStream o = r.openOutputStream(u)) { if (o == null) throw new java.io.IOException(); o.write(jpg); }
+                return true;
+            } catch (java.io.IOException | RuntimeException e) { if (u != null) r.delete(u, null, null); return false; }
+        }
         @JavascriptInterface public void share(String text) {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
             runOnUiThread(() -> startActivity(Intent.createChooser(i, getString(R.string.share))));

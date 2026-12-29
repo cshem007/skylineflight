@@ -1,4 +1,5 @@
-import { ControllerUI, padOverride } from './controllerui';
+import { ControllerUI, onDji, padOverride } from './controllerui';
+import { dji } from './dji';
 import { CAPITALS, chosenCapital, setCapital } from './capital';
 import { CityPicker } from './citypicker';
 import * as THREE from 'three';
@@ -12,7 +13,7 @@ import { Goggles } from './goggles';
 import { FlatPlanner, ACTIONS } from './planner2d';
 import { Hub } from './hub';
 import { icon } from './icons';
-import { onBack, send } from './app';
+import { onBack, send, keepPhoto } from './app';
 import { duelFromLink, duelLink, keepName, myName, type Duel } from './duel';
 import { FirstFlight, LESSON, type Words } from './lesson';
 import { Replay } from './replay';
@@ -115,9 +116,9 @@ blob.rotation.x = -Math.PI / 2;
 const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), isQuest3S = /Quest 3S/i.test(navigator.userAgent);
 
 let vrSupported = false;
-const startKey = () => isQuest || input.source === 'quest' || input.source === 'gamepad' ? 'A' : 'Enter';
+const startKey = () => onDji() && input.source === 'gamepad' ? dji.keys ? 'Shutter' : 'the dial right' : isQuest || input.source === 'quest' || input.source === 'gamepad' ? 'A' : 'Enter';
 const padLike = () => isQuest || input.source === 'quest' || input.source === 'gamepad';
-const exitKey = () => padLike() ? 'B' : 'Esc';
+const exitKey = () => onDji() && input.source === 'gamepad' ? dji.keys ? 'Pause' : 'the dial left' : padLike() ? 'B' : 'Esc';
 
 /* ---------- graphics preset (Settings › Graphics) ---------- */
 function applyQuality() {
@@ -139,6 +140,7 @@ settings.onChange(() => { applyQuality(); resize(); if (world && world.weather !
 /* ---------- boot screen ---------- */
 function controlRows(): [string, string][] {
   const src = input.source === 'touch' || isTouch && input.source !== 'gamepad' ? 'touch' : isQuest || input.source === 'quest' ? 'quest' : input.source === 'gamepad' || [...(navigator.getGamepads?.() ?? [])].some(Boolean) ? 'gamepad' : 'keyboard';
+  if (src === 'gamepad' && onDji()) return [['Left stick up', 'take off'], ['Left stick down', 'land'], ['C / N / S', 'flight mode'], ['Shutter', 'photo'], ['Dial', 'camera tilt'], ['Fn', 'camera level, down'], ['Photo/Video', 'view'], ['Pause', 'tap: pause, hold: home']];
   return ({
     keyboard: [['W / S', 'throttle (climb / descend)'], ['A / D', 'yaw'], ['↑ ↓ ← →', 'pitch / roll'], ['Enter', 'take off · land · reset'], ['H', 'return to home'], ['M', 'flight mode'], ['V', 'FPV ↔ line of sight'], ['R / F', 'camera tilt'], ['Esc / P', 'menu']],
     gamepad: [['Left stick', 'throttle · yaw (Mode 2)'], ['Right stick', 'pitch · roll'], ['A', 'take off · land · reset'], ['B', 'return to home'], ['X', 'flight mode'], ['Y', 'FPV ↔ line of sight'], ['LB / RB', 'camera tilt'], ['Start', 'menu']],
@@ -209,7 +211,7 @@ function startFlight() {
   const d = DRONES[cfg.droneIdx];
   if (view === 'imm' && (!renderer.xr.isPresenting || !d.immersive)) view = 'fpv';      // immersive needs a headset and a goggles drone
   if (view === 'desk') { if (!renderer.xr.isPresenting && !DESK_PAGE) view = 'fpv'; else getDeck().live(); }
-  flown = false; airT = 0; introT = renderer.xr.isPresenting || view !== 'fpv' || still ? 9 : 0; fadeIn();
+  djSw = ''; camGoal = null; calm = false; upT = 0; flown = false; airT = 0; introT = renderer.xr.isPresenting || view !== 'fpv' || still ? 9 : 0; fadeIn();
   if (fm.drone.id !== d.id) { fm.setDrone(d); }
   if (droneMesh) droneMesh.visible = true;
   autoRthDone = mission!.id === 'last10' || !!racing();
@@ -428,7 +430,7 @@ function raceFrame(dt: number) {
 function words(): Words {
   const pad = padLike(), key = !pad && !touch, one = settings.v.stickMode === 1, R = touch && !pad ? 'thumb' : 'stick';
   return key ? { up: 'Hold W', turn: 'Hold D', go: 'Hold ↑', arm: 'Press Enter to take off', land: 'Press Enter to land' }
-    : { up: `${one ? 'Right' : 'Left'} ${R} up`, turn: `Left ${R} sideways`, go: `${one ? 'Left' : 'Right'} ${R} forward`, arm: R === 'thumb' ? 'Tap Take off' : 'Press A to take off', land: R === 'thumb' ? 'Tap Land' : 'Press A to land' };
+    : { up: `${one ? 'Right' : 'Left'} ${R} up`, turn: `Left ${R} sideways`, go: `${one ? 'Left' : 'Right'} ${R} forward`, arm: pad && onDji() ? `Push the ${one ? 'right' : 'left'} stick up to take off` : R === 'thumb' ? 'Tap Take off' : 'Press A to take off', land: pad && onDji() ? `Hold the ${one ? 'right' : 'left'} stick down to land` : R === 'thumb' ? 'Tap Land' : 'Press A to land' };
 }
 const coachEl = document.createElement('div'); coachEl.id = 'lesson'; coachEl.hidden = true; coachEl.setAttribute('role', 'status'); document.body.append(coachEl); let coachKey = '';
 function coachUi(xr: boolean) {
@@ -480,8 +482,10 @@ interface MenuItem { label: string; act: () => void }
 function menuItems(): MenuItem[] {
   const it: MenuItem[] = [], rr = racing();
   if (rr && talking) return [...[3, 5, 4, 0, 2].map(i => ({ label: PHRASES[i], act: () => { party!.say(i); talking = menuOpen = false; } })), { label: 'Back', act: () => { talking = false; menuSel = 0; } }];
-  if (rr) { if (fm.phase !== 'crashed') it.push({ label: 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push({ label: 'Leave the race', act: goHome }); return it; }
+  const man: MenuItem[] = onDji() && fm.phase !== 'crashed' && !(mission instanceof FirstFlight) && fm.drone.modes.some(m => m.kind === 'manual') ? [{ label: fm.manual ? 'Manual off' : 'Fly in Manual', act: () => { fm.setMode(fm.manual ? dji.sw || 'N' : 'M'); menuOpen = false; } }] : [];      // the switch of the remote has no place for it
+  if (rr) { if (fm.phase !== 'crashed') it.push({ label: 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push(...man, { label: 'Leave the race', act: goHome }); return it; }
   if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
+  it.push(...man);
   if (canReplay()) it.push({ label: 'Watch the crash', act: watchCrash });
   it.push({ label: fm.phase === 'crashed' ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
   if (mission?.id !== 'free') it.push({ label: mission?.id === 'first' ? 'Start the lesson again' : 'Restart mission', act: retryMission });
@@ -491,7 +495,7 @@ function menuItems(): MenuItem[] {
 function menuModel(): Menu | null {
   if (!menuOpen || state !== 'flight') { talking = false; return null; }
   const it = menuItems(); menuSel = Math.min(menuSel, it.length - 1);
-  return { title: racing() ? 'THE RACE GOES ON' : fm.phase === 'crashed' ? hitBy || 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
+  return { title: racing() ? 'THE RACE GOES ON' : fm.phase === 'crashed' ? hitBy || 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: onDji() && padLike() ? `stick: choose   ·   ${startKey()}: select   ·   ${exitKey()}: close` : padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
 }
 function respawn() { film.clear(); bookTrip(); resetToHome(); fm.battery = 1; gimbal = 0; menuOpen = false; crashT = 0; }
 function retryMission() {
@@ -513,9 +517,29 @@ const menuAt = (e: MouseEvent) => { const r = hudEl.getBoundingClientRect(), fx 
 hudEl.addEventListener('mousemove', e => { if (menuOpen) { const i = menuAt(e); if (i >= 0) menuSel = i; } });
 hudEl.addEventListener('click', e => { if (!menuOpen) return; const i = menuAt(e); if (i >= 0) menuItems()[i]?.act(); });
 
+/* ---------- a DJI remote: its hands-on things ---------- */
+let djSw = '', camGoal: number | null = null, upT = 0, calm = false, shotAt = 0, shotT = 0; const shotEl = document.createElement('div'); shotEl.id = 'shot'; shotEl.hidden = true; shotEl.setAttribute('role', 'status'); document.body.append(shotEl);
+/** Mode switch, and motors: throttle up takes off, and so do both sticks pulled into the bottom corners. */
+function djiHands(dt: number, s: typeof input.sticks) {
+  if (dji.sw && dji.sw !== djSw) { djSw = dji.sw; if (!(mission instanceof FirstFlight)) fm.setMode(djSw); }
+  if (input.justPressed('rth') && fm.manual && fm.armed && !racing()) fm.setMode('N');      // Manual cannot fly home, Normal can
+  if (fm.phase === 'landing' && s.throttle > 0.3) fm.phase = 'flying';
+  const corners = s.throttle < -0.6 && s.pitch < -0.6 && Math.abs(s.yaw) > 0.6 && Math.abs(s.roll) > 0.6, r = racing();
+  if (fm.phase === 'landed' && !(r && !r.live) && (s.throttle > 0.4 || corners)) { upT += dt; if (upT > 0.25) { upT = 0; calm = corners; fm.arm(); } } else upT = 0;
+  if (calm) { if (Math.max(...[s.throttle, s.yaw, s.pitch, s.roll].map(Math.abs)) < 0.1) calm = false; else return { throttle: 0, yaw: 0, pitch: 0, roll: 0 }; }
+  return s;
+}
+/** The shutter: a clean picture from the drone's camera, without the display. */
+function takePhoto() {
+  const now = performance.now(); if (now - shotAt < 600) return; shotAt = now; if (mission instanceof PhotoHunt) mission.shoot();
+  const seen = droneMesh?.visible ?? false, was = droneCam.aspect; if (droneMesh) droneMesh.visible = false; droneCam.aspect = canvas.width / canvas.height; droneCam.updateProjectionMatrix(); draw(world.scene, droneCam, 0);
+  canvas.toBlob(b => { if (!b) return; void keepPhoto(b).catch(() => 'This device could not save it').then(t => { const u = URL.createObjectURL(b), i = new Image(); i.alt = 'Your photo'; i.src = u; i.onload = () => setTimeout(() => URL.revokeObjectURL(u), 9000); const l = document.createElement('span'); l.textContent = t; shotEl.replaceChildren(i, l); shotEl.hidden = true; void shotEl.offsetWidth; shotEl.hidden = false; clearTimeout(shotT); shotT = window.setTimeout(() => { shotEl.hidden = true; }, 3500); }); }, 'image/jpeg', 0.92);
+  droneCam.aspect = was; droneCam.updateProjectionMatrix(); if (droneMesh) droneMesh.visible = seen; sound.shutter();
+}
 function simulate(dt: number) {
-  let s = input.sticks;
+  let s = input.sticks; const dj = onDji() && input.source === 'gamepad';
   input.manualMode = fm.manual;
+  if (dj && !menuOpen && (fm.phase === 'rth' || fm.phase === 'landing') && input.justPressed('menu')) { fm.phase = 'flying'; return; }      // pause also stops what the drone does by itself
   if (mission?.done) {
     menuOpen = false;
     if (input.justPressed('arm')) { raceAgain(); return; }
@@ -532,17 +556,20 @@ function simulate(dt: number) {
     const r = racing();
     if (r && !r.live) { /* wait for GO */ }
     else if (fm.phase === 'crashed') { if (r) comeBack(r); else { bookTrip(); resetToHome(); } }
+    else if (dj) takePhoto();
     else if (fm.phase === 'landed') fm.arm();
     else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
   }
   if (view === 'desk' && fm.phase === 'landed' && !mission?.done && deck && deck.lever > 0.3 && !(racing() && !racing()!.live)) fm.arm();      // by hand, by thumb stick or with W: the lever is what counts
+  if (dj) s = djiHands(dt, s); else djSw = '';
   if (input.justPressed('rth') && !fm.manual && fm.armed && mission?.id !== 'last10' && !racing()) fm.phase = fm.phase === 'rth' ? 'flying' : 'rth';
   if (input.justPressed('mode')) fm.cycleMode();
   if (input.justPressed('view') && !mission?.forceView) cycleView();
-  if (input.justPressed('recenter')) { needRecenter = true; }
-  const tiltDir = (input.isHeld('tiltUp') ? 1 : 0) - (input.isHeld('tiltDown') ? 1 : 0);
+  if (input.justPressed('recenter')) { if (dj) camGoal = Math.abs(gimbal) < 5 ? -90 : 0; else needRecenter = true; }
+  if (dj && fm.manual && camGoal !== null) { fm.camTilt = settings.v.uptilt >= 0 ? settings.v.uptilt : fm.drone.camTilt; camGoal = null; }      // manual: back to the usual camera angle
+  const tiltDir = input.tilt * 2 + (input.isHeld('tiltUp') ? 1 : 0) - (input.isHeld('tiltDown') ? 1 : 0);
   if (fm.manual) fm.camTilt = THREE.MathUtils.clamp(fm.camTilt + tiltDir * 30 * dt, 0, 50);
-  else gimbal = THREE.MathUtils.clamp(gimbal + tiltDir * 30 * dt, -90, 20);
+  else { if (tiltDir) camGoal = null; if (camGoal !== null) { gimbal += THREE.MathUtils.clamp(camGoal - gimbal, -150 * dt, 150 * dt); if (gimbal === camGoal) camGoal = null; } else gimbal = THREE.MathUtils.clamp(gimbal + tiltDir * 30 * dt, -90, 20); }
 
 
   const p0 = world.body.translation(); fm.pos.set(p0.x, p0.y, p0.z);
@@ -634,8 +661,8 @@ function simulate(dt: number) {
   if (fm.armed && fm.cellV < 3.4) addWarn('LOW VOLTAGE');
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 || fm.cellV < 3.3 ? 'critical' : fm.battery < 0.2 || fm.cellV < 3.5 ? 'low' : null) : null);
 
-  const key = startKey();
-  banner = view === 'desk' && fm.phase === 'landed' && !fm.manual && !mission?.done ? 'Pull the lever up to take off' : mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
+  const key = startKey(), hands = onDji() && input.source === 'gamepad' && !mission?.done && view !== 'desk';
+  banner = hands && fm.phase === 'landed' ? `${words().arm}` : hands && fm.phase === 'landing' ? 'Landing · tap Pause or push the stick up to stop' : view === 'desk' && fm.phase === 'landed' && !fm.manual && !mission?.done ? 'Pull the lever up to take off' : mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
   if (mission instanceof FirstFlight && !mission.done) { const c = mission.coach(); banner = renderer.xr.isPresenting && fm.phase !== 'crashed' ? `${c.text}. ${c.why}` : null; }
   { const r = racing(); if (r && !r.done) banner = raceBanner(r) ?? (fm.phase === 'crashed' || r.live && r.elapsed < 4 ? null : banner); }
   sound.update(fm.throttleOut, fm.armed, fm.drone.id, tmp.copy(fm.vel).sub(fm.wind).length(), fm.washing);
@@ -731,7 +758,7 @@ function frame(at?: number) {
   }
   const desk = state === 'flight' && view === 'desk' ? getDeck() : null;
   if (desk) { if (xr && imm.has) desk.body.worldToLocal(desk.head.copy(imm.headP)); if (xr) desk.vr(dt, grips, input.xrGamepads); else desk.flat(dt, rawSticks); }
-  input.desk = desk ? desk.out : null; input.update(); if (desk && xr) desk.follow(dt, input.sticks); rawSticks = input.raw;
+  dji.flying = state === 'flight' && !menuOpen && !mission?.done && !film.on && fm.phase !== 'crashed'; input.desk = desk ? desk.out : null; input.update(); if (desk && xr) desk.follow(dt, input.sticks); rawSticks = input.raw;
   if (life && !(state === 'flight' && menuOpen)) { const c = world.bounds; life.update(dt, state === 'flight' ? rp : state === 'lobby' || state === 'briefing' && xr ? rig.position : tmpV.set((c.min.x + c.max.x) / 2, 30, (c.min.z + c.max.z) / 2), state === 'flight' ? rp : null, world.dark); }
 
   if (state === 'lobby' || (state === 'briefing' && xr)) { vrHome(dt); return; }
@@ -897,7 +924,7 @@ addEventListener('resize', resize);
 function phoneUi(xr: boolean) {
   const T = touch!, r = mission?.result ?? null, done = !!mission?.done, crashed = fm.phase === 'crashed', pad = input.source === 'gamepad';
   T.show(!xr && !menuOpen && !done && !pad && view !== 'desk'); keepAwake(!xr && !menuOpen && !done);
-  if (xr) { T.sheet(null); return; }
+  if (xr) { T.sheet(null); return; } queueMicrotask(() => T.choose(pad && (menuOpen || done) ? done ? 0 : menuSel : -1));
   if (done && r) T.sheet({ title: r.title, sub: [racing() ? party!.canStart ? '' : party!.state.phase === 'race' ? 'Others are still flying' : party!.isHost ? '' : 'The host starts the next race' : r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, items: [...(racing() ? party!.canStart ? [{ label: 'Race again', act: raceAgain }] : [] : [{ label: 'Fly again', act: retryMission }]), ...extrasNow(), { label: racing() ? 'Back to the room' : 'Back to hangar', act: goHome }] });
   else if (menuOpen) T.sheet({ title: racing() ? 'The race goes on' : crashed ? 'You crashed' : 'Paused', bad: crashed && !racing(), items: menuItems() });
   else T.sheet(null);

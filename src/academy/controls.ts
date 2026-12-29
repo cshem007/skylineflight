@@ -107,7 +107,7 @@ export class Wizard {
   draft: PadProfile | null = null;
   keyDraft: KeyBinds | null = null;
 
-  get steps() { return this.device === 'pad' ? STICK_STEPS : KEY_STEPS; }
+  get steps() { return this.device === 'pad' ? this.padId.startsWith('DJI') ? STICK_STEPS.filter(s => !s.btn) : STICK_STEPS : KEY_STEPS; }      // the buttons of a DJI remote have fixed jobs
   get current(): WizStep | null { return this.steps[this.step] ?? null; }
   get reviewing() { return this.step >= this.steps.length; }
 
