@@ -5,7 +5,8 @@
 // remote is the USB host and the phone an "Android accessory". Only an app can open that, so our Android app (android/) does,
 // and hands the bytes to this file. The top socket wraps every message, and also tells us about the buttons.
 // The protocol is not published by DJI; the numbers below follow community work (mDjiController and RCSimBridge;
-// on Android arise-1, dji-rcn1c-flight-deck and dji-sim; the top socket: measured on an RC-N1 by the DMC100-Doom project).
+// on Android arise-1, dji-rcn1c-flight-deck and dji-sim; the top socket: measured on an RC-N1 by the DMC100-Doom project
+// and on an RC-N3 by AStoker's ios-dji-rc-n3-inputs: the same messages, sticks and buttons on both).
 import { saveStore, store } from './academy/controls';
 
 export const DJI_ID = 'DJI RC-N (USB)';
@@ -71,7 +72,7 @@ const nav = navigator as unknown as { serial?: Serial; usb?: Usb };
 const android = /Android/.test(navigator.userAgent), serial = android ? undefined : nav.serial, usb = android && !app ? nav.usb : undefined;
 
 /** An open line to the remote, whichever way the browser gives it. */
-interface Link { top?: boolean; read(): Promise<Uint8Array | null>; write(f: Uint8Array): Promise<unknown>; close(): Promise<void>; }
+interface Link { top?: boolean; name?: string; read(): Promise<Uint8Array | null>; write(f: Uint8Array): Promise<unknown>; close(): Promise<void>; }
 async function serialLink(port: Port): Promise<Link> {
   await port.open({ baudRate: 115200 });
   const writer = port.writable!.getWriter(), reader = port.readable!.getReader();
@@ -109,7 +110,7 @@ function appLink(w: Way): Promise<Link> {
     const queue: Uint8Array[] = []; let wake: ((v: Uint8Array | null) => void) | null = null, over = false;
     fromApp = (kind, data) => {
       if (kind === 'open') ok({
-        top: w.top, read: () => queue.length ? Promise.resolve(queue.shift()!) : over ? Promise.resolve(null) : new Promise(r => { wake = r; }),
+        top: w.top, name: w.name, read: () => queue.length ? Promise.resolve(queue.shift()!) : over ? Promise.resolve(null) : new Promise(r => { wake = r; }),
         write: async f => { if (over) throw new Error('closed'); app!.write(btoa(String.fromCharCode(...f))); }, close: async () => { over = true; app!.close(); wake?.(null); wake = null; }
       });
       else if (kind === 'data') { const v = Uint8Array.from(atob(data), c => c.charCodeAt(0)); if (wake) { const f = wake; wake = null; f(v); } else queue.push(v); }
@@ -170,13 +171,13 @@ export async function connect(known?: Opener[]) {
     const r = await talk(link); if (r === null) return;      // it answered: from here on talk() looks after the state
     note = r;
   }
-  dji.state = 'off'; dji.note = known ? '' : note;      // a quiet try at page load stays quiet
+  dji.state = 'off'; dji.note = known && !app ? '' : note;      // a quiet try at page load stays quiet
 }
 
 /** Runs one line. Gives null as soon as the remote answers, or the reason why it never did. */
 function talk(link: Link): Promise<string | null> {
   return new Promise(settle => {
-    const top = !!link.top; let polled = -1e9, dial = 0, shut = false, home = false; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
+    const top = !!link.top; let n = 0, got = 0; const kinds = new Set<string>(); let polled = -1e9, dial = 0, shut = false, home = false; let buf: number[] = [], heard = 0, busy = false, closed = false, quiet = 0, tick = performance.now();
     const end = async (note: string) => {
       if (closed) return; closed = true; clearInterval(poll); stop = null; if (live) { live = false; for (let i = 0; i < 4; i++) pad.buttons[i] = { pressed: false, touched: false, value: 0 }; announce('gamepaddisconnected'); }
       await link.close(); if (heard) { dji.state = 'off'; dji.note = note; if (app && note) setTimeout(auto, 1500); } settle(note);      // still plugged in? then once more
@@ -186,17 +187,18 @@ function talk(link: Link): Promise<string | null> {
     const poll = setInterval(() => {
       const now = performance.now();
       quiet += Math.min(100, now - tick); tick = now;      // silence counts only while the page is awake: loading a city can freeze it for seconds, and that is not the remote's fault
-      if (quiet > (heard || !usb ? app && !heard ? 4000 : 3000 : 1500)) return void end(heard ? 'The remote stopped answering.' : SILENT);
+      if (quiet > (heard || !usb ? app && !heard ? 6000 : 3000 : 1500)) return void end(heard ? 'The remote stopped answering.' : SILENT + (app ? ` Still nothing? Send us a picture of this line: ${(link.name ?? '').replace(/[<>&"]/g, '')}, ${top ? 'top' : 'bottom'} socket, ${got} bytes, ${[...kinds].slice(0, 8).join(' ') || 'no messages'}.` : ''));
       if (heard && now - heard > 300) pad.axes.fill(0);      // never keep flying on an old stick position
-      send(top ? wrap(frame(0x01, [], 0x02)) : frame(0x01));
-    }, top ? 40 : POLL_MS);
+      n++; const other = top && !heard && quiet > 1500 ? Math.floor(n / 10) % 3 : 0;      // N1 and N3 answer the first form at once; a remote that does not gets asked in the two other known ways as well
+      send(!top || other === 2 ? frame(0x01) : wrap(frame(0x01, [], other ? 0x0a : 0x02)));
+    }, top ? 20 : POLL_MS);
     if (!top) send(frame(0x24, [1]));      // "simulator mode": without it some remotes report centred sticks
     void (async () => {
       try {
         for (;;) {
-          const v = await link.read(); if (!v || closed) break;
+          const v = await link.read(); if (!v || closed) break; got += v.length;
           buf = split(buf.concat([...v]), f => {
-            const a = sticks(f), p = push(f), now = performance.now(); if (!a && !p) return;
+            const a = sticks(f), p = push(f), now = performance.now(); if (!heard) kinds.add([f[9], f[10]].map(x => x.toString(16).padStart(2, '0')).join('/')); if (!a && !p) return;
             if (a) polled = now;
             if (p) { p.buttons.forEach((on, i) => { (pad.buttons as { pressed: boolean; touched: boolean; value: number }[])[i] = { pressed: on, touched: on, value: +on }; }); shut = p.buttons[0]; home = p.buttons[3]; }
             const v = a ?? (now - polled > 300 ? p!.axes : null);      // answers come faster than the push: use the push only when there are none

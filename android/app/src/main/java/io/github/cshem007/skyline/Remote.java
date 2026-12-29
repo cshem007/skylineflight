@@ -77,7 +77,7 @@ final class Remote {
         JSONArray out = new JSONArray();
         try {
             UsbAccessory a = accessory();
-            if (a != null) out.put(new JSONObject().put("id", "top").put("top", true).put("name", a.getManufacturer() + " " + a.getModel()));
+            if (a != null) out.put(new JSONObject().put("id", "top").put("top", true).put("name", a.getDescription() + " " + a.getModel() + " " + a.getVersion()));
             // the remote has several interfaces and only one of them answers: offer them all, serial data first
             for (int serial = 1; serial >= 0; serial--) for (UsbDevice d : usb.getDeviceList().values()) if (d.getVendorId() == DJI) for (int i = 0; i < d.getInterfaceCount(); i++) {
                 UsbInterface f = d.getInterface(i);
@@ -119,7 +119,7 @@ final class Remote {
         line.run();
     }
 
-    private UsbAccessory accessory() { UsbAccessory[] l = usb.getAccessoryList(); if (l != null) for (UsbAccessory a : l) if ("DJI".equals(a.getManufacturer())) return a; return null; }
+    private UsbAccessory accessory() { UsbAccessory[] l = usb.getAccessoryList(); if (l != null) for (UsbAccessory a : l) if (String.valueOf(a.getManufacturer()).toUpperCase(java.util.Locale.ROOT).contains("DJI")) return a; return null; }
     private UsbDevice device(String id) { return usb.getDeviceList().get(id.substring(4, id.lastIndexOf('|'))); }
     private static UsbEndpoint bulk(UsbInterface f, int dir) {
         for (int i = 0; i < f.getEndpointCount(); i++) { UsbEndpoint e = f.getEndpoint(i); if (e.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK && e.getDirection() == dir) return e; }

@@ -1,8 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- how DJI remotes introduce themselves on the top socket -->
-<resources>
-    <usb-accessory manufacturer="DJI" model="com.dji.logiclink" />
-    <usb-accessory manufacturer="DJI" model="T600" />
-    <usb-accessory manufacturer="DJI" model="WM160" />
-    <usb-accessory manufacturer="DJI" model="AG410" />
-</resources>
+<!-- top socket: every DJI remote calls itself manufacturer "DJI"; the model differs, so it is left open -->
+<resources><usb-accessory manufacturer="DJI" /></resources>
