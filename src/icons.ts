@@ -20,5 +20,5 @@ const P = {
 };
 export type IconName = keyof typeof P;
 export const icon = (n: string, size = 24) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n as IconName] ?? ''}</svg>`;
-/** The mark: a drone over the skyline. Same drawing as public/icon.svg, without the tile. */
-export const mark = (size = 30) => `<svg class="mark" width="${size}" height="${size}" viewBox="4 6 56 56" aria-hidden="true"><path d="M8 62V50h10v-8h11v12h7V38h11v9h9v15z" fill="#ffb020"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.500 12h18M37.500 12h18M17.500 12v4l9 5M46.500 12v4l-9 5"/></g><circle cx="32" cy="23" r="8" fill="#fff"/><circle cx="32" cy="23" r="3" fill="#07121b"/></svg>`;
+/** The mark: a U that is also a drone and a smiling face. Same drawing as public/icon.svg, without the tile. */
+export const mark = (size = 30) => `<svg class="mark" width="${size}" height="${size}" viewBox="2 2 60 60" aria-hidden="true"><path d="M16 17v16a16 16 0 0 0 32 0V17" fill="none" stroke="#ffb020" stroke-width="9.500" stroke-linecap="round"/><path d="M6.500 12h19M38.500 12h19" stroke="#fff" stroke-width="6" stroke-linecap="round"/><g fill="#fff"><circle cx="26.300" cy="28.500" r="3.700"/><circle cx="37.700" cy="28.500" r="3.700"/></g></svg>`;
