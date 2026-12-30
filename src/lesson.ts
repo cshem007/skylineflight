@@ -1,3 +1,4 @@
+import { settings } from './settings';
 import { GateRun, fmt, type MissionEnv, type Objective } from './missions';
 
 /** What your hands do, in the words of the thing you hold. */
@@ -34,7 +35,7 @@ export class FirstFlight extends GateRun {
     else if (this.step === 2) { this.hold = still && f.armed ? this.hold + dt : 0; if (this.hold > 1.6) this.next_(); }
     else if (this.step === 3) { this.turned += Math.abs(d); if (this.turned > 1.6) this.next_(); }
     if (this.step === 4) { this.pass(dt, f); if (this.next >= this.gates.length) this.next_(); } else this.prev.copy(f.pos);
-    if (this.step === 5 && f.phase === 'landed' && this.praise <= 0) this.finish(true, 1, [['Time', fmt(this.elapsed)], ['Flown', `${Math.round(this.flown)} m`], ['Crashes', this.falls ? `${this.falls}. Everybody does` : 'None']], 'You can fly');
+    if (this.step === 5 && f.phase === 'landed' && this.praise <= 0) { settings.set('easy', false); /* they know the real sticks now */ this.finish(true, 1, [['Time', fmt(this.elapsed)], ['Flown', `${Math.round(this.flown)} m`], ['Crashes', this.falls ? `${this.falls}. Everybody does` : 'None']], 'You can fly'); }
   }
   onCrash() { this.falls++; }
   objective(): Objective { return { title: `STEP ${Math.min(this.step + 1, 6)} OF 6`, detail: this.rings ? `${this.next} of ${this.gates.length} rings` : 'First flight' }; }

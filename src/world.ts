@@ -291,6 +291,11 @@ export class World {
     const hit = this.physics.castRay(new RAPIER.Ray(from, dir), max, true, undefined, undefined, undefined, this.body);
     return hit ? hit.timeOfImpact : Infinity;
   }
+  /** The same, with the way the surface faces. */
+  wall(from: THREE.Vector3, dir: THREE.Vector3, max: number) {
+    const h = this.physics.castRayAndGetNormal(new RAPIER.Ray(from, dir), max, true, undefined, undefined, undefined, this.body);
+    return h ? { d: h.timeOfImpact, n: new THREE.Vector3(h.normal.x, h.normal.y, h.normal.z) } : null;
+  }
   /** Exact ground under a point (ray), used for AGL and landing. */
   groundBelow(p: THREE.Vector3) { const h = this.ray(p.x, p.z, p.y + 0.5); return h ?? -3; }
 

@@ -11,6 +11,17 @@ import { PH, type Party, type Player, type Pose } from './party';
 const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Your own place next to the others around the start point. */
+export function gridSpot(world: World, home: THREE.Vector3, homeYaw: number, radius: number, slot: number) {
+  const free: THREE.Vector3[] = [], f = new THREE.Vector3(-Math.sin(homeYaw), 0, -Math.cos(homeYaw)), s = new THREE.Vector3(-f.z, 0, f.x), h0 = world.groundAt(home.x, home.z);
+  for (const back of [0, 1.5, 3, 4.5]) for (const x of [0, 1.5, -1.5, 3, -3]) {
+    const p = home.clone().addScaledVector(s, x).addScaledVector(f, -back), g0 = world.groundAt(p.x, p.z), dir = p.clone().sub(home), l = dir.length();
+    if (!(Math.abs(g0 - h0) < 0.35) || l > 0.1 && world.probe(home.clone().setY(h0 + 0.6), dir.divideScalar(l), l + 0.5) < l + 0.4) continue;
+    free.push(p.setY(Math.max(home.y, g0 + radius + 0.02)));
+  }
+  return free[slot] ?? home.clone().add(new THREE.Vector3(0, slot * 0.7, 0));
+}
+
 /** Gate run against friends: one shared start, crashes cost time but do not end it. */
 export class RaceRun extends GateRun {
   id = 'race'; name = 'Race'; objectives = ['Same 12 rings for everybody. First through the last one wins.', 'Crash and you are back at your last ring in a moment.', 'You can bump each other: heavy drones push harder.'];
@@ -38,13 +49,7 @@ export class RaceRun extends GateRun {
       const side = new THREE.Vector3(-g.n.z, 0, g.n.x), p = g.pos.clone().addScaledVector(g.n, 0.9).addScaledVector(side, ((this.slot % 3) - 1) * Math.min(0.7, g.r * 0.4)), d = next.pos.clone().sub(p);
       return { p, yaw: Math.atan2(-d.x, -d.z), air: true };
     }
-    const free: THREE.Vector3[] = [], f = new THREE.Vector3(-Math.sin(homeYaw), 0, -Math.cos(homeYaw)), s = new THREE.Vector3(-f.z, 0, f.x), h0 = this.w.groundAt(home.x, home.z);
-    for (const back of [0, 1.5, 3, 4.5]) for (const x of [0, 1.5, -1.5, 3, -3]) {
-      const p = home.clone().addScaledVector(s, x).addScaledVector(f, -back), g0 = this.w.groundAt(p.x, p.z), dir = p.clone().sub(home), l = dir.length();
-      if (!(Math.abs(g0 - h0) < 0.35) || l > 0.1 && this.w.probe(home.clone().setY(h0 + 0.6), dir.divideScalar(l), l + 0.5) < l + 0.4) continue;
-      free.push(p.setY(Math.max(home.y, g0 + radius + 0.02)));
-    }
-    return { p: free[this.slot] ?? home.clone().add(new THREE.Vector3(0, this.slot * 0.7, 0)), yaw: homeYaw, air: false };
+    return { p: gridSpot(this.w, home, homeYaw, radius, this.slot), yaw: homeYaw, air: false };
   }
   /** After coming back: do not count the jump as flying through a ring. */
   moved(p: THREE.Vector3) { this.prev.copy(p); }
@@ -76,12 +81,13 @@ export class Rivals {
   protect(sec: number) { this.safeUntil = performance.now() + sec * 1000; }
 
   /** Move the others, send your own place. */
-  update(dt: number, fm: FlightModel, next: number, paused: boolean, done: boolean, cam: THREE.Camera, ear: THREE.Vector3) {
+  update(dt: number, fm: FlightModel, next: number, paused: boolean, done: boolean, cam: THREE.Camera, ear: THREE.Vector3, /** flying around together, no race */ roam = false) {
     const now = performance.now(), P = this.party;
     if (now - this.sent > 48) { this.sent = now; P.sendPose({ p: fm.pos.toArray(), q: fm.quat.toArray(), v: fm.phase === 'crashed' || paused ? [0, 0, 0] : fm.vel.toArray(), next, ph: this.myPhase(fm, paused, done), thr: fm.throttleOut }); const m = P.players.get(P.me); if (m) m.pose = { at: now, p: [], q: [], v: [], next, ph: 0, thr: 0 }; }
-    for (const [id, r] of this.all) if (!P.players.has(id) || !P.state.grid.includes(id) && !P.results.has(id)) { this.free(r); this.all.delete(id); }
+    const here = (id: string) => roam ? !(P.state.phase === 'race' && P.state.grid.includes(id)) : P.state.grid.includes(id);
+    for (const [id, r] of this.all) if (!P.players.has(id) || (roam ? !here(id) : !P.state.grid.includes(id) && !P.results.has(id))) { this.free(r); this.all.delete(id); }
     for (const pl of P.players.values()) {
-      if (pl.id === P.me || !pl.pose || !P.state.grid.includes(pl.id)) continue;
+      if (pl.id === P.me || !pl.pose || !here(pl.id)) continue;
       let r = this.all.get(pl.id); const color = P.color(pl.id);
       if (r && (r.drone !== pl.drone || r.name !== pl.name || r.color !== color)) { this.free(r); this.all.delete(pl.id); r = undefined; }
       if (!r) this.all.set(pl.id, r = this.make(pl, color));

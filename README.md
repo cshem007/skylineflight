@@ -130,9 +130,13 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 | Last 10 % | Start 200+ m out with 12 % battery and strong gusts; land on the home pad | battery left + landing accuracy |
 | My route | Fly the waypoints planned on the route map; Hover / Photo points need you to hold position | accuracy + time |
 
-## Race friends (2 to 8 pilots)
+## Easy flying
 
-*Race friends* on the home screen: create a room, send the code, link or QR, and the host presses Start. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR).
+*Easy* is the first flight mode in the options, and the start for people who never flew here (`src/easy.ts`). One stick flies and turns, the other climbs. Any push takes off. The drone slides along walls instead of hitting them, nothing breaks, the battery does not run down, and it is 8 m/s between houses and 20 m/s above the roofs. It is offered in Free ride, Photo hunt and My route. The lesson, the Academy, races and missions with a medal always use the real sticks, and finishing the lesson switches Easy off.
+
+## Fly with friends (2 to 8 pilots)
+
+*Fly with friends* on the home screen: make a group, give it a name, send the code, link or QR. Then *Fly together* (free flight, come and go as you like, *Go to a friend* in the menu puts you next to them) or *Start race* (the host presses it). Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR). Your groups stay in a list on your own device (`src/race/groups.ts`), so you open the same one next time. There are no accounts and no open groups with strangers. The first one in decides the city.
 
 - **Rules** (`src/race/race.ts`): the 12 rings of the Gate run, one shared countdown, same wind for everybody. A crash puts you back at your last ring after about a second. One minute after the winner, the race closes.
 - **Bumping**: two drones that touch exchange momentum by real mass (a 3.4 kg Goliath X8 throws a 34 g Pip). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.

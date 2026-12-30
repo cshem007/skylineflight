@@ -7,6 +7,7 @@ import { bestOf } from './missions';
 import './hub.css';
 import { SKILLS } from './daily/skills';
 import { anyDialog } from './controllerui';
+import { EASY } from './easy';
 import { appRow, getApp, inApp } from './app';
 
 /** The laptop home screen: everything the VR panel does, as a normal flat interface over the live city. */
@@ -56,10 +57,13 @@ export function logbookHtml() {
 const hasManual = (i: number) => DRONES[i].modes.some(m => m.id === 'M');
 /** Freestyle needs a drone with Manual mode: take the first one that has it. */
 export function chooseMission(s: HubState, i: number, free: (k: number) => boolean = () => true) { if (MISSIONS[i].manual && !hasManual(s.droneIdx)) s.droneIdx = Math.max(0, DRONES.findIndex((_, k) => hasManual(k) && free(k))); s.missionIdx = i; }
-export const MODE_HELP: Record<string, string> = { N: 'Normal is calm and stops when you let go.', S: 'Sport is fast and brakes late.', M: 'Manual does nothing for you. For flips and dives.' };
+export const MODE_HELP: Record<string, string> = { E: 'One thumb flies and you cannot crash. Not like a real remote.', N: 'Normal is calm and stops when you let go.', S: 'Sport is fast and brakes late.', M: 'Manual does nothing for you. For flips and dives.' };
 /** The next drone nobody else in your room flies. */
 export function nextDrone(i: number, d: number, free: (k: number) => boolean = () => true) { const n = DRONES.length; let k = i; do k = (k + d + n) % n; while (k !== i && !free(k)); return k; }
-export const startModeOf = (droneIdx: number) => { const d = DRONES[droneIdx]; return d.modes.find(m => m.id === settings.v.startMode) ?? d.modes.find(m => m.id === 'N')!; };
+export const startModeOf = (droneIdx: number) => { const d = DRONES[droneIdx]; if (settings.v.easy) return EASY; return d.modes.find(m => m.id === settings.v.startMode) ?? d.modes.find(m => m.id === 'N')!; };
+/** The modes you can start in, Easy first. */
+export const startModes = (droneIdx: number) => [EASY, ...DRONES[droneIdx].modes.filter(m => m.id !== 'C')];
+export function setStartMode(id: string) { settings.set('easy', id === 'E'); if (id !== 'E') settings.set('startMode', id as 'N'); }
 /** What the big button will do, in small print. */
 export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `Free ride, ${startModeOf(droneIdx).name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; };
 
@@ -81,7 +85,7 @@ export class Hub {
 <section class="go"><div class="fly"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><button type="button" class="optbtn" data-a="options">${icon('options')}<span>Options</span></button></div>
 <p class="first"></p>
 <button type="button" class="today" data-a="daily" hidden></button>
-<div class="tiles">${tile('button type="button" data-a="missions"', 'missions', 'Missions', 'Rings, photos, tricks')}${host.race ? tile('button type="button" data-a="race"', 'race', 'Race friends', '2 to 8 pilots', 'racebtn') : ''}${tile(`a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}"`, 'plane', 'Fly a plane', 'Real cockpit')}</div></section>`;
+<div class="tiles">${tile('button type="button" data-a="missions"', 'missions', 'Missions', 'Rings, photos, tricks')}${host.race ? tile('button type="button" data-a="race"', 'race', 'Fly with friends', 'Explore or race', 'racebtn') : ''}${tile(`a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}"`, 'plane', 'Fly a plane', 'Real cockpit')}</div></section>`;
     document.body.append(this.el, this.dlg); this.dlg.id = 'hubdlg';
     this.dlg.innerHTML = '<div class="dh"><h2></h2><button type="button" data-a="close" aria-label="Close">' + icon('close', 20) + '</button></div><div class="db"></div>';
     const click = (e: MouseEvent) => {
@@ -129,7 +133,7 @@ export class Hub {
     const s = this.host.state;
     if (a === 'prev' || a === 'next') this.pick('droneIdx', nextDrone(s.droneIdx, a === 'next' ? 1 : -1, this.host.free));
     else if (a === 'launch') { if (this.fresh && this.host.learn) this.learn(); else this.play(0); }
-    else if (a === 'learn') this.learn(); else if (a === 'skip') { learned(); this.play(0); }
+    else if (a === 'learn') this.learn(); else if (a === 'skip' || a === 'easy') { settings.set('easy', a === 'easy'); learned(); this.play(0); }
     else if (a === 'app') { const t = getApp(); if (t) this.dialog('Get the app', 'app', b => { b.innerHTML = t; }); }
     else if (a === 'daily') this.host.daily?.open();
     else if (a === 'map') { this.dlg.close(); this.host.openMap(); } else if (a === 'race') this.host.race?.open();
@@ -165,8 +169,8 @@ export class Hub {
     this.dlg.querySelector('.opt')!.innerHTML = OPTIONS.filter(o => !skip.includes(o.key)).map(o => `<div class="or"><div><b>${o.label}</b><p>${o.help}</p></div>${seg(o.key, o.choices.map((c, i) => [String(i), o.names[i], settings.v[o.key] === c, false]))}</div>`).join('');
   }
   private set(key: string, v: string) {
-    const o = OPTIONS.find(o => o.key === key), val = key === 'view' || key === 'startMode' ? v : o!.choices[+v];
-    settings.set(key as 'view', val as 'fpv'); if (this.page === 'options') this.setup(); else this.options(); this.sub();
+    const o = OPTIONS.find(o => o.key === key), val = key === 'view' ? v : key === 'startMode' ? '' : o!.choices[+v];
+    if (key === 'startMode') setStartMode(v); else settings.set(key as 'view', val as 'fpv'); if (this.page === 'options') this.setup(); else this.options(); this.sub();
   }
   private pick(k: keyof HubState, v: number) { if (this.host.state[k] === v) return; const d = v - this.host.state[k]; this.host.state[k] = v; this.host.onChange(); this.render(); this.el.classList.remove('enter'); const e = this.$('.who'); e.classList.remove('swap', 'swapl'); void e.offsetWidth; e.classList.add(d > 0 ? 'swap' : 'swapl'); }
 
@@ -175,16 +179,16 @@ export class Hub {
     this.$('.vrbtn').hidden = !this.vr; const r = this.el.querySelector('.racebtn b'); if (r) r.textContent = this.host.race!.label();
     const top = Math.max(...d.modes.map(m => m.vmax));
     this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${d.line ?? d.cls} Up to ${Math.round(top * 3.6)} km/h.</p>`;
-    this.$('.first').innerHTML = this.fresh ? '<button type="button" data-a="skip">I can fly already. Skip the lesson</button>' : '';
+    this.$('.first').innerHTML = this.fresh ? '<button type="button" data-a="easy">Just explore, no lesson</button><button type="button" data-a="skip">I can fly already</button>' : '';
     const t = this.fresh ? null : this.host.daily?.line() ?? null, b = this.$('.today'); b.hidden = !t; if (t) b.innerHTML = `${icon('day', 22)}<b>Today's drill: ${t.skill}</b><span>${t.text}</span>${t.medal ? `<i class="dot" style="background:${MEDAL_COLOR[t.medal as 'gold']}" title="${t.medal} medal"></i>` : ''}`; b.setAttribute('aria-label', t ? `Today's drill: ${t.skill}. ${t.text}` : '');
     this.sub(); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }
   private sub() { this.$('.launch span').textContent = this.fresh ? 'Learn it in one minute' : flyLine(this.host.state.droneIdx); this.$('.launch b').textContent = this.fresh ? 'First flight' : 'Fly'; }
   private setup() {
-    const d = DRONES[this.host.state.droneIdx], view = settings.v.view === 'los' ? 'los' : 'fpv', start = startModeOf(this.host.state.droneIdx), w = OPTIONS.find(o => o.key === 'weather')!;
+    const view = settings.v.view === 'los' ? 'los' : 'fpv', start = startModeOf(this.host.state.droneIdx), w = OPTIONS.find(o => o.key === 'weather')!;
     const row = (name: string, help: string, s: string) => `<div class="or"><div><b>${name}</b><p>${help}</p></div>${s}</div>`;
     this.dlg.querySelector('.db')!.innerHTML = row('View', view === 'los' ? 'You stand on the ground and watch the drone.' : 'You see what the drone camera sees.', seg('view', VIEWS.map(([v, n]) => [v, n, view === v, false])))
-      + row('Flight mode', MODE_HELP[start.id] ?? '', seg('startMode', d.modes.filter(x => x.id !== 'C').map(x => [x.id, x.name, start.id === x.id, false])))
+      + row('Flight mode', MODE_HELP[start.id] ?? '', seg('startMode', startModes(this.host.state.droneIdx).map(x => [x.id, x.name, start.id === x.id, false])))
       + row('Weather', 'Rain brings more wind.', seg('weather', w.names.map((n, i) => [String(i), n, settings.v.weather === w.choices[i], false])))
       + '<div class="done"><span></span><button type="button" class="launch" data-a="close"><b>Done</b></button></div>';
   }

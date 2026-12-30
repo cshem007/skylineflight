@@ -17,10 +17,11 @@ export interface SettingsValues {
   fps: boolean;
   view: 'fpv' | 'los' | 'imm' | 'desk';   // preferred flight view (the Line of sight mission forces its own)
   startMode: 'N' | 'S' | 'M';   // flight mode to start in (M = manual / acro, where the drone has it)
+  easy: boolean;                 // Easy flying wherever it is offered; on for people who never flew here
   remote: number;                // size of the screen on the VR remote
 }
 
-const DEFAULTS: SettingsValues = { stickMode: 2, expo: 0.3, rates: 1, uptilt: -1, weather: 'clear', wind: 1, screen: 1, volume: 0.8, quality: 'auto', fps: false, view: 'fpv', startMode: 'N', remote: 2.4 };
+const DEFAULTS: SettingsValues = { stickMode: 2, expo: 0.3, rates: 1, uptilt: -1, weather: 'clear', wind: 1, screen: 1, volume: 0.8, quality: 'auto', fps: false, view: 'fpv', startMode: 'N', easy: false, remote: 2.4 };
 
 export const OPTIONS: Option<unknown>[] = [
   { key: 'stickMode', label: 'Stick mode', choices: [2, 1], names: ['Mode 2', 'Mode 1'], help: 'Mode 2: throttle left. Mode 1: throttle right.' },
@@ -40,7 +41,7 @@ class Settings {
   v: SettingsValues = { ...DEFAULTS };
   private subs: (() => void)[] = [];
   constructor() {
-    try { const raw = localStorage.getItem('skyline.settings'); if (raw) this.v = { ...DEFAULTS, ...JSON.parse(raw) }; } catch { /* no storage: defaults */ }
+    try { const raw = localStorage.getItem('skyline.settings'); if (raw) this.v = { ...DEFAULTS, ...JSON.parse(raw) }; else this.v.easy = !localStorage.getItem('skyline.logbook'); } catch { /* no storage: defaults */ }
   }
   name(o: Option<unknown>) { const i = o.choices.indexOf(this.v[o.key] as never); return o.names[Math.max(0, i)]; }
   step(o: Option<unknown>, dir: 1 | -1) {
