@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { device } from '../device';
 import { isTouch } from '../touch';
 
 // The Quest 3 and the Quest 3S run the same school as a PC with a phone's memory. What is lighter for them is decided here:
 // smaller pictures, no lamp reflections, smaller screens, and no hidden page behind the headset picture.
 // It also writes down how far the game got. A crash takes the whole page away, so the next start tells where the last one stopped.
 
-export const headset = /OculusBrowser|Quest/i.test(navigator.userAgent) || new URLSearchParams(location.search).has('lite');
+export const headset = device === 'quest' || new URLSearchParams(location.search).has('lite');
 /** A phone or a tablet: thumb sticks and some of the missions (src/academy/phone). */
 export const phone = isTouch && !headset;
 /** Runs the lighter school. */
