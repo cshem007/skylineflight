@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { buildCity } from '../citygen';
 import { Sky } from '../sky';
 import { FIELD, RWY } from './field';
-import { van } from '../kit';
+import { van } from '../cars';
 import { loadSurfaces } from '../surface';
 import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from '../capital';
 
@@ -169,7 +169,7 @@ export class Scenery {
   private crew: THREE.Group | null = null; private blue!: THREE.MeshBasicMaterial;
   /** Fire engines beside the runway, waiting for you. */
   rescue(on: boolean) {
-    if (on && !this.crew) { this.crew = new THREE.Group(); const l: [number, number][] = []; for (const z of [RWY.half - 420, RWY.half - 700, RWY.half - 1000, 0]) l.push([36, z], [-36, z + 40]); const m = new THREE.InstancedMesh(van(8), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), l.length), k = new THREE.Matrix4(), b = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8), this.blue = new THREE.MeshBasicMaterial({ color: 0x3a7bff, toneMapped: false }), l.length); l.forEach(([x, z], i) => { k.makeRotationY(x > 0 ? 0 : Math.PI).scale(new THREE.Vector3(1.35, 1.35, 1.35)).setPosition(x, FIELD + 0.03, z); m.setMatrixAt(i, k); m.setColorAt(i, new THREE.Color(0xc21d14)); this.stand(x, z, 5, FIELD + 3.3, 3); b.setMatrixAt(i, k.makeTranslation(x, FIELD + 3.3, z)); }); m.computeBoundingSphere(); b.computeBoundingSphere(); this.crew.add(m, b); this.scene.add(this.crew); }
+    if (on && !this.crew) { this.crew = new THREE.Group(); const l: [number, number][] = []; for (const z of [RWY.half - 420, RWY.half - 700, RWY.half - 1000, 0]) l.push([36, z], [-36, z + 40]); const m = new THREE.InstancedMesh(van(10).geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), l.length), k = new THREE.Matrix4(), b = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8), this.blue = new THREE.MeshBasicMaterial({ color: 0x3a7bff, toneMapped: false }), l.length); l.forEach(([x, z], i) => { k.makeRotationY(x > 0 ? 0 : Math.PI).scale(new THREE.Vector3(1.35, 1.35, 1.35)).setPosition(x, FIELD + 0.03, z); m.setMatrixAt(i, k); m.setColorAt(i, new THREE.Color(0xc21d14)); this.stand(x, z, 5, FIELD + 3.3, 3); b.setMatrixAt(i, k.makeTranslation(x, FIELD + 3.3, z)); }); m.computeBoundingSphere(); b.computeBoundingSphere(); this.crew.add(m, b); this.scene.add(this.crew); }
     if (this.crew) this.crew.visible = on;
   }
   private m4 = new THREE.Matrix4(); private e3 = new THREE.Vector3(); private qq = new THREE.Quaternion(); private cloudT = 0;

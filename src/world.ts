@@ -101,6 +101,7 @@ export class World {
       const ind = idx ? new Uint32Array(idx.array) : Uint32Array.from({ length: pos.count }, (_, i) => i);
       if (ind.length >= 3) chunks.push({ verts, ind });
     });
+    if (this.capital?.hard.idx.length) chunks.push({ verts: new Float32Array(this.capital.hard.pos), ind: new Uint32Array(this.capital.hard.idx) });
     // one collision mesh for the whole city: one spatial index, much faster to build and to query than 100 of them
     let nv = 0, ni = 0; for (const c of chunks) { nv += c.verts.length; ni += c.ind.length; }
     const allV = new Float32Array(nv), allI = new Uint32Array(ni); let ov = 0, oi = 0;

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { World } from './world';
 import { streetGrid } from './citygen';
-import { bus, DARK, GLASS, Kit, person, sedan, van, WHITE, type RGB } from './kit';
+import { DARK, GLASS, Kit, person, WHITE, type RGB } from './kit';
+import { traffic, type Traffic, type Vehicle } from './cars';
 
 // Everything that moves in a city: traffic that stops at red lights, people, birds, boats, an airship, a helicopter, steam, trees in the wind.
 // People have their own ways (pavements and footpaths, never the carriageway), wait at the kerb and cross when it is clear; cars brake
@@ -42,16 +43,16 @@ const dotTex = () => { const c = document.createElement('canvas'); c.width = c.h
 
 /* ---------- streets ---------- */
 interface Seg { p: Float32Array; cum: Float32Array; len: number; off: number; walk: number; loop: boolean; at: ({ s: number; i: number }[] | undefined)[]; nogo: boolean; /** on foot: 1 = this point is on a carriageway, so the walker is crossing */ x?: Uint8Array; next?: ({ s: number; i: number }[] | undefined)[] }      // p = x, y, z …
-interface Car { seg: number; s: number; d: 1 | -1; x: number; y: number; z: number; h: number; v: number; vmax: number; kind: number; i: number; size: number; dead: boolean; turn: number; L: number; hold: number; want: number; jam: boolean }
+interface Car { seg: number; s: number; d: 1 | -1; x: number; y: number; z: number; h: number; v: number; vmax: number; kind: number; bus: boolean; i: number; size: number; dead: boolean; turn: number; L: number; hold: number; want: number; jam: boolean }
 export interface Hit { nx: number; ny: number; nz: number; pen: number; vx: number; vy: number; vz: number; what: string }
 interface Walker { seg: number; s: number; d: 1 | -1; side: number; v: number; x: number; y: number; z: number; h: number; jit: number; crossing: boolean; wait: number }
 const LEFT = ['london', 'tokyo', 'nairobi', 'thimphu'];      // these cities drive on the left
-const PAINT = [0xc9ced2, 0xe8e8e6, 0x15181b, 0x3b4046, 0x7a1b18, 0x1d3f68, 0x2c4a38, 0x8a8f94, 0xb9770f].map(h => { const c = new THREE.Color(h); return c; }), CLOTH = [0x7a2b2b, 0x24507a, 0xd8d2c4, 0x2c2f33, 0x4d6b45, 0xb98a2e, 0x6b4a7a, 0x9aa3aa].map(h => new THREE.Color(h)), BUS = [0xb3221c, 0x1b6a8c, 0xd9d9d4].map(h => new THREE.Color(h));
+const PAINT = [0xc9ced2, 0xe8e8e6, 0x15181b, 0x3b4046, 0x7a1b18, 0x1d3f68, 0x2c4a38, 0x8a8f94, 0xb9770f].map(h => { const c = new THREE.Color(h); return c; }), CLOTH = [0x7a2b2b, 0x24507a, 0xd8d2c4, 0x2c2f33, 0x4d6b45, 0xb98a2e, 0x6b4a7a, 0x9aa3aa].map(h => new THREE.Color(h));
 
 export class Life {
   group = new THREE.Group();
   private time = { value: 0 }; private segs: Seg[] = []; private roads: number[] = []; private paths: number[] = []; private near: number[] = []; private nearFoot: number[] = []; private xing: Walker[] = []; private zebra: number[] = []; private nearAt = new THREE.Vector3(1e9, 0, 0);
-  private cars: Car[] = []; private carM: THREE.InstancedMesh[] = []; private lampM: THREE.InstancedMesh[] = []; private beamM: THREE.InstancedMesh | null = null; private lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
+  private cars: Car[] = []; private fleet: Traffic[] = []; private carM: THREE.InstancedMesh[] = []; private lampM: THREE.InstancedMesh[] = []; private beamM: THREE.InstancedMesh | null = null; private lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
   private folk: Walker[] = []; private folkM: THREE.InstancedMesh | null = null;
   private flocks: { c: THREE.Vector3; a: number; r: number; n: number; y: number; sp: number }[] = []; private birdM: THREE.InstancedMesh | null = null; private birds: { p: THREE.Vector3; v: THREE.Vector3; o: THREE.Vector3; f: number }[] = [];
   private boats: { x: number; z: number; y: number; h: number; v: number }[] = []; private boatM: THREE.InstancedMesh | null = null; private wake: THREE.InstancedMesh | null = null;
@@ -66,9 +67,9 @@ export class Life {
     if (cap) { this.side = LEFT.includes(cap.data.head.id) ? -1 : 1; this.realStreets(); } else if (this.grid) this.gridStreets();
     const nCar = lite ? 54 : 130, nFolk = lite ? 60 : 170, std = material(this.time, '', { roughness: 0.32, metalness: 0.25 });
     if (this.roads.length) {
-      const seg = lite ? 6 : 14, geos = [sedan(seg), van(seg), bus()], share = [0.76, 0.17, 0.07];
-      geos.forEach((g, k) => { const n = Math.max(2, Math.round(nCar * share[k])), m = new THREE.InstancedMesh(phases(g, n), std, n); this.prep(m, 'cars', true); this.carM.push(m); const b = new THREE.InstancedMesh(this.lampGeo(k), this.lampMat, n); b.instanceMatrix = m.instanceMatrix; this.prep(b, 'carlights'); this.lampM.push(b);
-        for (let i = 0; i < n; i++) { this.cars.push({ seg: 0, s: 0, d: 1, x: 0, y: -900, z: 0, h: 0, v: 5, vmax: k === 2 ? rr(8, 10) : rr(9.5, 14), kind: k, i, size: 0, dead: true, turn: 0, hold: 0, want: 9, jam: false, L: k === 2 ? 11.6 : k ? 5.4 : 4.4 }); m.setColorAt(i, k === 2 ? BUS[i % 3] : PAINT[Math.floor(rnd() * PAINT.length)]); } });
+      this.fleet = traffic(cap?.data.head.id ?? '', lite, this.side < 0);
+      this.fleet.forEach((f, k) => { const n = Math.max(2, Math.round(nCar * f.share)), m = new THREE.InstancedMesh(phases(f.v.geo, n), std, n); this.prep(m, 'cars', true); this.carM.push(m); const b = new THREE.InstancedMesh(this.lampGeo(f.v), this.lampMat, n); b.instanceMatrix = m.instanceMatrix; this.prep(b, 'carlights'); this.lampM.push(b); const paint = f.paint?.map(h => new THREE.Color(h)) ?? PAINT;
+        for (let i = 0; i < n; i++) { this.cars.push({ seg: 0, s: 0, d: 1, x: 0, y: -900, z: 0, h: 0, v: 5, vmax: f.kind === 'bus' ? rr(8, 10) : rr(9.5, 14), kind: k, bus: f.kind === 'bus', i, size: 0, dead: true, turn: 0, hold: 0, want: 9, jam: false, L: f.v.L }); m.setColorAt(i, f.paint ? paint[i % paint.length] : paint[Math.floor(rnd() * paint.length)]); } });
       const bg = new THREE.PlaneGeometry(5, 14).rotateX(-Math.PI / 2).translate(0, 0.07, 9.4), bm = new THREE.MeshBasicMaterial({ map: this.beamTex(), color: 0xffe9c4, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }); this.beamM = new THREE.InstancedMesh(bg, bm, nCar); this.prep(this.beamM, 'beams'); this.beamM.renderOrder = 2;
     }
     if (this.paths.length) { const m = this.folkM = new THREE.InstancedMesh(phases(person(lite ? 4 : 8), nFolk), material(this.time, 'walk', { roughness: 0.9 }), nFolk); this.prep(m, 'people', !lite); for (let i = 0; i < nFolk; i++) { this.folk.push({ seg: 0, s: 0, d: 1, side: 1, v: rr(1.05, 1.6), x: 1e9, y: 0, z: 0, h: 0, jit: rr(-0.5, 0.5), crossing: false, wait: 0 }); m.setColorAt(i, CLOTH[Math.floor(rnd() * CLOTH.length)]); } }
@@ -87,7 +88,7 @@ export class Life {
   }
   private prep(m: THREE.InstancedMesh, name: string, shadow = false) { m.name = name; m.frustumCulled = false; m.castShadow = shadow; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); }
   private beamTex() { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d')!; for (const x of [22, 42]) { const q = g.createRadialGradient(x, 126, 2, x, 90, 92); q.addColorStop(0, 'rgba(255,255,255,.55)'); q.addColorStop(0.5, 'rgba(255,255,255,.14)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 128); } g.globalCompositeOperation = 'destination-in'; const e = g.createLinearGradient(0, 0, 64, 0); e.addColorStop(0, 'rgba(0,0,0,0)'); e.addColorStop(0.3, '#000'); e.addColorStop(0.7, '#000'); e.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = e; g.fillRect(0, 0, 64, 128); const t = new THREE.CanvasTexture(c); t.flipY = false; return t; }
-  private lampGeo(kind: number) { const k = new Kit(), z = [2.2, 2.71, 5.72][kind], b = [-2.21, -2.67, -5.72][kind], x = [0.66, 0.8, 0.98][kind], y = [0.62, 0.72, 0.62][kind], Y = [0.74, 1.0, 0.8][kind], w = 0.17; for (const s of [-1, 1]) { k.quad([s * x - w, y - 0.06, z], [s * x + w, y - 0.06, z], [s * x + w, y + 0.09, z - 0.05], [s * x - w, y + 0.09, z - 0.05], [1, 0.93, 0.8]); k.quad([s * x - w, Y - 0.05, b], [s * x + w, Y - 0.05, b], [s * x + w, Y + 0.07, b + 0.02], [s * x - w, Y + 0.07, b + 0.02], [1, 0.03, 0.02]); } if (kind === 2) k.quad([-0.8, 2.56, 5.74], [0.8, 2.56, 5.74], [0.8, 2.86, 5.72], [-0.8, 2.86, 5.72], [1, 0.62, 0.12]); return k.geometry(); }
+  private lampGeo(v: Vehicle) { const k = new Kit(), [x, y, z] = v.front, [X, Y, b] = v.back, w = 0.125, W = v.back[0] > 0.65 ? 0.05 : 0.13; for (const s of [-1, 1]) { k.quad([s * x - w, y - 0.045, z], [s * x + w, y - 0.045, z], [s * x + w, y + 0.03, z], [s * x - w, y + 0.03, z], [1, 0.93, 0.8]); k.quad([s * X - W, Y - 0.05, b], [s * X + W, Y - 0.05, b], [s * X + W, Y + 0.05, b], [s * X - W, Y + 0.05, b], [1, 0.03, 0.02]); } if (v.board) k.quad([-0.8, v.board - 0.13, 5.75], [0.8, v.board - 0.13, 5.75], [0.8, v.board + 0.13, 5.75], [-0.8, v.board + 0.13, 5.75], [1, 0.62, 0.12]); return k.geometry(); }
 
   /* ---------- streets: Meridian's grid, or the real road map ---------- */
   private add(pts: number[][], w: number, o: { walk?: number; loop?: boolean; road?: boolean; off?: number; nogo?: boolean }) {
@@ -151,7 +152,7 @@ export class Life {
 
   /* ---------- traffic ---------- */
   private spawnCar(c: Car, f: THREE.Vector3, first: boolean) {
-    const id = this.pickSeg(true); if (id < 0) return; const g = this.segs[id]; if (c.kind === 2 && g.off < 1.9) return; const s = rnd() * g.len, d = rnd() < 0.5 ? 1 : -1, o = this.on(g, s), q = Math.hypot(o.x - f.x, o.z - f.z); if (q > 440 || !first && q < 130) return;
+    const id = this.pickSeg(true); if (id < 0) return; const g = this.segs[id]; if (c.bus && g.off < 1.9) return; const s = rnd() * g.len, d = rnd() < 0.5 ? 1 : -1, o = this.on(g, s), q = Math.hypot(o.x - f.x, o.z - f.z); if (q > 440 || !first && q < 130) return;
     const x = o.x - o.dz * d * g.off * this.side, z = o.z + o.dx * d * g.off * this.side; for (const e of this.cars) if (!e.dead && Math.abs(e.x - x) + Math.abs(e.z - z) < 13) return;
     Object.assign(c, { seg: id, s, d, x, y: o.y, z, h: Math.atan2(o.dx * d, o.dz * d), v: c.vmax * 0.6, size: 0, dead: false, turn: 0, hold: 0, want: 9, jam: false });
   }
@@ -187,11 +188,11 @@ export class Life {
       c.h += clamp(dh * 4.2 * dt, -c.v * dt / 4.4, c.v * dt / 4.4); c.x += Math.sin(c.h) * step; c.z += Math.cos(c.h) * step; const i0 = this.on(g, c.s).i + (c.d > 0 ? 1 : 0); c.s += step * c.d; const i1 = this.on(g, c.s).i + (c.d > 0 ? 1 : 0); c.y += (this.o.y - c.y) * Math.min(1, dt * 8);
       const end = c.d > 0 ? c.s >= g.len : c.s <= 0, node = end ? (c.d > 0 ? g.cum.length - 1 : 0) : i1 !== i0 ? (c.d > 0 ? i0 : i0) : -1, ways = node >= 0 ? g.at[node] : undefined;
       if (ways && (end || rnd() < 0.3)) {
-        let best = -1, bd: 1 | -1 = 1, bs = -1; for (const w of ways) { const q = this.segs[w.s]; for (const d of [1, -1] as const) { const j = w.i + d; if (j < 0 || j >= q.cum.length) continue; const ax = q.p[j * 3] - q.p[w.i * 3], az = q.p[j * 3 + 2] - q.p[w.i * 3 + 2], l = Math.hypot(ax, az) || 1, dot = (ax * fx + az * fz) / l, cr = (ax * fz - az * fx) / l * this.side; if (dot < -0.45 || c.kind === 2 && q.off < 1.9) continue; const score = rnd() + (dot > 0.8 ? 0.55 : 0) - (cr > 0.4 ? 0.3 : 0); if (score > bs) { bs = score; best = w.s; bd = d; c.turn = w.i; } } }
+        let best = -1, bd: 1 | -1 = 1, bs = -1; for (const w of ways) { const q = this.segs[w.s]; for (const d of [1, -1] as const) { const j = w.i + d; if (j < 0 || j >= q.cum.length) continue; const ax = q.p[j * 3] - q.p[w.i * 3], az = q.p[j * 3 + 2] - q.p[w.i * 3 + 2], l = Math.hypot(ax, az) || 1, dot = (ax * fx + az * fz) / l, cr = (ax * fz - az * fx) / l * this.side; if (dot < -0.45 || c.bus && q.off < 1.9) continue; const score = rnd() + (dot > 0.8 ? 0.55 : 0) - (cr > 0.4 ? 0.3 : 0); if (score > bs) { bs = score; best = w.s; bd = d; c.turn = w.i; } } }
         if (best >= 0) { c.seg = best; c.d = bd; c.s = this.segs[best].cum[c.turn]; } else if (end) c.L = -Math.abs(c.L);
       } else if (end) c.L = -Math.abs(c.L);                  // nowhere to go: shrink away, come back elsewhere
       const far = (c.x - f.x) ** 2 + (c.z - f.z) ** 2 > 500 * 500; if (far || c.L < 0) { c.size -= dt * 2.5; if (c.size <= 0) { c.dead = true; c.size = 0; c.L = Math.abs(c.L); } } else c.size = Math.min(1, c.size + dt * 2);
-      const sc = Math.max(0.001, c.size); this.put(this.carM[c.kind], c.i, c.x, c.y, c.z, c.h, sc); if (this.beamM && night > 0.25 && bi < this.beamM.count) this.put(this.beamM, bi++, c.x + Math.sin(c.h) * (c.kind === 2 ? 3.4 : 0), c.y, c.z + Math.cos(c.h) * (c.kind === 2 ? 3.4 : 0), c.h, sc);
+      const sc = Math.max(0.001, c.size); this.put(this.carM[c.kind], c.i, c.x, c.y, c.z, c.h, sc); if (this.beamM && night > 0.25 && bi < this.beamM.count) this.put(this.beamM, bi++, c.x + Math.sin(c.h) * (c.bus ? 3.4 : 0), c.y, c.z + Math.cos(c.h) * (c.bus ? 3.4 : 0), c.h, sc);
     }
     for (const m of this.carM) m.instanceMatrix.needsUpdate = true; if (this.beamM) { this.beamM.visible = night > 0.25; for (; bi < this.beamM.count; bi++) this.put(this.beamM, bi, 0, -900, 0, 0, 0); this.beamM.instanceMatrix.needsUpdate = true; (this.beamM.material as THREE.MeshBasicMaterial).opacity = night * 0.75; }
     this.lampMat.color.setScalar(0.35 + night * 1.9);
@@ -235,7 +236,7 @@ export class Life {
     const box = (x: number, y: number, z: number, h: number, w: number, l: number, t: number, v: number, what: string) => { const dx = p.x - x, dy = p.y - y, dz = p.z - z, R = l + r; if (dx > R || dx < -R || dz > R || dz < -R || dy < -r || dy > t + r) return; const s = Math.sin(h), c = Math.cos(h), a = dx * c - dz * s, b = dx * s + dz * c, qa = clamp(a, -w, w), qb = clamp(b, -l, l), qy = clamp(dy, 0, t); let ea = a - qa, eb = b - qb, ey = dy - qy, d = Math.hypot(ea, eb, ey), pen = r - d;
       if (d < 1e-4) { const fa = w - Math.abs(a), fb = l - Math.abs(b), fy = t - dy, m = Math.min(fa, fb, fy); ea = eb = ey = 0; if (m === fy) ey = 1; else if (m === fa) ea = Math.sign(a) || 1; else eb = Math.sign(b) || 1; d = 1; pen = m + r; } put((ea * c + eb * s) / d, ey / d, (-ea * s + eb * c) / d, pen, s * v, 0, c * v, what); };
     const ball = (x: number, y: number, z: number, R: number, vx: number, vy: number, vz: number, what: string) => { const dx = p.x - x, dy = p.y - y, dz = p.z - z, k = R + r; if (dx > k || dx < -k || dy > k || dy < -k || dz > k || dz < -k) return; const d = Math.hypot(dx, dy, dz) || 1e-4; put(dx / d, dy / d, dz / d, k - d, vx, vy, vz, what); };
-    for (const c of this.cars) if (!c.dead && c.size > 0.5) box(c.x, c.y + 0.1, c.z, c.h, [0.92, 1, 1.27][c.kind], c.L / 2, [1.4, 2.15, 3][c.kind], c.v, c.kind === 2 ? 'bus' : 'car');
+    for (const c of this.cars) if (!c.dead && c.size > 0.5) box(c.x, c.y + 0.1, c.z, c.h, this.fleet[c.kind].v.hw, c.L / 2, this.fleet[c.kind].v.hh * 2, c.v, c.bus ? 'bus' : 'car');
     for (const w of this.folk) if (w.x < 1e8) { const t = clamp(p.y - w.y, 0.25, 1.55); ball(w.x, w.y + t, w.z, 0.25, 0, 0, 0, 'person'); }
     for (const b of this.boats) { box(b.x, b.y - 0.2, b.z, b.h, 2.2, 8.8, 1.8, b.v, 'boat'); box(b.x - Math.sin(b.h) * 1.5, b.y + 1.4, b.z - Math.cos(b.h) * 1.5, b.h, 1.7, 5.3, 1.4, b.v, 'boat'); }
     for (const b of this.birds) ball(b.p.x, b.p.y, b.p.z, 0.22, b.v.x, b.v.y, b.v.z, 'bird');

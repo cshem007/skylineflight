@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { crown, leafMaterial } from './foliage';
-import { sedan, van } from './kit';
+import { hatch, sedan, suv, van } from './cars';
 import { SURF, surface } from './surface';
 
 // Meridian: an original city generated in code. No downloaded models or textures, so it has no third-party licence.
@@ -115,8 +115,8 @@ function tree(x: number, z: number, y = CURB, s = rr(0.8, 1.3)) { const h = 2.6 
 const CAR = [0xb8bec4, 0x1c1f23, 0x7c1f1c, 0x24466e, 0xd8d6cf, 0x5c6066, 0x2f4d3a, 0xc4882a].map(hex);
 const parked: { p: ArrayLike<number>; n: ArrayLike<number>; c: ArrayLike<number>; t: ArrayLike<number> }[] = [];
 function car(x: number, z: number, alongX: boolean, y = 0) {
-  if (!parked.length) for (const g of [sedan(thin ? 6 : 12), van(thin ? 6 : 12)]) parked.push({ p: g.getAttribute('position').array, n: g.getAttribute('normal').array, c: g.getAttribute('color').array, t: g.getAttribute('aTint').array });
-  const col = pick(CAR), f = rnd() < 0.5 ? 1 : -1, fx = alongX ? f : 0, fz = alongX ? 0 : f, q = parked[Math.abs(Math.round(x * 3 + z * 7)) % 7 === 0 ? 1 : 0], k = bin('car', x, z), o = k.p.length / 3;
+  if (!parked.length) for (const g of [sedan, hatch, suv, van].map(f => f(thin ? 7 : 14).geo)) parked.push({ p: g.getAttribute('position').array, n: g.getAttribute('normal').array, c: g.getAttribute('color').array, t: g.getAttribute('aTint').array });
+  const col = pick(CAR), f = rnd() < 0.5 ? 1 : -1, fx = alongX ? f : 0, fz = alongX ? 0 : f, q = parked[[0, 1, 2, 0, 1, 3, 1][Math.abs(Math.round(x * 3 + z * 7)) % 7]], k = bin('car', x, z), o = k.p.length / 3;
   for (let i = 0; i < q.t.length; i++) { const a = i * 3, t = q.t[i]; k.p.push(x + q.p[a] * fz + q.p[a + 2] * fx, y + q.p[a + 1], z - q.p[a] * fx + q.p[a + 2] * fz); k.n.push(q.n[a] * fz + q.n[a + 2] * fx, q.n[a + 1], -q.n[a] * fx + q.n[a + 2] * fz); for (let e = 0; e < 3; e++) k.c.push(q.c[a + e] * (t ? col[e] : 1)); k.u.push(0, 0); k.i.push(o + i); }
 }
 function lamp(x: number, z: number, dx: number, dz: number) { const g = hex(0x3a4046); cyl('metal', x, CURB, z, 0.1, 0.06, 7, g, 6, false); rod('metal', [x, CURB + 6.9, z], [x + dx * 2, CURB + 7.2, z + dz * 2], 0.05, g); box('lamp', x + dx * 2, CURB + 7.08, z + dz * 2, 0.9, 0.12, 0.9, W, { under: true }); const px = x + dx * 2, pz = z + dz * 2, r = 9, y = CURB + 0.03; quad('pool', [px - r, y, pz + r], [px + r, y, pz + r], [px + r, y, pz - r], [px - r, y, pz - r], [0, 0, 1, 0, 1, 1, 0, 1], W, [px, pz]); }

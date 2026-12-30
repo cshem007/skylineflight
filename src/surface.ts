@@ -28,7 +28,9 @@ export interface Surface {
   /** GLSL that may change `sfL` (layer), `sfS` (size of the photo in metres) and `sfK` (strength). vColor is the wall colour. */
   pick?: string; layer?: number; size?: number; strength?: number; bump?: number;
   /** Windows sit where the roughness map is dark: no brick there, a real recess around them and a room behind the glass. Value = bays per texture. */
-  windows?: number; room?: boolean;
+  windows?: number | [number, number]; room?: boolean;
+  /** The red of the roughness map marks frames and stone with their own colour, whatever the wall colour is. */
+  own?: boolean;
   /** Ground of the real cities: r grass, g asphalt, b paving, rest gravel. */
   splat?: THREE.Texture; splatHalf?: number;
 }
@@ -81,6 +83,9 @@ const COLOR = /* glsl */`
   #endif
   SF_PICK
   vec2 u = vec2(dot(vSfP, sfT), dot(vSfP, sfB)) / sfS; float k = sfK * sfWall;
+  #ifdef SF_OWN
+    k *= 1. - .8 * texture2D(roughnessMap, vRoughnessMapUv).r;
+  #endif
   diffuseColor.rgb *= mix(vec3(1.), sfPhoto(sfL, u), k);
   #ifdef SF_N
     sfNr = (texture(uSfN, vec3(u, sfL)).rgb * 2. - 1.) * k;
@@ -90,7 +95,7 @@ const COLOR = /* glsl */`
 /** Give a material a photographed surface. Does nothing when the photos are missing. */
 export function surface<T extends THREE.Material>(m: T, o: Surface): T {
   if (!C) return m; const n = !!R && (m as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial, f = (v: number) => v.toFixed(4), was = m.onBeforeCompile, key = m.customProgramCacheKey();
-  const def = [`#define SF_LAYER ${f(o.layer ?? 6)}`, `#define SF_SIZE ${f(o.size ?? 3)}`, `#define SF_K ${f(o.strength ?? 0.9)}`, `#define SF_PICK ${(o.pick ?? '').replace(/\s*\n\s*/g, ' ')}`, n ? '#define SF_N' : '', o.windows ? `#define SF_WIN ${f(o.windows)}` : '', o.windows && o.room && n ? '#define SF_ROOM' : '', o.splat ? '#define SF_SPLAT' : ''].join('\n');
+  const def = [`#define SF_LAYER ${f(o.layer ?? 6)}`, `#define SF_SIZE ${f(o.size ?? 3)}`, `#define SF_K ${f(o.strength ?? 0.9)}`, `#define SF_PICK ${(o.pick ?? '').replace(/\s*\n\s*/g, ' ')}`, n ? '#define SF_N' : '', o.windows ? `#define SF_WIN vec2(${(typeof o.windows === 'number' ? [o.windows, o.windows] : o.windows).map(f)})` : '', o.own ? '#define SF_OWN' : '', o.windows && o.room && n ? '#define SF_ROOM' : '', o.splat ? '#define SF_SPLAT' : ''].join('\n');
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r); s.uniforms.uSfC = { value: C }; if (n) s.uniforms.uSfN = { value: R }; if (o.splat) { s.uniforms.uSplat = { value: o.splat }; s.uniforms.uSplatH = { value: o.splatHalf }; }
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSfP; varying vec3 vSfN;').replace('#include <project_vertex>', '#include <project_vertex>\nvSfP = (modelMatrix * vec4(transformed, 1.)).xyz; vSfN = mat3(modelMatrix) * objectNormal;');

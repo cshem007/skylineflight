@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// Small shapes built from coloured triangles: cars, buses and people. Shared by the moving city (life.ts) and the parked cars (citygen.ts).
+// Small shapes built from coloured triangles: people, birds and the parts of cars (cars.ts). Shared by the moving city (life.ts) and the parked cars (citygen.ts).
 export type RGB = [number, number, number];
 /* ---------- small geometry kit: flat-shaded, coloured per vertex, `tint` = takes the instance colour ---------- */
 export class Kit {
@@ -30,29 +30,6 @@ export class Kit {
 }
 export const GLASS: RGB = [0.018, 0.026, 0.034], DARK: RGB = [0.02, 0.022, 0.025], WHITE: RGB = [1, 1, 1], GREY: RGB = [0.22, 0.23, 0.24];
 
-/** Car bodies: gentle bends are smooth and mirror the sky, real edges stay sharp. */
-const crease = (k: Kit) => toCreasedNormals(k.geometry(), 0.75);
-export function sedan(n = 10) {
-  const k = new Kit();
-  k.side([[-2.12, 0.34], [-2.2, 0.72], [-2.05, 0.96], [-1.35, 1.0], [0.85, 0.97], [1.9, 0.8], [2.18, 0.6], [2.14, 0.3]], 1.74, 1.72, WHITE, 1, [DARK], [0]);
-  k.side([[-1.72, 0.98], [-1.0, 1.41], [0.12, 1.43], [0.98, 0.95]], 1.62, 1.24, GLASS); k.quad([-0.6, 1.435, 0.12], [0.6, 1.435, 0.12], [0.6, 1.42, -1.0], [-0.6, 1.42, -1.0], WHITE, 1);
-  for (const x of [-0.8, 0.8]) for (const z of [-1.32, 1.36]) { k.wheel(x, z, 0.33, 0.22, n); k.arch(Math.sign(x) * 0.876, z, 0.33, n); } for (const s of [-1, 1]) k.box(s * 0.93, 0.92, 0.62, 0.2, 0.13, 0.1, WHITE, 1); k.box(0, 0.3, 2.13, 1.4, 0.2, 0.1, DARK); k.box(0, 0.62, 2.13, 0.72, 0.09, 0.06, DARK);
-  // door gaps, handles, window posts, lamps, number plates
-  if (n > 7) for (const s of [-1, 1]) { const X = s * 0.8745; for (const z of [0.86, -0.28, -1.0]) k.quad([X, 0.4, z], [X, 0.4, z + 0.018], [X, 0.94, z + 0.018], [X, 0.94, z], DARK); for (const z of [-0.12, -0.9]) k.quad([X, 0.8, z], [X, 0.8, z + 0.17], [X, 0.835, z + 0.17], [X, 0.835, z], GREY); k.quad([X, 0.36, 0.95], [X, 0.36, -0.95], [X, 0.42, -0.95], [X, 0.42, 0.95], DARK); k.quad([s * 0.81, 0.98, -0.3], [s * 0.81, 0.98, -0.21], [s * 0.632, 1.42, -0.26], [s * 0.632, 1.42, -0.34], WHITE, 1); k.box(s * 0.64, 0.6, 2.13, 0.38, 0.13, 0.09, [0.62, 0.64, 0.66]); k.box(s * 0.66, 0.7, -2.16, 0.36, 0.12, 0.07, [0.28, 0.012, 0.01]); }
-  k.box(0, 0.38, 2.18, 0.5, 0.11, 0.02, [0.7, 0.7, 0.66]); k.box(0, 0.56, -2.21, 0.5, 0.11, 0.02, [0.7, 0.7, 0.66]); k.quad([-0.95, 0.03, 2.3], [0.95, 0.03, 2.3], [0.95, 0.03, -2.3], [-0.95, 0.03, -2.3], [0.004, 0.004, 0.005]);
-  return crease(k);
-}
-export function van(n = 10) {
-  const k = new Kit();
-  k.side([[-2.6, 0.38], [-2.65, 1.2], [-2.6, 2.2], [1.2, 2.25], [2.0, 1.32], [2.65, 1.12], [2.7, 0.36]], 1.98, 1.84, WHITE, 1, [WHITE, WHITE, WHITE, GLASS, WHITE, DARK, DARK], [1, 1, 1, 0, 1, 0, 0]);
-  for (const s of [-1, 1]) k.quad([s * 0.985, 1.25, 1.75], [s * 0.985, 1.25, 0.75], [s * 0.945, 1.95, 0.75], [s * 0.945, 1.95, 1.25], GLASS); for (const x of [-0.88, 0.88]) for (const z of [-1.7, 1.75]) { k.wheel(x, z, 0.37, 0.24, n); k.arch(Math.sign(x) * 0.995, z, 0.37, n); }
-  k.quad([-1.05, 0.03, 2.8], [1.05, 0.03, 2.8], [1.05, 0.03, -2.8], [-1.05, 0.03, -2.8], [0.004, 0.004, 0.005]); return crease(k);
-}
-export function bus() {
-  const k = new Kit(); k.box(0, 0.36, 0, 2.5, 1.05, 11.4, WHITE, 1); k.box(0, 1.41, 0, 2.5, 1.1, 11.4, GLASS); k.box(0, 2.51, 0, 2.5, 0.5, 11.4, WHITE, 1, { tw: 0.94, td: 0.985 }); k.box(0, 3.0, -2.6, 1.7, 0.24, 2.6, GREY); k.box(0, 3.0, 2.2, 1.5, 0.18, 1.8, GREY);
-  for (let i = -4; i <= 4; i++) for (const s of [-1, 1]) k.box(s * 1.252, 1.41, i * 1.25, 0.03, 1.1, 0.1, WHITE, 1); for (const x of [-1.12, 1.12]) for (const z of [-3.1, 3.4]) k.wheel(x, z, 0.48, 0.3); k.quad([-1.35, 0.03, 5.9], [1.35, 0.03, 5.9], [1.35, 0.03, -5.9], [-1.35, 0.03, -5.9], [0.004, 0.004, 0.005]);
-  return k.geometry();
-}
 /** Material for `dressed` people: the colour of each one is only for the shirt, not for the face. */
 export function folkMaterial() { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint;').replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n  if (abs(aTint - 1.) > .5) vColor.rgb = color.rgb;\n#endif'); }; return m; }
 /** One plain set of clothes, for people without the shader of the streets (life.ts): the optional parts are folded away. */
