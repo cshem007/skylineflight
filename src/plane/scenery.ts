@@ -5,6 +5,7 @@ import { buildCity } from '../citygen';
 import { Sky } from '../sky';
 import { FIELD, RWY } from './field';
 import { van } from '../kit';
+import { loadSurfaces } from '../surface';
 import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from '../capital';
 
 // 40 x 40 km of country: an airfield in the middle, Meridian to the north, the sea to the west, mountains to the east.
@@ -48,7 +49,7 @@ export class Scenery {
   }
   async build(p: (k: number, s: string) => void, info: CapitalInfo | null = null) {
     if (info?.id === 'thimphu') CITY.x = 4500;                                                       // its mountains would stand right in the take-off path
-    if (info) { p(0.03, `Downloading ${info.name}`); const d = await loadCapital(info); cap = await buildCapital(d, this.lite, async k => { p(0.05 + k * 0.1, `Building ${info.name}`); await new Promise(r => setTimeout(r, 0)); }); }
+    if (info) { p(0.03, `Downloading ${info.name}`); const [d] = await Promise.all([loadCapital(info), loadSurfaces(this.lite)]); cap = await buildCapital(d, this.lite, async k => { p(0.05 + k * 0.1, `Building ${info.name}`); await new Promise(r => setTimeout(r, 0)); }); }
     const wait = () => new Promise(r => setTimeout(r, 20)); p(0.15, 'Shaping the land'); await wait(); this.land(); p(0.35, 'Laying the runway'); await wait(); this.airfield(); p(0.5, info ? `Placing ${info.name}` : 'Building Meridian'); await wait(); if (cap) this.capital(cap); else this.city(); p(0.75, 'Planting trees'); await wait(); this.plants(); this.cumulus();
   }
   private land() {

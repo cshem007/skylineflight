@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Small shapes built from coloured triangles: cars, buses and people. Shared by the moving city (life.ts) and the parked cars (citygen.ts).
 export type RGB = [number, number, number];
@@ -30,6 +30,8 @@ export class Kit {
 }
 export const GLASS: RGB = [0.018, 0.026, 0.034], DARK: RGB = [0.02, 0.022, 0.025], WHITE: RGB = [1, 1, 1], GREY: RGB = [0.22, 0.23, 0.24];
 
+/** Car bodies: gentle bends are smooth and mirror the sky, real edges stay sharp. */
+const crease = (k: Kit) => toCreasedNormals(k.geometry(), 0.75);
 export function sedan(n = 10) {
   const k = new Kit();
   k.side([[-2.12, 0.34], [-2.2, 0.72], [-2.05, 0.96], [-1.35, 1.0], [0.85, 0.97], [1.9, 0.8], [2.18, 0.6], [2.14, 0.3]], 1.74, 1.72, WHITE, 1, [DARK], [0]);
@@ -38,26 +40,49 @@ export function sedan(n = 10) {
   // door gaps, handles, window posts, lamps, number plates
   if (n > 7) for (const s of [-1, 1]) { const X = s * 0.8745; for (const z of [0.86, -0.28, -1.0]) k.quad([X, 0.4, z], [X, 0.4, z + 0.018], [X, 0.94, z + 0.018], [X, 0.94, z], DARK); for (const z of [-0.12, -0.9]) k.quad([X, 0.8, z], [X, 0.8, z + 0.17], [X, 0.835, z + 0.17], [X, 0.835, z], GREY); k.quad([X, 0.36, 0.95], [X, 0.36, -0.95], [X, 0.42, -0.95], [X, 0.42, 0.95], DARK); k.quad([s * 0.81, 0.98, -0.3], [s * 0.81, 0.98, -0.21], [s * 0.632, 1.42, -0.26], [s * 0.632, 1.42, -0.34], WHITE, 1); k.box(s * 0.64, 0.6, 2.13, 0.38, 0.13, 0.09, [0.62, 0.64, 0.66]); k.box(s * 0.66, 0.7, -2.16, 0.36, 0.12, 0.07, [0.28, 0.012, 0.01]); }
   k.box(0, 0.38, 2.18, 0.5, 0.11, 0.02, [0.7, 0.7, 0.66]); k.box(0, 0.56, -2.21, 0.5, 0.11, 0.02, [0.7, 0.7, 0.66]); k.quad([-0.95, 0.03, 2.3], [0.95, 0.03, 2.3], [0.95, 0.03, -2.3], [-0.95, 0.03, -2.3], [0.004, 0.004, 0.005]);
-  return k.geometry();
+  return crease(k);
 }
 export function van(n = 10) {
   const k = new Kit();
   k.side([[-2.6, 0.38], [-2.65, 1.2], [-2.6, 2.2], [1.2, 2.25], [2.0, 1.32], [2.65, 1.12], [2.7, 0.36]], 1.98, 1.84, WHITE, 1, [WHITE, WHITE, WHITE, GLASS, WHITE, DARK, DARK], [1, 1, 1, 0, 1, 0, 0]);
   for (const s of [-1, 1]) k.quad([s * 0.985, 1.25, 1.75], [s * 0.985, 1.25, 0.75], [s * 0.945, 1.95, 0.75], [s * 0.945, 1.95, 1.25], GLASS); for (const x of [-0.88, 0.88]) for (const z of [-1.7, 1.75]) { k.wheel(x, z, 0.37, 0.24, n); k.arch(Math.sign(x) * 0.995, z, 0.37, n); }
-  k.quad([-1.05, 0.03, 2.8], [1.05, 0.03, 2.8], [1.05, 0.03, -2.8], [-1.05, 0.03, -2.8], [0.004, 0.004, 0.005]); return k.geometry();
+  k.quad([-1.05, 0.03, 2.8], [1.05, 0.03, 2.8], [1.05, 0.03, -2.8], [-1.05, 0.03, -2.8], [0.004, 0.004, 0.005]); return crease(k);
 }
 export function bus() {
   const k = new Kit(); k.box(0, 0.36, 0, 2.5, 1.05, 11.4, WHITE, 1); k.box(0, 1.41, 0, 2.5, 1.1, 11.4, GLASS); k.box(0, 2.51, 0, 2.5, 0.5, 11.4, WHITE, 1, { tw: 0.94, td: 0.985 }); k.box(0, 3.0, -2.6, 1.7, 0.24, 2.6, GREY); k.box(0, 3.0, 2.2, 1.5, 0.18, 1.8, GREY);
   for (let i = -4; i <= 4; i++) for (const s of [-1, 1]) k.box(s * 1.252, 1.41, i * 1.25, 0.03, 1.1, 0.1, WHITE, 1); for (const x of [-1.12, 1.12]) for (const z of [-3.1, 3.4]) k.wheel(x, z, 0.48, 0.3); k.quad([-1.35, 0.03, 5.9], [1.35, 0.03, 5.9], [1.35, 0.03, -5.9], [-1.35, 0.03, -5.9], [0.004, 0.004, 0.005]);
   return k.geometry();
 }
+/** Material for `dressed` people: the colour of each one is only for the shirt, not for the face. */
+export function folkMaterial() { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint;').replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n  if (abs(aTint - 1.) > .5) vColor.rgb = color.rgb;\n#endif'); }; return m; }
+/** One plain set of clothes, for people without the shader of the streets (life.ts): the optional parts are folded away. */
+export function dressed(g: THREE.BufferGeometry) { const t = g.getAttribute('aTint'), c = g.getAttribute('color'), p = g.getAttribute('position'); for (let i = 0; i < t.count; i++) { const k = t.getX(i), q = k === 2 ? [0.035, 0.045, 0.075] : k === 3 ? [0.52, 0.33, 0.23] : k === 4 ? [0.05, 0.035, 0.025] : null; if (q) c.setXYZ(i, c.getX(i) * q[0], c.getY(i) * q[1], c.getZ(i) * q[2]); if (k > 4) p.setXYZ(i, 0, 1.2, 0); } return g; }
+/** A person walking along +z. The second number of `tint` picks who wears what: 1 shirt or coat, 2 trousers, 3 skin, 4 hair,
+ *  5 long hair, 6 backpack, 7 open coat, 8 cap. Parts 5 to 8 are only there for some people (life.ts decides per person). */
 export function person(n = 7) {
-  const k = new Kit(), skin: RGB = [0.52, 0.33, 0.23], leg: RGB = [0.035, 0.045, 0.075], shoe: RGB = [0.02, 0.02, 0.02], hair: RGB = [0.05, 0.035, 0.025];
+  const k = new Kit(), skin: RGB = [1, 1, 1], shoe: RGB = [0.028, 0.026, 0.026], sole: RGB = [0.42, 0.41, 0.39], fine = n > 6, O: [number, number] = [0, 0];
   for (const s of [-1, 1]) {
-    const L: [number, number] = [s * 0.55, 0.86], A: [number, number] = [-s * 0.5, 1.38]; k.limb(s * 0.088, 0, [[0.07, 0.048, 0.055], [0.3, 0.058, 0.066], [0.48, 0.06, 0.068], [0.86, 0.086, 0.1]], leg, 0, L, n); k.limb(s * 0.088, 0.045, [[0, 0.05, 0.13], [0.05, 0.048, 0.125], [0.095, 0.036, 0.07]], shoe, 0, L, n);
-    k.limb(s * 0.218, 0, [[0.86, 0.034, 0.038], [1.12, 0.044, 0.05], [1.36, 0.054, 0.062], [1.43, 0.03, 0.036]], WHITE, 1, A, n); k.limb(s * 0.218, 0.01, [[0.74, 0.022, 0.034], [0.8, 0.032, 0.044], [0.87, 0.027, 0.032]], skin, 0, A, n);
+    const L: [number, number] = [s * 0.55, 0.88], A: [number, number] = [-s * 0.5, 1.4];
+    k.limb(s * 0.088, 0, [[0.075, 0.05, 0.058], [0.11, 0.054, 0.062], [0.3, 0.056, 0.066], [0.46, 0.062, 0.07], [0.52, 0.066, 0.076], [0.7, 0.078, 0.09], [0.88, 0.088, 0.104]], WHITE, 2, L, n);
+    k.limb(s * 0.09, 0.05, [[0.018, 0.05, 0.135], [0.05, 0.05, 0.132], [0.075, 0.044, 0.105], [0.11, 0.036, 0.062]], shoe, 0, L, n); if (fine) k.limb(s * 0.09, 0.05, [[0, 0.052, 0.138], [0.022, 0.053, 0.139]], sole, 0, L, n);
+    k.limb(s * 0.222, 0, [[0.87, 0.036, 0.04], [1.0, 0.04, 0.045], [1.13, 0.045, 0.05], [1.28, 0.051, 0.058], [1.355, 0.053, 0.062], [1.4, 0.043, 0.052], [1.422, 0.02, 0.026]], WHITE, 1, A, n); k.limb(s * 0.222, 0.012, [[0.7, 0.016, 0.026], [0.74, 0.022, 0.036], [0.8, 0.026, 0.042], [0.84, 0.024, 0.03], [0.88, 0.024, 0.027]], skin, 3, A, n);
+    if (fine) k.limb(s * 0.2, 0.042, [[0.77, 0.012, 0.012], [0.82, 0.013, 0.013]], skin, 3, A, 5);
   }
-  k.limb(0, 0, [[0.82, 0.15, 0.105], [0.98, 0.148, 0.1], [1.2, 0.178, 0.118], [1.36, 0.19, 0.11], [1.45, 0.11, 0.075], [1.47, 0.05, 0.05]], WHITE, 1, [0, 0], n + 2); k.limb(0, 0.004, [[1.44, 0.048, 0.05], [1.54, 0.046, 0.05]], skin, 0, [0, 0], n);
-  k.limb(0, 0.012, [[1.5, 0.042, 0.05], [1.545, 0.068, 0.083], [1.62, 0.079, 0.1], [1.69, 0.076, 0.096], [1.74, 0.05, 0.06]], skin, 0, [0, 0], n + 1); k.limb(0, -0.012, [[1.6, 0.074, 0.09], [1.67, 0.087, 0.1], [1.73, 0.074, 0.088], [1.77, 0.03, 0.04]], hair, 0, [0, 0], n + 1);
+  k.limb(0, 0, [[0.86, 0.155, 0.112], [0.9, 0.158, 0.114], [0.99, 0.147, 0.102], [1.1, 0.152, 0.102], [1.24, 0.182, 0.118], [1.34, 0.2, 0.115], [1.395, 0.192, 0.1], [1.43, 0.14, 0.084], [1.452, 0.09, 0.07], [1.475, 0.056, 0.056]], WHITE, 1, O, n + 3);
+  k.limb(0, 0.004, [[1.44, 0.047, 0.05], [1.55, 0.044, 0.05]], skin, 3, O, n);
+  // head: chin, cheeks, brow; then the face
+  k.limb(0, 0.014, [[1.505, 0.026, 0.034], [1.522, 0.046, 0.066], [1.555, 0.062, 0.082], [1.6, 0.073, 0.094], [1.65, 0.076, 0.098], [1.7, 0.071, 0.092], [1.745, 0.046, 0.06]], skin, 3, O, n + 3);
+  k.limb(0, -0.014, [[1.585, 0.068, 0.082], [1.64, 0.083, 0.094], [1.69, 0.086, 0.106], [1.706, 0.084, 0.122], [1.735, 0.076, 0.112], [1.768, 0.046, 0.07], [1.777, 0.012, 0.02]], WHITE, 4, O, n + 3);
+  if (fine) {
+    const q = (x: number, y: number, z: number, w: number, h: number, c: RGB, t = 0) => k.quad([x - w, y - h, z], [x + w, y - h, z], [x + w, y + h, z], [x - w, y + h, z], c, t);
+    for (const s of [-1, 1]) { q(s * 0.03, 1.638, 0.107, 0.0135, 0.0065, [0.75, 0.74, 0.72]); q(s * 0.03, 1.638, 0.1085, 0.006, 0.0065, [0.03, 0.022, 0.018]); q(s * 0.031, 1.658, 0.109, 0.017, 0.0035, WHITE, 4); k.limb(s * 0.079, 0.006, [[1.605, 0.007, 0.012], [1.635, 0.01, 0.018], [1.655, 0.006, 0.012]], skin, 3, O, 5); }
+    k.tri([-0.012, 1.594, 0.112], [0.012, 1.594, 0.112], [0, 1.6, 0.132], skin, 3); k.tri([-0.012, 1.594, 0.112], [0, 1.6, 0.132], [0, 1.645, 0.112], skin, 3); k.tri([0.012, 1.594, 0.112], [0, 1.645, 0.112], [0, 1.6, 0.132], skin, 3); q(0, 1.565, 0.1045, 0.02, 0.0045, [0.3, 0.1, 0.085]);
+    // belt, zip and collar
+    k.limb(0, 0, [[0.9, 0.161, 0.117], [0.925, 0.158, 0.114]], [0.05, 0.035, 0.025], 0, O, n + 3); k.quad([-0.005, 0.95, 0.108], [0.005, 0.95, 0.108], [0.005, 1.4, 0.113], [-0.005, 1.4, 0.113], [0.35, 0.35, 0.36]); k.limb(0, 0, [[1.44, 0.078, 0.074], [1.485, 0.066, 0.068]], [0.8, 0.8, 0.8], 1, O, n + 1);
+    k.limb(0, -0.045, [[1.36, 0.05, 0.035], [1.45, 0.082, 0.05], [1.56, 0.09, 0.066], [1.66, 0.09, 0.075], [1.72, 0.07, 0.06]], WHITE, 5, O, n);
+    k.box(0, 1.03, -0.175, 0.29, 0.38, 0.14, [0.1, 0.11, 0.13], 6, { tw: 0.82, td: 0.75 }); k.box(0, 1.07, -0.255, 0.2, 0.17, 0.04, [0.16, 0.17, 0.2], 6); for (const s of [-1, 1]) k.quad([s * 0.11 - 0.018, 1.05, 0.121], [s * 0.11 + 0.018, 1.05, 0.121], [s * 0.1 + 0.018, 1.43, 0.1], [s * 0.1 - 0.018, 1.43, 0.1], [0.1, 0.11, 0.13], 6);
+    k.limb(0, -0.004, [[0.7, 0.198, 0.222], [0.73, 0.197, 0.218], [0.82, 0.184, 0.172], [0.93, 0.166, 0.121]], WHITE, 7, O, n + 3);
+    k.limb(0, -0.006, [[1.675, 0.092, 0.107], [1.73, 0.086, 0.1], [1.775, 0.055, 0.066], [1.785, 0.01, 0.012]], WHITE, 8, O, n + 3); k.quad([-0.07, 1.684, 0.085], [0.07, 1.684, 0.085], [0.05, 1.672, 0.175], [-0.05, 1.672, 0.175], WHITE, 8);
+  }
   return k.smooth();
 }

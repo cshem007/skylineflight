@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { Sky } from './sky';
 import { buildCity } from './citygen';
+import { loadSurfaces } from './surface';
 import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from './capital';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -49,7 +50,7 @@ export class World {
   async load(onProgress: (p: number, msg: string) => void, custom?: CustomWorld, cap?: CapitalInfo | null, lite = false) {
     if (custom) cap = null; this.custom = !!custom; this.original = !custom && !cap;
     onProgress(0.05, 'Starting physics');
-    await RAPIER.init();
+    await Promise.all([RAPIER.init(), loadSurfaces(lite)]);
     this.physics = new RAPIER.World({ x: 0, y: 0, z: 0 }); // gravity handled by the flight model
     this.physics.timestep = 1 / 120;
 
@@ -243,8 +244,8 @@ export class World {
       this.envLevel = 0.35 + 0.65 * day; this.onEnv();
     }
     if (this.rich) this.scene.environment = this.envTex; this.scene.environmentIntensity = 0.8 + 0.45 * day;
-    this.sun.intensity = (0.5 + 1.95 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xffffff).lerp(new THREE.Color(0xffb27a), dusk);
-    this.hemi.intensity = (1.25 + 0.52 * day) * (this.rich ? 0.8 : 1); this.hemi.color.set(0x8ea6d8).lerp(new THREE.Color(0xbfd8ff), day); this.hemi.groundColor.set(0x4a3d30).lerp(new THREE.Color(0x8d8576), day);      // streets throw light back up: walls in shade are not black by day
+    this.sun.intensity = (0.5 + 1.95 * day) * (w === 'clear' ? 1 : w === 'overcast' ? 0.45 : 0.3); this.sun.color.set(0xfff1dc).lerp(new THREE.Color(0xffb27a), dusk);
+    this.hemi.intensity = (1.25 + 0.52 * day) * (this.rich ? 0.8 : 1); this.hemi.color.set(0x8ea6d8).lerp(new THREE.Color(0xdde6f0), day); this.hemi.groundColor.set(0x4a3d30).lerp(new THREE.Color(0x8d8576), day);      // streets throw light back up: walls in shade are not black by day
     this.groundMat.color.setHex(0x2b2f34).lerp(new THREE.Color(0x70757a), day);
     for (const m of this.night) m.emissiveIntensity = 1.15 * (1 - day) + 0.03; this.dark = 1 - day;
   }

@@ -50,5 +50,3 @@ fs=ov.files(t)
 with ThreadPoolExecutor(12) as ex: R=list(ex.map(one,fs))
 json.dump(R,open(f'data/index_{t}.json','w'))
 print(t,len(R),'footer total MB',sum(r[5] for r in R)/1e6,'read',ov.BYTES[0]/1e6)
-for q,(x,y) in dict(paris=(2.3488,48.8534),nairobi=(36.8233,-1.2864),thimphu=(89.639,27.4728)).items():
-    d=sorted((abs((r[1]+r[3])/2-x)+abs((r[2]+r[4])/2-y),i,[round(v,1) for v in r[1:5]]) for i,r in enumerate(R))[:6];print(q,d)

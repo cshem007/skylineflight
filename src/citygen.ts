@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { crown, leafMaterial } from './foliage';
 import { sedan, van } from './kit';
+import { SURF, surface } from './surface';
 
 // Meridian: an original city generated in code. No downloaded models or textures, so it has no third-party licence.
 // 7 x 7 blocks (about 730 x 730 m) in real metres, centred on the origin, streets at y = 0. Deterministic: the same city every time.
@@ -19,11 +20,11 @@ function tex(w: number, h: number, draw: (g: G2) => void, srgb = true) { const c
 function speckle(g: G2, w: number, h: number, a: number, n: number) { for (let i = 0; i < n; i++) { const s = rr(1, 4); g.fillStyle = rnd() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.7})`; g.fillRect(rnd() * w, rnd() * h, s, s); } }
 interface Style { wall: string; wall2: string; frame: string; win: [number, number, number, number]; mull: number; glass: [string, string]; lit: number; extra?: (g: G2, s: number) => void }
 const STYLES: Record<string, Style> = {   // win = x, y, w, h of the window inside a 4 x 4 m bay
-  glass: { wall: '#3c4c5a', wall2: '#33424f', frame: '#8b9aa6', win: [0.02, 0.05, 0.96, 0.78], mull: 3, glass: ['#6f93ac', '#2e4a60'], lit: 0.4 },
-  brick: { wall: '#8a4b38', wall2: '#7a4030', frame: '#d8cfc0', win: [0.26, 0.2, 0.48, 0.56], mull: 2, glass: ['#6d8496', '#27343e'], lit: 0.34, extra: (g, s) => { g.strokeStyle = 'rgba(30,10,5,.28)'; g.lineWidth = 1; for (let y = 0; y < s * 8; y += 5) { g.beginPath(); g.moveTo(0, y); g.lineTo(s * 8, y); g.stroke(); for (let x = (y / 5 % 2) * 6; x < s * 8; x += 12) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 5); g.stroke(); } } } },
+  glass: { wall: '#3c4c5a', wall2: '#33424f', frame: '#8b9aa6', win: [0.02, 0.05, 0.96, 0.78], mull: 3, glass: ['#8399a6', '#33444f'], lit: 0.4 },
+  brick: { wall: '#8a4b38', wall2: '#7a4030', frame: '#d8cfc0', win: [0.26, 0.2, 0.48, 0.56], mull: 2, glass: ['#6d8496', '#27343e'], lit: 0.34 },
   concrete: { wall: '#a8a49b', wall2: '#96928a', frame: '#4e5257', win: [0.1, 0.24, 0.8, 0.48], mull: 3, glass: ['#7f97a6', '#2a3a45'], lit: 0.38 },
   stucco: { wall: '#d6c8ae', wall2: '#c9ba9e', frame: '#f1ece2', win: [0.3, 0.12, 0.4, 0.68], mull: 2, glass: ['#7b909e', '#2b3942'], lit: 0.36 },
-  panel: { wall: '#c3c9cd', wall2: '#5b6670', frame: '#2c3238', win: [0.06, 0.16, 0.88, 0.62], mull: 4, glass: ['#86a5b8', '#31495a'], lit: 0.44 }
+  panel: { wall: '#c3c9cd', wall2: '#5b6670', frame: '#2c3238', win: [0.06, 0.16, 0.88, 0.62], mull: 4, glass: ['#8c9fa9', '#35454f'], lit: 0.44 }
 };
 function facade(name: string): THREE.MeshStandardMaterial {
   const st = STYLES[name], S = 128, lit: boolean[] = Array.from({ length: 64 }, () => rnd() < st.lit), tone = Array.from({ length: 64 }, () => rnd());
@@ -41,7 +42,7 @@ function facade(name: string): THREE.MeshStandardMaterial {
   });
   const em = tex(512, 512, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512); each(g, 64, (x, y, w, h, i) => { if (!lit[i]) return; const gr = g.createLinearGradient(x, y, x, y + h); const c = tone[i] < 0.25 ? '190,215,255' : tone[i] < 0.7 ? '255,206,140' : '255,226,180'; gr.addColorStop(0, `rgba(${c},${0.55 + tone[i] * 0.45})`); gr.addColorStop(1, `rgba(${c},${0.3 + tone[i] * 0.3})`); g.fillStyle = gr; g.fillRect(x, y, w, h); }); });
   const rough = tex(512, 512, g => { g.fillStyle = '#00dd00'; g.fillRect(0, 0, 512, 512); each(g, 64, (x, y, w, h) => { g.fillStyle = '#002200'; g.fillRect(x, y, w, h); }); }, false);
-  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: em, emissive: 0xffffff, emissiveIntensity: 0, roughnessMap: rough, roughness: 1, metalness: 0, vertexColors: true }); m.name = 'bld_' + name; return m;
+  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: em, emissive: 0xffffff, emissiveIntensity: 0, roughnessMap: rough, roughness: 1, metalness: 0, vertexColors: true }); m.name = 'bld_' + name; const [layer, size, strength] = ({ brick: [SURF.brick, 1.15, 1], stucco: [SURF.plaster, 2.4, 1], concrete: [SURF.concrete, 4, 1], panel: [SURF.concrete, 4, 0.5], glass: [SURF.concrete, 4, 0.25] } as Record<string, number[]>)[name]; return surface(m, { layer, size, strength, windows: 8, room: name !== 'glass' });
 }
 function materials() {
   const M: Record<string, THREE.MeshStandardMaterial> = {}, plain = (name: string, o: THREE.MeshStandardMaterialParameters) => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...o }); m.name = name; return M[name] = m; };
@@ -49,7 +50,7 @@ function materials() {
   const asphalt = (g: G2) => { g.fillStyle = '#3a3d41'; g.fillRect(0, 0, 512, 512); speckle(g, 512, 512, 0.06, 5000); g.strokeStyle = 'rgba(20,20,22,.5)'; g.lineWidth = 2; for (let i = 0; i < 5; i++) { g.beginPath(); let x = rnd() * 512, y = rnd() * 512; g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x += rr(-50, 50), y += rr(-50, 50)); g.stroke(); } g.fillStyle = 'rgba(0,0,0,.10)'; for (const x of [96, 176, 316, 396]) g.fillRect(x, 0, 28, 512); };
   plain('road', { map: tex(512, 512, g => { asphalt(g); g.fillStyle = '#d9a92e'; g.fillRect(250, 0, 4, 512); g.fillRect(259, 0, 4, 512); g.fillStyle = 'rgba(235,235,230,.85)'; for (let y = 0; y < 512; y += 171) { g.fillRect(142, y, 5, 90); g.fillRect(366, y, 5, 90); } g.fillRect(34, 0, 4, 512); g.fillRect(474, 0, 4, 512); g.fillStyle = 'rgba(16,17,19,.55)'; g.fillRect(292, 300, 62, 96); g.fillStyle = '#24272a'; g.beginPath(); g.arc(196, 140, 13, 0, 7); g.fill(); g.strokeStyle = '#575c61'; g.lineWidth = 2; g.beginPath(); g.arc(196, 140, 10, 0, 7); g.stroke(); g.fillStyle = '#1c1e20'; for (const x of [24, 480]) g.fillRect(x, 250, 9, 26); }) });
   plain('cross', { map: tex(512, 512, g => { asphalt(g); g.fillStyle = 'rgba(235,235,230,.85)'; for (let i = 0; i < 12; i++) { const a = 44 + i * 36; g.fillRect(a, 14, 20, 74); g.fillRect(a, 424, 20, 74); g.fillRect(14, a, 74, 20); g.fillRect(424, a, 74, 20); } }) });
-  plain('walk', { map: tex(256, 256, g => { g.fillStyle = '#a7a49d'; g.fillRect(0, 0, 256, 256); speckle(g, 256, 256, 0.05, 1500); g.strokeStyle = 'rgba(40,40,40,.35)'; g.lineWidth = 2; for (let i = 0; i <= 256; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); } }) });
+  plain('walk', { map: tex(256, 256, g => { g.fillStyle = '#8f8c84'; g.fillRect(0, 0, 256, 256); speckle(g, 256, 256, 0.03, 900); g.strokeStyle = 'rgba(40,40,40,.06)'; g.lineWidth = 2; for (let i = 0; i <= 256; i += 128) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); } }) });
   plain('grass', { map: tex(256, 256, g => { g.fillStyle = '#5a7a3c'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 9000; i++) { g.fillStyle = pick(['rgba(40,70,25,.35)', 'rgba(130,160,80,.25)', 'rgba(90,120,55,.35)']); g.fillRect(rnd() * 256, rnd() * 256, 1.5, rr(2, 6)); } }), roughness: 1 });
   plain('roof', { map: tex(256, 256, g => { g.fillStyle = '#7d7b76'; g.fillRect(0, 0, 256, 256); speckle(g, 256, 256, 0.09, 6000); g.strokeStyle = 'rgba(0,0,0,.16)'; for (let i = 0; i < 256; i += 85) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke(); } }), roughness: 1 });
   const shopEm: [number, number, number, number, string][] = [];
@@ -61,6 +62,11 @@ function materials() {
   // light pools under the street lamps: glow added on top of the ground, off by day
   { const m = plain('pool', { color: 0x000000, roughness: 1, emissive: 0xffc98a, emissiveIntensity: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, emissiveMap: tex(128, 128, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128); const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, '#8a8a8a'); r.addColorStop(0.35, '#4a4a4a'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }) }); m.envMapIntensity = 0; m.fog = false; }
   plain('court', { map: tex(512, 512, g => { g.fillStyle = '#4f8a3a'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 8; i += 2) { g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(0, i * 64, 512, 64); } g.strokeStyle = '#f2f2ee'; g.lineWidth = 4; g.strokeRect(22, 22, 468, 468); g.beginPath(); g.moveTo(22, 256); g.lineTo(490, 256); g.stroke(); g.beginPath(); g.arc(256, 256, 60, 0, 7); g.stroke(); g.strokeRect(150, 22, 212, 74); g.strokeRect(150, 416, 212, 74); }) });
+  // photographed surfaces on top of the drawn pictures
+  const sf = (k: string, layer: number, size: number, strength = 0.9, pick = '') => surface(M[k], { layer, size, strength, pick });
+  plain('bark', {}); plain('tiles', { roughness: 0.8 });
+  sf('road', SURF.asphalt, 3.2, 0.9); sf('cross', SURF.asphalt, 3.2, 0.9); sf('walk', SURF.paving, 2.4, 1); sf('grass', SURF.grass, 2.6, 1); sf('court', SURF.grass, 2.2, 0.7); sf('roof', SURF.roof, 2.6, 0.9); sf('cement', SURF.concrete, 3.4, 0.9); sf('bark', SURF.bark, 0.9, 1); sf('tiles', SURF.slate, 1.5, 1, '{ if (vColor.r > vColor.b * 2.) { sfL = 8.; sfS = 2.2; } }');
+  sf('paint', SURF.plaster, 2.4, 0.6, '{ float b = smoothstep(1.7, 2.6, vColor.r / max(vColor.b, .01)) * (1. - smoothstep(.3, .36, dot(vColor.rgb, vec3(.21, .72, .07)))); if (b > .5) { sfL = 5.; sfS = 1.15; sfK = 1.; } }');
   return M;
 }
 
@@ -101,11 +107,11 @@ function rod(mat: string, a: V, b: V, r: number, col: RGB = W) {
 /* ---------- props ---------- */
 /** Tree crown: the core is solid, the leaves around it are only picture. lod 1 = small or far. */
 function blob(x: number, y: number, z: number, r: number, ry: number, col: RGB, lod = 0) {
-  const { core, cards } = crown(lod ? 0 : 1, lod ? (thin ? 4 : 10) : thin ? 11 : 30, x * 13.7 + z * 3.1 + y); for (const [mat, q] of [['leaf', core], ['leaves', cards]] as const) { const k = bin(mat, x, z), o = k.p.length / 3; for (let i = 0; i < q.s.length; i++) { k.p.push(x + q.p[i * 3] * r, y + q.p[i * 3 + 1] * ry, z + q.p[i * 3 + 2] * r); k.n.push(q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]); const s = q.s[i]; k.c.push(col[0] * s, col[1] * s, col[2] * s); k.u.push(q.u[i * 2], q.u[i * 2 + 1]); k.i.push(o + i); } }
+  const { core, cards } = crown(lod ? 0 : 1, lod ? (thin ? 6 : 16) : thin ? 14 : 44, x * 13.7 + z * 3.1 + y); for (const [mat, q] of [['leaf', core], ['leaves', cards]] as const) { const k = bin(mat, x, z), o = k.p.length / 3; for (let i = 0; i < q.s.length; i++) { k.p.push(x + q.p[i * 3] * r, y + q.p[i * 3 + 1] * ry, z + q.p[i * 3 + 2] * r); k.n.push(q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]); const s = q.s[i]; k.c.push(col[0] * s, col[1] * s, col[2] * s); k.u.push(q.u[i * 2], q.u[i * 2 + 1]); k.i.push(o + i); } }
 }
 const DARK = hex(0x11161a);
 const LEAF = [0x4f7a35, 0x5d8a3c, 0x3f6b33, 0x7a8f3a, 0xa8762e].map(hex), BARK = hex(0x5a4634);
-function tree(x: number, z: number, y = CURB, s = rr(0.8, 1.3)) { const h = 2.6 * s, c = LEAF[rnd() < 0.9 ? ri(0, 3) : 4]; cyl('paint', x, y, z, 0.2 * s, 0.13 * s, h, BARK, 6, false); blob(x, y + h + 1.5 * s, z, 2.1 * s, 2.0 * s, c); blob(x + rr(-1, 1) * s, y + h + 0.6 * s, z + rr(-1, 1) * s, 1.4 * s, 1.1 * s, c, 1); }
+function tree(x: number, z: number, y = CURB, s = rr(0.8, 1.3)) { const h = 2.6 * s, c = LEAF[rnd() < 0.9 ? ri(0, 3) : 4]; cyl('bark', x, y, z, 0.3 * s, 0.19 * s, 0.5 * s, BARK, 9, false); cyl('bark', x, y + 0.5 * s, z, 0.19 * s, 0.13 * s, h - 0.5 * s, BARK, 9, false); blob(x, y + h + 1.5 * s, z, 2.1 * s, 2.0 * s, c); blob(x + rr(-1, 1) * s, y + h + 0.6 * s, z + rr(-1, 1) * s, 1.4 * s, 1.1 * s, c, 1); }
 const CAR = [0xb8bec4, 0x1c1f23, 0x7c1f1c, 0x24466e, 0xd8d6cf, 0x5c6066, 0x2f4d3a, 0xc4882a].map(hex);
 const parked: { p: ArrayLike<number>; n: ArrayLike<number>; c: ArrayLike<number>; t: ArrayLike<number> }[] = [];
 function car(x: number, z: number, alongX: boolean, y = 0) {
@@ -143,7 +149,7 @@ function tower(x: number, z: number, w: number, h: number, st: string) {
 const HOUSE = [0xe2d8c5, 0xc9b79a, 0xb7c3c6, 0xd9c3b0, 0xa6573f, 0xeae7df].map(hex), TILEC = [0x7a3b2c, 0x4a4f56, 0x5d4636].map(hex);
 function house(x: number, z: number, face: number) {
   const w = rr(9, 12), d = rr(8, 10), h = 5.6, c = pick(HOUSE), r = pick(TILEC), y = CURB, t = y + h, e = 0.6, pk = t + 3, x0 = x - w / 2 - e, x1 = x + w / 2 + e, z0 = z - d / 2 - e, z1 = z + d / 2 + e, at: [number, number] = [x, z];
-  box('paint', x, y, z, w, h, d, c, { top: null }); quad('paint', [x0, t - 0.2, z1], [x1, t - 0.2, z1], [x1, pk, z], [x0, pk, z], [0, 0, 1, 0, 1, 1, 0, 1], r, at); quad('paint', [x1, t - 0.2, z0], [x0, t - 0.2, z0], [x0, pk, z], [x1, pk, z], [0, 0, 1, 0, 1, 1, 0, 1], r, at);
+  box('paint', x, y, z, w, h, d, c, { top: null }); quad('tiles', [x0, t - 0.2, z1], [x1, t - 0.2, z1], [x1, pk, z], [x0, pk, z], [0, 0, 1, 0, 1, 1, 0, 1], r, at); quad('tiles', [x1, t - 0.2, z0], [x0, t - 0.2, z0], [x0, pk, z], [x1, pk, z], [0, 0, 1, 0, 1, 1, 0, 1], r, at);
   for (const s of [-1, 1]) { const gx = x + s * w / 2, p: V[] = [[gx, t, z + s * d / 2], [gx, t, z - s * d / 2], [gx, pk - 0.2, z], [gx, pk - 0.2, z]]; quad('paint', p[0], p[1], p[2], p[3], [0, 0, 1, 0, 1, 1, 0, 1], c, at); }
   for (const s of [-1, 1]) for (const fy of [0.9, 3.5]) for (const o of [-0.28, 0.28]) { if (fy < 1 && s === face && o > 0) { box('paint', x + o * w, y, z + s * d / 2, 1.1, 2.2, 0.12, pick(TILEC)); continue; } box('paint', x + o * w, y + fy - 0.1, z + s * d / 2, 1.9, 1.5, 0.1, hex(0xf2efe8)); box('lamp', x + o * w, y + fy, z + s * d / 2, 1.6, 1.25, 0.16, rnd() < 0.6 ? hex(0x9db3c0) : hex(0x2c3a44)); }
   box('paint', x - w * 0.28, t + 1, z - 1.2, 0.8, 2.8, 0.8, hex(0x7a4636));
@@ -221,7 +227,7 @@ function decor(lite: boolean) {
   // along every street, both pavements
   for (let a = 0; a <= N; a++) for (let b = 0; b < N; b++) for (const sd of [-1, 1]) for (const ax of [0, 1]) {
     const bi = sd > 0 ? a : a - 1; if (bi < 0 || bi >= N) continue; const k = ax ? kind(b, bi) : kind(bi, b); if ('IWC'.includes(k)) continue; const s = L[b] + e, len = P - ROAD, off = L[a] + sd * (e + 0.95), at = (q: number, o = 0): [number, number] => ax ? [s + len * q, off + sd * o] : [off + sd * o, s + len * q], stop = k !== 'R' && rnd() < 0.24;
-    for (const q of lite ? [0.33, 0.62, 0.9] : [0.09, 0.33, 0.46, 0.62, 0.9]) { if (stop && q === 0.46 || rnd() < 0.1) continue; const [x, z] = at(q); flat('roof', x - 0.7, z - 0.7, x + 0.7, z + 0.7, CURB + 0.02, 2, [0.42, 0.32, 0.24]); const t = rr(0.8, 1.12), h = 2.7 * t, c = LEAF[ri(0, 3)]; cyl('paint', x, CURB, z, 0.14, 0.09, h, BARK, 5, false); blob(x, CURB + h + 1.3 * t, z, 1.7 * t, 1.8 * t, c, lite ? 1 : 0); if (!lite) blob(x + 0.5, CURB + h + 2.3 * t, z - 0.4, 1.1 * t, 1.1 * t, c, 1); }
+    for (const q of lite ? [0.33, 0.62, 0.9] : [0.09, 0.33, 0.46, 0.62, 0.9]) { if (stop && q === 0.46 || rnd() < 0.1) continue; const [x, z] = at(q); flat('roof', x - 0.7, z - 0.7, x + 0.7, z + 0.7, CURB + 0.02, 2, [0.42, 0.32, 0.24]); const t = rr(0.8, 1.12), h = 2.7 * t, c = LEAF[ri(0, 3)]; cyl('bark', x, CURB, z, 0.16, 0.1, h, BARK, 8, false); blob(x, CURB + h + 1.3 * t, z, 1.7 * t, 1.8 * t, c, lite ? 1 : 0); if (!lite) blob(x + 0.5, CURB + h + 2.3 * t, z - 0.4, 1.1 * t, 1.1 * t, c, 1); }
     if (stop) { const [x, z] = at(0.46, 0.7), l = 4.4, w = (v: number, u: number): [number, number] => ax ? [x + v, z + sd * u] : [x + sd * u, z + v]; for (const v of [-l / 2, l / 2]) { const [px, pz] = w(v, 0.7); box('metal', px, CURB, pz, 0.09, 2.5, 0.09, g); } const [rx, rz] = w(0, 0.1); box('metal', rx, CURB + 2.5, rz, ax ? l + 0.5 : 1.8, 0.1, ax ? 1.8 : l + 0.5, g, { under: true }); const [bx, bz] = w(0, 0.55); box('paint', bx, CURB + 0.42, bz, ax ? 2.8 : 0.4, 0.07, ax ? 0.4 : 2.8, wood, { under: true }); const [qx, qz] = w(l / 2 + 0.1, 0.05); ad(ri(0, 7), qx, CURB + 1.35, qz, ax ? 0 : 1, ax ? 1 : 0, 1.25, 1.9); }
     else if (k !== 'R') { const [x, z] = at(0.525, 1.15); box('paint', x, CURB + 0.4, z, ax ? 1.8 : 0.45, 0.07, ax ? 0.45 : 1.8, wood, { under: true }); for (const v of [-0.7, 0.7]) box('metal', x + (ax ? v : 0), CURB, z + (ax ? 0 : v), 0.12, 0.4, 0.12, g); const [tx, tz] = at(0.57, 0.6); cyl('metal', tx, CURB, tz, 0.24, 0.28, 0.85, hex(0x24524a), 8); }
   }

@@ -17,15 +17,27 @@ function boat() { const k = new Kit(); k.side([[-9, 0.1], [-9.2, 1.5], [8.6, 1.9
 function material(time: { value: number }, mode: '' | 'walk' | 'flap', o: THREE.MeshStandardMaterialParameters = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide, ...o });
   m.onBeforeCompile = s => {
-    s.uniforms.uTime = time; let v = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint; attribute vec2 aSwing; attribute float aPhase; uniform float uTime;');
-    v = v.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n vColor.xyz = color.xyz * mix(vec3(1.), instanceColor.xyz, aTint);\n#endif');
-    if (mode === 'walk') v = v.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float an = sin(uTime * 6.4 + aPhase) * aSwing.x, sy = transformed.y - aSwing.y; if (aSwing.y > 0.) { transformed.y = aSwing.y + sy * cos(an) - transformed.z * sin(an); transformed.z = sy * sin(an) + transformed.z * cos(an); } transformed.y += abs(cos(uTime * 6.4 + aPhase)) * .035; }');
+    s.uniforms.uTime = time; let v = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint; attribute vec2 aSwing; attribute float aPhase; attribute float aId; uniform float uTime;');
+    if (mode !== 'walk') v = v.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n vColor.xyz = color.xyz * mix(vec3(1.), instanceColor.xyz, aTint);\n#endif');
+    if (mode === 'walk') v = v.replace('#include <color_vertex>', `#include <color_vertex>
+    { float id = fract(aId * 7.31), w2 = fract(aId * 3.17), w3 = fract(aId * 5.77); int part = int(aTint + .5);
+      vec3 skin = id < .3 ? vec3(.62, .4, .29) : id < .55 ? vec3(.5, .3, .2) : id < .75 ? vec3(.33, .18, .11) : id < .9 ? vec3(.16, .085, .055) : vec3(.68, .47, .36);
+      vec3 hair = id > .55 && id < .9 ? vec3(.012, .01, .009) : w2 < .35 ? vec3(.03, .018, .012) : w2 < .6 ? vec3(.09, .05, .028) : w2 < .75 ? vec3(.36, .22, .1) : w2 < .86 ? vec3(.32, .31, .3) : vec3(.02, .014, .012);
+      vec3 legs = w3 < .35 ? vec3(.03, .05, .11) : w3 < .55 ? vec3(.022, .022, .026) : w3 < .7 ? vec3(.24, .19, .12) : w3 < .85 ? vec3(.1, .13, .19) : vec3(.08, .085, .07);
+      vec3 coat = vec3(1.);
+      #ifdef USE_INSTANCING_COLOR
+        coat = instanceColor.xyz;
+      #endif
+      vColor.xyz = color.xyz * (part == 1 || part == 7 || part == 6 && w3 > .5 ? coat : part == 2 ? legs : part == 3 ? skin : part == 4 || part == 5 ? hair : part == 8 ? coat.zxy * .8 : vec3(1.)); }`).replace('#include <begin_vertex>', `#include <begin_vertex>
+    { float id = fract(aId * 7.31), w2 = fract(aId * 3.17), w3 = fract(aId * 5.77); int part = int(aTint + .5);
+      if (part == 5 && fract(aId * 11.3) < .5 || part == 6 && w3 < .68 || part == 7 && fract(aId * 13.7) < .72 || part == 8 && (w2 < .82 || fract(aId * 11.3) > .5)) transformed = vec3(0., 1.2, 0.);
+      if (part == 7) transformed.z += sin(uTime * 6.4 + aPhase) * .03 * (1.4 - transformed.y); transformed *= .93 + id * .12; }`).replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float an = sin(uTime * 6.4 + aPhase) * aSwing.x, sy = transformed.y - aSwing.y; if (aSwing.y > 0.) { transformed.y = aSwing.y + sy * cos(an) - transformed.z * sin(an); transformed.z = sy * sin(an) + transformed.z * cos(an); } transformed.y += abs(cos(uTime * 6.4 + aPhase)) * .035; }');
     if (mode === 'flap') v = v.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float g = smoothstep(-.35, .35, sin(uTime * .7 + aPhase)); transformed.y += abs(transformed.x) * sin(uTime * (11. + mod(aPhase, 2.)) + aPhase) * .8 * g + abs(transformed.x) * .25 * (1. - g); }');
     s.vertexShader = v;
   };
   m.customProgramCacheKey = () => 'life' + mode; return m;
 }
-const phases = (g: THREE.BufferGeometry, n: number) => { g.setAttribute('aPhase', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, () => rnd() * 40), 1)); return g; };
+const phases = (g: THREE.BufferGeometry, n: number) => { g.setAttribute('aPhase', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, () => rnd() * 40), 1)); g.setAttribute('aId', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, () => rnd() * 40), 1)); return g; };
 const dotTex = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 0, 32, 32, 32); q.addColorStop(0, 'rgba(255,255,255,.8)'); q.addColorStop(0.45, 'rgba(255,255,255,.3)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); };
 
 /* ---------- streets ---------- */

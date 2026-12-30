@@ -22,6 +22,6 @@ Terrain
   information funded by the European Union), UK LIDAR (c) Environment Agency copyright and/or database right 2015,
   ETOPO1 (NOAA). Full list: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 
-Landmarks (Eiffel Tower, Colosseum, Tokyo Tower and others) are our own simplified models.
+Landmarks (Eiffel Tower, Colosseum, Tokyo Tower, Parthenon, Gyeongbokgung and others) are our own simplified models.
 
 This is a game. Do not use it for navigation or to plan real flights.

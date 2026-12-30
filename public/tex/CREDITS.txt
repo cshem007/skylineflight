@@ -1,0 +1,8 @@
+PHOTO SURFACES
+
+All pictures in this folder are made from Poly Haven textures and models, https://polyhaven.com
+Licence: CC0 (public domain). Thank you, Poly Haven.
+
+asphalt_04, concrete_pavement, leafy_grass, sandy_gravel_02, painted_plaster_wall, red_brick, concrete_wall_008,
+stone_tile_wall, clay_roof_tiles_02, grey_roof_tiles_02, tarred_gravel, bark_brown_02, and leaves of shrub_01.
+Packed by tools/textures/pack.py and tools/textures/leaves.py.

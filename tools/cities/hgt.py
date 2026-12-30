@@ -20,7 +20,7 @@ np.save(f'data/t_{q}.npy',E);print(q,'terrain',E.min().round(),E.max().round(),s
 dx=2800/kx;dy=2800/111320
 with rasterio.open('/vsicurl/https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif') as d:
     a=d.read(1,window=from_bounds(x-dx,y-dy,x+dx,y+dy,d.transform)).astype(float);np.save(f'data/a_{q}.npy',a);print(q,'ghsl',a.shape,np.percentile(a[a>0],[50,95]).round())
-ep=dict(cairo=32636,brasilia=32723,thimphu=32645,nairobi=32737).get(q)
+ep=dict(cairo=32636,brasilia=32723,thimphu=32645,nairobi=32737,buenosaires=32721).get(q)
 if ep:
     L=json.loads(get(f'https://storage.googleapis.com/storage/v1/b/open-buildings-temporal-data/o?maxResults=1000&prefix=v1/manifests'));its=L['items']
     while 'nextPageToken' in L:L=json.loads(get(f'https://storage.googleapis.com/storage/v1/b/open-buildings-temporal-data/o?maxResults=1000&prefix=v1/manifests&pageToken='+L['nextPageToken']));its+=L['items']

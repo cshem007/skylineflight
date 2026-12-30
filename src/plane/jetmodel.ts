@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { person } from '../kit';
+import { dressed, folkMaterial, person } from '../kit';
 import { FIELD, RWY } from './field';
 import { JET_REST, JV, SEATS, type Jet } from './jet';
 import { approach } from './jetfly';
@@ -107,7 +107,7 @@ export function buildJet(lite: boolean): JetShip {
   const puff = canvasTex(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }), cloud = (n: number, size: number, color: number, op: number, addv: boolean) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3)); const p = new THREE.Points(g, new THREE.PointsMaterial({ map: puff, size, color, opacity: op, transparent: true, depthWrite: false, blending: addv ? THREE.AdditiveBlending : THREE.NormalBlending })); p.frustumCulled = false; p.visible = false; p.renderOrder = 5; both.add(p); return p; }, smoke = [0, 1].map(() => cloud(lite ? 60 : 130, 4.2, 0x1c1c1e, 0.5, false)), flame = [0, 1].map(() => cloud(40, 2.3, 0xff7a1a, 0.9, true));
   const trail = (p: THREE.Points, i: number, len: number, w: number, t: number) => { const a = p.geometry.getAttribute('position') as THREE.BufferAttribute; for (let k = 0; k < a.count; k++) { const f = (k / a.count + t * (len > 9 ? 0.9 : 3.1)) % 1, q = k * 2.4; a.setXYZ(k, (i ? 4.3 : -4.3) + Math.sin(q) * w * (0.25 + f), -1.42 + Math.cos(q * 1.7) * w * (0.25 + f) + f * f * w, -1.6 + f * len); } a.needsUpdate = true; };
   // ---- everybody out ----
-  const out = new THREE.Group(); out.visible = false; root.add(out); const slides = [-8.35, 6.95].flatMap(z => [-1, 1].map(s => { const m = mesh(box(1, 0.16, 1.5), std({ color: 0xe8b51c, roughness: 0.6 }), out); m.userData = { z, s }; return m; })), folk = new THREE.InstancedMesh(person(lite ? 5 : 8), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), SEATS); folk.frustumCulled = false; for (let i = 0; i < SEATS; i++) folk.setColorAt(i, col.setHex(CL[Math.floor(rnd() * CL.length)])); out.add(folk); const Q4 = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  const out = new THREE.Group(); out.visible = false; root.add(out); const slides = [-8.35, 6.95].flatMap(z => [-1, 1].map(s => { const m = mesh(box(1, 0.16, 1.5), std({ color: 0xe8b51c, roughness: 0.6 }), out); m.userData = { z, s }; return m; })), folk = new THREE.InstancedMesh(dressed(person(lite ? 5 : 8)), folkMaterial(), SEATS); folk.frustumCulled = false; for (let i = 0; i < SEATS; i++) folk.setColorAt(i, col.setHex(CL[Math.floor(rnd() * CL.length)])); out.add(folk); const Q4 = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   let t = 0, scr = 0;
   const say = (g: CanvasRenderingContext2D, s: string, x: number, y: number, z: number, c = '#fff', al2: CanvasTextAlign = 'center', f = MONO) => { g.fillStyle = c; g.font = `700 ${z}px ${f}`; g.textAlign = al2; g.fillText(s, x, y); };
   function drawPfd(a: Jet) {

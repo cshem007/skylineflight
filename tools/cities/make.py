@@ -77,8 +77,13 @@ def col(s):
 RS=dict(pyramidal=1,cone=1,conical=1,dome=2,onion=2,gabled=3,hipped=4,mansard=5,gambrel=3,round=7,saltbox=3,half_hipped=4,sawtooth=0,skillion=6)
 MAT=dict(glass=1,metal=0,brick=2,stone=3)
 def s16(v):return max(-32768,min(32767,int(round(v))))
+LIM=3270                                             # 16 bits, 10 cm steps: a shape must start within 3.27 km of the centre
+def near_holes(p):return Polygon(p.exterior,[i for i in p.interiors if (np.abs(np.asarray(i.coords)).max(1)<=LIM).any()])      # islands too far away to store: leave them out
 def ring(o,p,step=10):
-    a=np.round(np.asarray(p.coords)[:-1]*step).astype(int);o.append(len(a));px=pz=0
+    if np.abs(np.asarray(p.coords)).max()>LIM:p=p.segmentize(2500)
+    a=np.round(np.asarray(p.coords)[:-1]*step).astype(int);ok=np.nonzero(np.abs(a).max(1)<=LIM*step)[0]
+    if not len(ok):o+=[3,0,0,0,0,0,0];return        # completely outside: an empty triangle
+    a=np.roll(a,-ok[0],0);o.append(len(a));px=pz=0
     for x,z in a:o+=[s16(x-px),s16(z-pz)];px,pz=x,z
 def emit(o,g,h,mn,rs,rh,wc,rc,mat,flags=None):
     n=0
@@ -96,10 +101,15 @@ def emit(o,g,h,mn,rs,rh,wc,rc,mat,flags=None):
     return n
 byb=collections.defaultdict(list)
 for p in PT:byb[p['building_id']].append(p)
+skip=[tuple(t) for t in c.get('skip',[])];low=c.get('low',[])            # low: [x, z, radius, height], old palace areas: low houses with dark tiled roofs
+for r in B:
+    r['low']=next((l for l in low if math.hypot(r['c'].x-l[0],r['c'].y-l[1])<l[2]),None)
+    if r['low']:r['h']=min(r['h'],r['low'][3])*rnd.uniform(.85,1.1);r['facade_color']='#cdb59a';r['roof_color']='#555b60'
+B=[r for r in B if not any(math.hypot(r['c'].x-t[0],r['c'].y-t[1])<t[2] for t in skip)]
 slope=c.get('slope');near=[];mid=[];big=[]
 for r in B:
     x,z=r['c'].x,r['c'].y
-    if abs(x)<=NEAR and abs(z)<=NEAR:near.append(r)
+    if abs(x)<=NEAR and abs(z)<=NEAR or r['low']:near.append(r)
     elif abs(x)<=FAR and abs(z)<=FAR:
         if r['h']>45 or (r['id'] in byb and r['names'] and r['area']>1200) or r['class'] in('cathedral',):big.append(r)
         else:mid.append(r)
@@ -113,23 +123,26 @@ def parts(r,o):
         g=p['g'].buffer(0).simplify(.15);b=g.minimum_rotated_rectangle if g.area>0 else None
         if b is None or b.geom_type!='Polygon':continue
         e=np.asarray(b.exterior.coords);w=min(np.hypot(*(e[1]-e[0])),np.hypot(*(e[2]-e[1])));rs=RS.get(p['roof_shape'],0);rh=p['roof_height'] or {1:w*.6,2:w*.5,3:w*.35,4:w*.35,5:2.5,6:w*.25,7:w*.4}.get(rs,0)
+        if g.area<.55*b.area:rh=min(rh,3)            # a ring or an L: its box says nothing about the roof
+        if r['low']:h=min(h,r['low'][3]+2);rh=min(rh,2.2);mn=min(mn,h-1)
         n+=emit(o,g,h,mn,rs,min(rh,h-mn),col(p['facade_color'] or r['facade_color']),col(p['roof_color'] or r['roof_color']),4 if r.get('ruin') else MAT.get(p['facade_material'],3 if not p['facade_material'] else 0))
     if cov<.75*r['area']:
         rest=r['g'].difference(unary_union([p['g'].buffer(.2) for p in P]))
         lo=min((p['height'] or r['h'] for p in P),default=r['h']);n+=emit(o,rest.simplify(.4),min(r['h'],lo),0,0,0,col(r['facade_color']),col(r['roof_color']),0)
     return n
-skip=[tuple(s) for s in c.get('skip',[])]
 for i,r in enumerate(near+big):
-    if any(math.hypot(r['c'].x-s[0],r['c'].y-s[1])<s[2] for s in skip):continue
     ruin=any(math.hypot(r['c'].x-p[0],r['c'].y-p[1])<p[2] for p in c.get('plain',[])) and r['h']<=27;r['ruin']=ruin
     k=parts(r,bo)
     if k:nb+=k;continue
     g=r['g'].simplify(.5);rs=RS.get(r['roof_shape'],-1);b=g.minimum_rotated_rectangle;w=0
     if g.area<8:continue
     e=np.asarray(b.exterior.coords);w=min(np.hypot(*(e[1]-e[0])),np.hypot(*(e[2]-e[1])));rh=r['roof_height'] or {1:w*.5,2:w*.5,3:w*.35,4:w*.35,5:3,7:w*.3}.get(rs,0)
+    if g.area<.55*b.area:rh=min(rh,3)
+    if r['low']:rh=min(rh,2.2);r['h']=min(r['h'],r['low'][3])
     if rs<0:
         rs=0
-        if slope and not ruin and r['h']<slope[2] and r['area']<2500 and i<len(near) and r['class'] not in('roof',):rs=5;rh=min(slope[1],r['h']*.4)
+        if r['low'] and w<26:rs=4;rh=max(1.6,w*.3);r['h']+=rh*.7;r['how']='map'
+        elif slope and not ruin and r['h']<slope[2] and r['area']<2500 and i<len(near) and r['class'] not in('roof',):rs=5;rh=min(slope[1],r['h']*.4)
     if rs==6:rs=0
     mn=r['min_height'] or (r['h']-1 if r['class']=='roof' else 0)
     if r['how']!='map' and rs in(1,2,3,4):r['h']+=rh*.6
@@ -172,6 +185,7 @@ for r in seg:
             for x,z in a_:ro+=[s16(x-px),s16(z-pz)];px,pz=x,z
 for l in streams:
     for g in getattr(l,'geoms',[l]):
+        g=g.intersection(box(-LIM,-LIM,LIM,LIM))
         if g.geom_type=='LineString' and g.length>5:
             a_=np.round(np.asarray(g.simplify(.6).coords)*10).astype(int);ro+=[len(a_),70 if q=='thimphu' else 40,3];px=pz=0;nr+=1
             for x,z in a_:ro+=[s16(x-px),s16(z-pz)];px,pz=x,z
@@ -196,9 +210,9 @@ for _,k,r in sorted(L,key=lambda t:(t[0],-t[2]['g'].area)):
         if p.area<(12 if far<900 else 400):continue
         p=p.simplify(.4 if far<900 else 2)
         if p.is_empty or p.geom_type!='Polygon':continue
-        go+=[1+len(p.interiors),k];ring(go,p.exterior);[ring(go,i) for i in p.interiors];ng+=1
+        p=near_holes(p);go+=[1+len(p.interiors),k];ring(go,p.exterior);[ring(go,i) for i in p.interiors];ng+=1
         if k in(0,1) and p.area>300:WOOD.append((p,k,r['subtype']))
-for p in drape:go+=[1+len(p.interiors),6];p=p.simplify(.6);go[-2]=1+len(p.interiors);ring(go,p.exterior);[ring(go,i) for i in p.interiors];ng+=1
+for p in map(near_holes,drape):go+=[1+len(p.interiors),6];p=p.simplify(.6);go[-2]=1+len(p.interiors);ring(go,p.exterior);[ring(go,i) for i in p.interiors];ng+=1
 for r in land:
     if r['subtype']=='tree':
         g=r['g']
@@ -220,6 +234,7 @@ if TR:
     TR=[t for i,t in enumerate(TR) if i not in bad]
 a=[t for t in TR if max(abs(t[0]),abs(t[1]))<760];b=[t for t in TR if max(abs(t[0]),abs(t[1]))>=760];rnd.shuffle(a);rnd.shuffle(b);TR=a[:7000]+b[:6000];to=[s16(v*10) for t in TR for v in t]
 wo=[]
+W=[(near_holes(p),L) for p,L in W]
 for p,L in W:p=shapely.geometry.polygon.orient(p,1);wo+=[1+len(p.interiors),s16(L*10)];ring(wo,p.exterior);[ring(wo,i) for i in p.interiors]
 T=np.clip(np.round(E[4:-4:2,4:-4:2]*10),-32000,32000).astype(int);tn=T.shape[0];td=np.diff(T,axis=1,prepend=0).ravel().tolist()
 S=dict(terrain=td,near=bo,mid=mo,roads=ro,bridges=br,areas=go,trees=to,water=wo);tot=sum(how.values())
