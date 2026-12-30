@@ -1,11 +1,11 @@
 import './touch.css';
+import { device } from './device';
 
 // Phones and tablets: thumb sticks, big buttons and menus made for fingers. Used by the drones and the airplane.
 // Everything here is ordinary HTML on top of the 3D view, so it stays sharp and screen readers can see it.
 
-const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
 /** The main pointer is a finger (phone, tablet). Laptops with a touch screen keep the laptop interface. */
-export const isTouch = !quest && navigator.maxTouchPoints > 0 && matchMedia('(hover: none) and (pointer: coarse)').matches;
+export const isTouch = device === 'phone';
 if (isTouch) document.documentElement.classList.add('touch');
 
 export const vibrate = (ms: number) => { if (isTouch) try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };

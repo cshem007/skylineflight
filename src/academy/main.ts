@@ -50,6 +50,7 @@ import { nextStar, starsFor, starText } from './missions/stars';
 import { Coach } from './coach';
 import { dark } from './building/dark';
 import { buildOutdoor, shadeScan, outdoorSky, padMarker, type Outdoor, type OutdoorWorld } from './building/outdoor';
+import { byHand, canSwitch, device } from '../device';
 import { headset, lite, phone as onPhoneScreen, present, trace, warm } from './headset';
 import { Phone, type PhoneAct, type PhoneCard } from './phone/phone';
 import { onPhone, PHONE_KINDS } from './phone/missions';
@@ -106,6 +107,11 @@ let profile = loadProfile();
 let state: State = 'boot';
 const hasXR = () => renderer.xr.isPresenting;
 /** Mouse look. The browser may refuse (no click yet, or you just pressed Esc): then a click on the picture turns it on. */
+/** The start page says which version you got. Where both could work, one tap changes it. */
+function deviceLine() {
+  const to = device === 'phone' ? 'computer' : 'phone', q = new URL(location.href); q.searchParams.set('device', to); const p = document.createElement('p'); p.className = 'note'; p.id = 'device'; p.dataset.device = device;
+  p.textContent = `${{ quest: 'Quest', phone: 'Phone', computer: 'Computer' }[device]} version, ${byHand ? 'your choice' : 'picked for this device'}.`; if (canSwitch) { const a = document.createElement('a'); a.href = q.href; a.textContent = `Use the ${to} version`; p.append(' ', a); } $('about').closest('p')!.before(p);
+}
 const lockMouse = () => { if (phone) return; try { (canvas.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => { /* a click starts it */ }); } catch { /* same */ } };
 
 /* ---------- screens: whiteboard (home room) + tablet (anywhere) share one canvas ---------- */
@@ -187,7 +193,7 @@ let vrSupported = false;
     if (lite) { thin(true); await warm(renderer, scene, k => bar(0.95 + 0.05 * k, 'Preparing the pictures')); }
     bar(1, 'Ready'); trace.step('start page');
     if (trace.crashed) warn(`Last time the simulator stopped by itself (${trace.crashed}). It starts with lighter graphics now. If it happens again, take a picture of this line.`);
-    $('loading').hidden = true; $('start').hidden = false; $('vr').hidden = !vrSupported || !!phone; phone?.startPage($('menu'));
+    $('loading').hidden = true; $('start').hidden = false; $('vr').hidden = !vrSupported || !!phone; phone?.startPage($('menu')); deviceLine();
     if (isQuest && vrSupported) { $('vr').classList.add('primary'); $('enter').classList.remove('primary'); }
     else if (!phone) $('enter').focus({ preventScroll: true });      // Enter starts
     resize(); renderer.setAnimationLoop(frame);
