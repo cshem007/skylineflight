@@ -8,6 +8,7 @@ import './hub.css';
 import { SKILLS } from './daily/skills';
 import { anyDialog } from './controllerui';
 import { EASY } from './easy';
+import { EXPLORE_CITY, places, progress, stamps } from './explore';
 import { appRow, getApp, inApp } from './app';
 
 /** The laptop home screen: everything the VR panel does, as a normal flat interface over the live city. */
@@ -15,6 +16,7 @@ export interface HubState { droneIdx: number; missionIdx: number }
 export interface HubHost {
   state: HubState;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
+  /** To the city with places to find: true = you are there, false = on the way (the page loads again). */ explore?(): boolean;
   onChange(): void;                 // drone or mission changed (swap the 3D model, save)
   launch(): void;
   openMap(): void;
@@ -65,7 +67,7 @@ export const startModeOf = (droneIdx: number) => { const d = DRONES[droneIdx]; i
 export const startModes = (droneIdx: number) => [EASY, ...DRONES[droneIdx].modes.filter(m => m.id !== 'C')];
 export function setStartMode(id: string) { settings.set('easy', id === 'E'); if (id !== 'E') settings.set('startMode', id as 'N'); }
 /** What the big button will do, in small print. */
-export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `Free ride, ${startModeOf(droneIdx).name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; };
+export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `${places().length ? 'Explore' : 'Free ride'}, ${startModeOf(droneIdx).name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; };
 
 export class Hub {
   el = document.createElement('div');
@@ -84,7 +86,7 @@ export class Hub {
 <section class="drone"><button type="button" data-a="prev" aria-label="Previous drone">${icon('left', 26)}</button><div class="who" aria-live="polite"></div><button type="button" data-a="next" aria-label="Next drone">${icon('right', 26)}</button></section>
 <section class="go"><div class="fly"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><button type="button" class="optbtn" data-a="options">${icon('options')}<span>Options</span></button></div>
 <p class="first"></p>
-<button type="button" class="today" data-a="daily" hidden></button>
+<div class="rows"><button type="button" class="today" data-a="explore" hidden></button><button type="button" class="today" data-a="daily" hidden></button></div>
 <div class="tiles">${tile('button type="button" data-a="missions"', 'missions', 'Missions', 'Rings, photos, tricks')}${host.race ? tile('button type="button" data-a="race"', 'race', 'Fly with friends', 'Explore or race', 'racebtn') : ''}${tile(`a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}"`, 'plane', 'Fly a plane', 'Real cockpit')}</div></section>`;
     document.body.append(this.el, this.dlg); this.dlg.id = 'hubdlg';
     this.dlg.innerHTML = '<div class="dh"><h2></h2><button type="button" data-a="close" aria-label="Close">' + icon('close', 20) + '</button></div><div class="db"></div>';
@@ -133,7 +135,8 @@ export class Hub {
     const s = this.host.state;
     if (a === 'prev' || a === 'next') this.pick('droneIdx', nextDrone(s.droneIdx, a === 'next' ? 1 : -1, this.host.free));
     else if (a === 'launch') { if (this.fresh && this.host.learn) this.learn(); else this.play(0); }
-    else if (a === 'learn') this.learn(); else if (a === 'skip' || a === 'easy') { settings.set('easy', a === 'easy'); learned(); this.play(0); }
+    else if (a === 'learn') this.learn(); else if (a === 'skip' || a === 'easy') { settings.set('easy', a === 'easy'); learned(); if (a === 'easy' && this.host.explore) this.act('explore'); else this.play(0); }
+    else if (a === 'explore') { if (this.host.explore?.()) this.explore(); }
     else if (a === 'app') { const t = getApp(); if (t) this.dialog('Get the app', 'app', b => { b.innerHTML = t; }); }
     else if (a === 'daily') this.host.daily?.open();
     else if (a === 'map') { this.dlg.close(); this.host.openMap(); } else if (a === 'race') this.host.race?.open();
@@ -152,6 +155,11 @@ export class Hub {
     else if (a === 'settings') this.dialog('Settings', 'settings', b => { b.innerHTML = '<div class="opt"></div><div class="worlds"></div>'; this.options(); this.host.mountWorlds(b.querySelector('.worlds')!); });
   }
   private dialog(title: string, page: string, fill: (b: HTMLElement) => void) { this.page = page; this.dlg.dataset.page = page; this.dlg.querySelector('h2')!.textContent = title; if (!this.dlg.open) this.dlg.showModal(); fill(this.dlg.querySelector('.db')!); this.dlg.scrollTop = 0; }
+  /** What there is to find, with the facts you have collected. */
+  private explore() {
+    const mine = stamps(), l = places();
+    this.dialog('Explore Paris', 'explore', b => { b.innerHTML = `<p class="lead">${mine.length === l.length ? 'You found every place. Fly around, or bring a friend.' : 'Fly to the amber light. Every place you find gives you a stamp.'}</p><button type="button" class="launch" data-a="launch"><b>Fly</b></button><h3>${mine.length} of ${l.length} places found</h3><ol class="stamps">${l.map(p => mine.includes(p.id) ? `<li class="got">${icon('check', 22)}<div><b>${p.name}</b><p>${p.fact}</p></div></li>` : `<li>${icon('pin', 22)}<div><b>${p.name}</b></div></li>`).join('')}</ol>`; }); this.dlg.querySelector<HTMLElement>('.launch')?.focus();
+  }
   private missions(b: HTMLElement) {
     const d = DRONES[this.host.state.droneIdx];
     b.innerHTML = `<div class="mgrid">${MISSIONS.map((m, i) => {
@@ -180,7 +188,8 @@ export class Hub {
     const top = Math.max(...d.modes.map(m => m.vmax));
     this.$('.who').innerHTML = `<h1>${d.name}</h1><p>${d.line ?? d.cls} Up to ${Math.round(top * 3.6)} km/h.</p>`;
     this.$('.first').innerHTML = this.fresh ? '<button type="button" data-a="easy">Just explore, no lesson</button><button type="button" data-a="skip">I can fly already</button>' : '';
-    const t = this.fresh ? null : this.host.daily?.line() ?? null, b = this.$('.today'); b.hidden = !t; if (t) b.innerHTML = `${icon('day', 22)}<b>Today's drill: ${t.skill}</b><span>${t.text}</span>${t.medal ? `<i class="dot" style="background:${MEDAL_COLOR[t.medal as 'gold']}" title="${t.medal} medal"></i>` : ''}`; b.setAttribute('aria-label', t ? `Today's drill: ${t.skill}. ${t.text}` : '');
+    const t = this.fresh ? null : this.host.daily?.line() ?? null, b = this.$('.today[data-a=daily]'), x = this.$('.today[data-a=explore]'); x.hidden = this.fresh || !this.host.explore; if (!x.hidden) x.innerHTML = `${icon('pin', 22)}<b>Explore Paris</b><span>${progress(EXPLORE_CITY)}</span>`;
+    b.hidden = !t; if (t) b.innerHTML = `${icon('day', 22)}<b>Today's drill: ${t.skill}</b><span>${t.text}</span>${t.medal ? `<i class="dot" style="background:${MEDAL_COLOR[t.medal as 'gold']}" title="${t.medal} medal"></i>` : ''}`; b.setAttribute('aria-label', t ? `Today's drill: ${t.skill}. ${t.text}` : '');
     this.sub(); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }
   private sub() { this.$('.launch span').textContent = this.fresh ? 'Learn it in one minute' : flyLine(this.host.state.droneIdx); this.$('.launch b').textContent = this.fresh ? 'First flight' : 'Fly'; }

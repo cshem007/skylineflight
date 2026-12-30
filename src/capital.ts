@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { leafMaterial, treeGeometry } from './foliage';
 import { landmarks } from './landmarks';
+import { dropped, mendBridges } from './paris';
 import { styleOf, wallSkin, glassSkin, groundSkin, partSkin, GROUND } from './style';
 import { bits } from './facade';
 import { SURF, surface } from './surface';
@@ -45,7 +46,7 @@ export interface CityData { head: Head; info: CapitalInfo; s: Record<string, Int
 export async function loadCapital(info: CapitalInfo): Promise<CityData> {
   const r = await fetch(`./cities/${info.id}.city`); if (!r.ok || !r.body) throw new Error(`${info.name} could not be downloaded (${r.status})`);
   const buf = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as Head, s: CityData['s'] = {}; let o = 4 + n;
-  for (const k in head.sections) { s[k] = new Int16Array(buf, o, head.sections[k]); o += head.sections[k] * 2; } return { head, info, s };
+  for (const k in head.sections) { s[k] = new Int16Array(buf, o, head.sections[k]); o += head.sections[k] * 2; } if (info.id === 'paris') mendBridges(s.bridges); return { head, info, s };
 }
 
 type P2 = number[];   // x0, z0, x1, z1, ...
@@ -88,7 +89,7 @@ export async function buildCapital(d: CityData, lite: boolean, tick: (p: number)
   const roads: { w: number; k: number; p: P2 }[] = []; for (const o = { i: 0 }; o.i < s.roads.length;) { const n = s.roads[o.i++], w = s.roads[o.i++] / 10, k = s.roads[o.i++], p: P2 = []; let x = 0, z = 0; for (let i = 0; i < n; i++) { x += s.roads[o.i++]; z += s.roads[o.i++]; p.push(x / 10, z / 10); } roads.push({ w, k, p }); }
   interface Bld { r: P2[]; h: number; mn: number; rs: number; mat: number; rh: number; wc: number; rc: number; fl: number[] }
   const read = (a: Int16Array) => { const l: Bld[] = []; for (const o = { i: 0 }; o.i < a.length;) { const n = a[o.i++], h = a[o.i++] / 10, mn = a[o.i++] / 10, t = a[o.i++], rh = a[o.i++] / 10, wc = a[o.i++], rc = a[o.i++], r: P2[] = []; for (let k = 0; k < n; k++) r.push(readRing(a, o)); const fl: number[] = []; if ((t & 15) === 5) for (let k = 0; k < r[0].length / 2; k++) fl.push(a[o.i++]); l.push({ r, h, mn, rs: t & 15, mat: t >> 4, rh, wc, rc, fl }); } return l; };
-  const NB = read(s.near), MB = read(s.mid), GC = ['', '', '#c9b78f', '#c2bcae', '#5f8f52', '#8b8378', `#${new THREE.Color(look.water).getHexString()}`]; GC[0] = look.grass; GC[1] = `#${new THREE.Color(look.grass).multiplyScalar(0.72).getHexString()}`;
+  const NB = read(s.near).filter(b => info.id !== 'paris' || !dropped(b.r[0])), MB = read(s.mid), GC = ['', '', '#c9b78f', '#c2bcae', '#5f8f52', '#8b8378', `#${new THREE.Color(look.water).getHexString()}`]; GC[0] = look.grass; GC[1] = `#${new THREE.Color(look.grass).multiplyScalar(0.72).getHexString()}`;
   await tick(0.2);
 
   /* --- ground pictures --- */
@@ -219,7 +220,7 @@ export async function buildCapital(d: CityData, lite: boolean, tick: (p: number)
   { const p: number[] = [], every = lite ? 60 : 38; for (const r of roads) if (r.k === 0 && r.w >= 6) { let left = every / 2; for (let i = 0; i + 3 < r.p.length; i += 2) { const ax = r.p[i], az = r.p[i + 1], bx = r.p[i + 2], bz = r.p[i + 3], l = Math.hypot(bx - ax, bz - az); if (l < 0.1) continue; let t = left; for (; t < l; t += every) { const f = t / l, side = (p.length / 3) % 2 ? 1 : -1, x = ax + (bx - ax) * f - (bz - az) / l * (r.w / 2 + 1) * side, z = az + (bz - az) * f + (bx - ax) / l * (r.w / 2 + 1) * side; p.push(x, base(x, z) + 6.5, z); } left = t - l; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); const dot = canvas(32, 32, q => { const k = q.createRadialGradient(16, 16, 0, 16, 16, 16); k.addColorStop(0, '#fff'); k.addColorStop(0.16, 'rgba(255,255,255,.95)'); k.addColorStop(0.3, 'rgba(255,255,255,.28)'); k.addColorStop(1, 'rgba(255,255,255,0)'); q.fillStyle = k; q.fillRect(0, 0, 32, 32); }), m = new THREE.PointsMaterial({ map: dot, color: 0xffc27a, size: 9, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }), o = new THREE.Points(g, m); o.name = 'lamps'; m.onBeforeCompile = q => { q.vertexShader = q.vertexShader.replace('#include <fog_vertex>', 'gl_PointSize = max(gl_PointSize, 3.);\n#include <fog_vertex>'); }; o.visible = false; group.add(o);
     Object.defineProperty(m, 'emissiveIntensity', { get: () => m.opacity, set: (v: number) => { m.opacity = Math.min(1, Math.max(0, v - 0.2)); o.visible = m.opacity > 0.02; } }); lit.push(m); }      // follows the lit windows
-  for (const m of landmarks(info.id, base)) { m.castShadow = m.receiveShadow = true; group.add(m); near.push(m); m.geometry.computeBoundingBox(); const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) { const a = Math.floor((p.getX(i) + FR) / cell), b = Math.floor((p.getZ(i) + FR) / cell); if (a >= 0 && b >= 0 && a < topN && b < topN) tops[b * topN + a] = Math.max(tops[b * topN + a], p.getY(i)); } }
+  for (const m of landmarks(info.id, base)) { if (m.userData.soft) { group.add(m); continue; } m.castShadow = m.receiveShadow = true; group.add(m); near.push(m); m.geometry.computeBoundingBox(); const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) { const a = Math.floor((p.getX(i) + FR) / cell), b = Math.floor((p.getZ(i) + FR) / cell); if (a >= 0 && b >= 0 && a < topN && b < topN) tops[b * topN + a] = Math.max(tops[b * topN + a], p.getY(i)); } }
   /* --- where is water? one byte per 4 m --- */
   const wn = Math.ceil(FR * 2 / 4), wc = document.createElement('canvas'); wc.width = wc.height = wn; const wg = wc.getContext('2d', { willReadFrequently: true })!; wg.setTransform(0.25, 0, 0, 0.25, wn / 2, wn / 2); wg.fillStyle = '#fff'; for (const w of water) { wg.beginPath(); for (const p of w.r) { for (let i = 0; i < p.length; i += 2) wg[i ? 'lineTo' : 'moveTo'](p[i], p[i + 1]); wg.closePath(); } wg.fill('evenodd'); } const wd = wg.getImageData(0, 0, wn, wn).data;
   const wet = (x: number, z: number) => { const i = Math.floor(x / 4 + wn / 2), j = Math.floor(z / 4 + wn / 2); return i >= 0 && j >= 0 && i < wn && j < wn && wd[(j * wn + i) * 4 + 3] > 100; };

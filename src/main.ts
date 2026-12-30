@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { World, ALT_LIMIT } from './world';
 import { DRONES, fair } from './drones';
 import { FlightModel } from './flight';
+import { Explore, EXPLORE_CITY, places, setExploreCity, stamp } from './explore';
 import { easyFor, easySpeed, easySticks, keepOff, withEasy } from './easy';
 import { Input } from './input';
 import { drawHud, drawRemoteHud, drawLosHud, menuRects, type HudState, type Extras, type Menu, drawTouchHud } from './hud';
@@ -336,11 +337,12 @@ rig.add(remote);
     launch: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ ...pickState, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: waypoints() }); },
     learn: DESK_PAGE ? undefined : () => { sound.start(); goFullscreen(); onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }); },
     daily: DESK_PAGE || customW ? undefined : { open: () => daily?.open(), line: () => daily?.line() ?? { skill: '', text: '', medal: null } },
+    explore: DESK_PAGE || customW ? undefined : () => { if (places().length) return true; try { sessionStorage.setItem(GO_EXPLORE, '1'); } catch { /* the home screen of that city, then */ } setCapital(EXPLORE_CITY); location.reload(); return false; },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
     race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `${party.title} · ${party.players.size}` : 'Fly with friends' },
     mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
   });
-  hub.vr = vrSupported;
+  hub.vr = vrSupported; setExploreCity(customW ? '' : WORLD_ID);
   if (!DESK_PAGE) setupRace(!!customW, cap?.name ?? 'Meridian', () => picker.open(), linkedRoom);
   if (vrSupported) vr = new VrHub(renderer, rig, {
     daily: () => daily && WORLD_ID === DRILL_CITY ? { ...daily.line(), fly: flyDrill } : null,
@@ -385,12 +387,13 @@ function recenterImmersive() {
 let party: Party | null = null, rivals: Rivals | null = null, roomUi: RoomDialog | null = null, shout = '', shoutT = 0, beeped = 0, qchat: QuickChat | null = null, talking = false, going = false;
 const lastShove = new Map<string, number>(), RELOADED = 'skyline.room.city';
 const racing = () => mission instanceof RaceRun ? mission : null;
-const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
+const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.missionIdx === 0 && places().length ? exploring() : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
+function exploring() { const m = new Explore(CAPITALS.find(c => c.id === WORLD_ID)?.name ?? '', !!party?.inRoom); m.onReach = id => party?.spot(id); return m; }
 /** Flying around while in a group: you see each other. */
 const roaming = () => !racing() && mission?.id === 'free' && !!party?.inRoom;
 /* ---------- today's drill ---------- */
 let daily: DailyPanel | null = null, drillSeen: DailyDrill | null = null;
-const DRILL_CITY = 'meridian', GO_DRILL = 'skyline.godrill';
+const DRILL_CITY = 'meridian', GO_DRILL = 'skyline.godrill', GO_EXPLORE = 'skyline.goexplore';
 function flyDrill() { onLaunch({ droneIdx: DRONES.findIndex(d => d.id === DRILL_DRONE), missionIdx: 1, view: renderer.xr.isPresenting ? settings.v.view : 'fpv', waypoints: [], daily: today() }); }
 function setupDaily(open: boolean) {
   daily = new DailyPanel({
@@ -398,6 +401,7 @@ function setupDaily(open: boolean) {
     fly: () => { if (WORLD_ID !== DRILL_CITY) { try { sessionStorage.setItem(GO_DRILL, '1'); } catch { /* opens the home screen then */ } setCapital(''); location.reload(); return; } sound.start(); goFullscreen(); flyDrill(); }
   });
   hub!.render(); let go = open; try { go ||= !!sessionStorage.getItem(GO_DRILL); sessionStorage.removeItem(GO_DRILL); } catch { /* private window */ } if (go) daily.open();
+  try { if (sessionStorage.getItem(GO_EXPLORE)) { sessionStorage.removeItem(GO_EXPLORE); if (places().length) hub!.act('explore'); } } catch { /* private window */ }
 }
 let joinRoom = (_code: string) => { };
 function setupRace(own: boolean, cityName: string, city: () => void, linked: string) {
@@ -407,6 +411,7 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   qchat = new QuickChat(P); P.onChat = l => { if (l.from !== P.me) sound.chat(); if (!roomUi!.open) qchat!.add(l); if (renderer.xr.isPresenting && state === 'flight') say(`${l.name}: ${l.text}`, 3.5); };
   P.onChange = () => { if (roomUi!.open) roomUi!.render(); const l = `${P.status}${P.code}${P.players.size}${P.canStart}${P.state.drones}${P.chat.length}${P.state.name}`; if (l !== label) { label = l; if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); } if (P.inRoom && !P.isHost && P.state.order.length && settings.v.weather !== P.state.weather) settings.set('weather', P.state.weather as 'clear'); };
   P.onGrid = slot => { const old = racing(); if (old) old.done = true; $('menu').hidden = true; onLaunch({ ...pickState, view: settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view === 'los' ? 'fpv' : settings.v.view, waypoints: [], race: slot }); launchQueued = true; };
+  P.onSpot = (id, name, old) => { if (mission instanceof Explore && state === 'flight' && !old) mission.reach(id, name); else stamp(id); };
   P.onAbort = () => { if (racing() && !racing()!.done) goHome(); };
   P.onCourse = rows => { racing()?.course(rows); beeped = 4; };
   P.onBump = (v, who) => { const r = racing(); if (state !== 'flight' || !(r ? r.live && !r.done : roaming()) || menuOpen || !fm.armed) return; const h = rivals!.told(v, who, fm); if (h) shoved(h); };
@@ -755,7 +760,7 @@ function extras(cam: THREE.Camera): Extras {
     const k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1;
     target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) };
   }
-  return { objective: mission && !(mission.id === 'free' && airT > 4) && !(mission instanceof FirstFlight && !renderer.xr.isPresenting) ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, resultKey: racing() ? `${party!.canStart ? `${startKey()}  race again    ·    ` : ''}${exitKey()}  back to the room` : `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
+  return { objective: mission && !(mission.id === 'free' && airT > 4 && !(mission instanceof Explore)) && !(mission instanceof Explore && mission.card) && !(mission instanceof FirstFlight && !renderer.xr.isPresenting) ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, card: mission instanceof Explore ? mission.card : null, resultKey: racing() ? `${party!.canStart ? `${startKey()}  race again    ·    ` : ''}${exitKey()}  back to the room` : `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
 }
 function hudState(): HudState {
   const e = new THREE.Euler().setFromQuaternion(droneCam.quaternion, 'YXZ');

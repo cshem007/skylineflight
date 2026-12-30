@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { parisMeshes } from './paris';
 import { SURF, surface } from './surface';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Hand-made landmarks, where the map data only has a box. Simple shapes from public dimensions, metres.
 // The Eiffel Tower has no night light show on purpose: that show is protected by copyright.
 type V = [number, number, number];
-class Kit {
+export class Kit {
   private g: THREE.BufferGeometry[] = [];
   constructor(private at: THREE.Vector3, private rot = 0) {}
   add(g: THREE.BufferGeometry, color: THREE.ColorRepresentation) { const n = g.index ? g.toNonIndexed() : g, c = new THREE.Color(color), k = n.getAttribute('position').count, a = new Float32Array(k * 3); for (let i = 0; i < k; i++) a.set([c.r, c.g, c.b], i * 3); n.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.g.push(n); return this; }
@@ -90,7 +91,7 @@ function colosseum(at: THREE.Vector3, rot: number) {
 
 export function landmarks(id: string, base: (x: number, z: number) => number): THREE.Mesh[] {
   const at = (x: number, z: number) => new THREE.Vector3(x, base(x, z), z), D = Math.PI / 180, K = (x: number, z: number, deg = 0) => new Kit(at(x, z), -deg * D);
-  if (id === 'paris') return [eiffel(K(-110, -140, 44)).mesh({ metalness: 0.15 })];
+  if (id === 'paris') return [eiffel(K(-110, -140, 44)).mesh({ metalness: 0.15 }), ...parisMeshes(base)];
   if (id === 'rome') return [colosseum(at(319, 137), 7 * D)];
   if (id === 'tokyo') return [tokyoTower(K(-50, 3, -56)).mesh()];
   if (id === 'cairo') return [cairoTower(K(-452, -92)).mesh()];

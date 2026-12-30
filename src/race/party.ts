@@ -51,6 +51,8 @@ export class Party {
   onBump = (_v: number[], _from: Player) => { }; onKnockout = (_who: Player) => { };
   onCity = (_id: string) => { }; onAbort = () => { };
   /** You fly another drone from now on; `holder` has the one you wanted. */ onDrone = (_i: number, _holder: Player | null, _swapped: boolean) => { }; onChat = (_l: Line) => { };
+  /** Somebody in the group reached a place (explore.ts); old = before you came. */ onSpot = (_id: string, _name: string, _old: boolean) => { };
+  private spots = new Set<string>();
   chat: Line[] = []; private spoke = new Map<string, number[]>(); private want = { d: -1, at: -1e9 };
   private room: Room | null = null; private msg: MessageAction<Msg> | null = null; private pose: MessageAction<number[]> | null = null;
   private rank = 1; private timer = 0; private here = false; private run = 0; private waitGo = 0; private met = false; private lonely = 0; private beat = 0; private tab = tabId();
@@ -83,7 +85,7 @@ export class Party {
   async enter(code: string, create: boolean, back = false, name = '') {
     const run = ++this.run; if (this.room) { await this.close(); if (run !== this.run) return; }
     this.code = code; this.owed = create && back; this.rank = this.owed ? BACK : create ? 0 : NEW; this.status = 'joining'; this.note = ''; this.met = false;
-    this.state = { ...this.state, city: this.world(), order: [], phase: 'lobby', round: 0, grid: [], drones: [], name: cleanName(name, 20) || groupOf(code)?.name || '' }; this.chat = []; this.away.clear(); this.courses.clear(); this.onChange();
+    this.state = { ...this.state, city: this.world(), order: [], phase: 'lobby', round: 0, grid: [], drones: [], name: cleanName(name, 20) || groupOf(code)?.name || '' }; this.spots.clear(); this.chat = []; this.away.clear(); this.courses.clear(); this.onChange();
     try {
       const { joinRoom } = await import('trystero'), turnConfig = turn(); if (run !== this.run) return;
       const relays = (read(localStorage, 'skyline.relays') ?? '').split(',').filter(Boolean);      // empty = the library's public list (used by the automated checks)
@@ -163,6 +165,7 @@ export class Party {
     this.chat.push(l); if (this.chat.length > 30) this.chat.shift(); this.onChat(l); this.onChange();
   }
   say(i: number) { if (this.inRoom && PHRASES[i]) { this.send({ k: 'say', i }); this.line_(this.me, i, -1, -1); } }
+  spot(id: string) { if (this.inRoom && !this.spots.has(id)) { this.spots.add(id); this.send({ k: 'spot', i: id, c: this.world() }); } }
   /** "I want the X, you take the Y" to whoever flies X. */
   ask(want: number) { const m = this.players.get(this.me); if (m && this.holder(want)) { this.send({ k: 'say', i: -1, w: want, g: m.drone }); this.line_(this.me, -1, want, m.drone); } }
   /** Can this offer still be accepted by you? */
@@ -197,6 +200,7 @@ export class Party {
     if (d.k === 'hi') {
       const u = String(d.u ?? '').slice(0, 12); if (u) for (const o of [...this.players.values()]) if (o.id !== id && o.id !== this.me && o.tab === u && now() - o.seen > 1500) { this.gone(o.id); this.away.delete(o.id); if (!this.results.has(o.id)) this.drop(o.id); }      // the same person after a reload
       if (!this.players.has(id) && this.players.size >= MAX) return;
+      if (!this.players.has(id)) for (const i of this.spots) this.send({ k: 'spot', i, c: this.world(), o: true }, id);
       const p = this.players.get(id) ?? this.blank(id), was = this.hostId; this.players.set(id, p);
       p.name = cleanName(d.n) || 'Pilot'; p.drone = Number.isInteger(d.d) && DRONES[d.d as number] ? d.d as number : 0; p.rank = num(d.h, 1e7) ? d.h : NEW; p.tab = u; p.seen = now(); this.away.delete(id); p.here = d.a === true; this.note = ''; this.met = true; this.save();
       const wish = p.drone; this.tidy(); if (this.isHost) this.deal(id, wish); this.sync(); this.share(this.isHost || this.hostId !== was ? undefined : id);
@@ -222,6 +226,7 @@ export class Party {
     else if (d.k === 'fin' && d.r === this.state.round && num(d.t, 7200) && d.t > 0 && this.state.grid.includes(id)) { if (!this.results.has(id)) this.results.set(id, d.t); this.settle(); }
     else if (d.k === 'out' && d.r === this.state.round) this.drop(id);
     else if (d.k === 'bump' && nums(d.v, 3, 40)) this.onBump(d.v, p);
+    else if (d.k === 'spot' && typeof d.i === 'string' && /^[a-z0-9]{1,16}$/.test(d.i) && d.c === this.world() && !this.spots.has(d.i) && this.spots.size < 40) { this.spots.add(d.i); this.onSpot(d.i, p.name, d.o === true); }
     else if (d.k === 'ko') this.onKnockout(p);
     else if (d.k === 'say' && Number.isInteger(d.i)) { if (PHRASES[d.i as number]) this.line_(id, d.i as number, -1, -1); else if (d.i === -1 && DRONES[d.w as number] && DRONES[d.g as number]) this.line_(id, -1, d.w as number, d.g as number); }
     else if (d.k === 'swap' && typeof d.w === 'string') this.trade(id, d.w);

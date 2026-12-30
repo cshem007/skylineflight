@@ -1,7 +1,7 @@
 import { MEDAL_COLOR, type Medal } from './logbook';
 import type { Objective, Result } from './missions';
 
-export interface Extras { objective?: Objective | null; target?: { x: number; y: number; on: boolean; dist: number } | null; flash?: number; result?: Result | null; resultKey?: string }
+export interface Extras { objective?: Objective | null; target?: { x: number; y: number; on: boolean; dist: number } | null; flash?: number; result?: Result | null; resultKey?: string; /** a place you just found */ card?: { title: string; text: string; foot: string } | null }
 
 // One HUD renderer, drawn into a 2D canvas. On PC that canvas sits over the
 // 3D view; in VR it is a texture on the goggles screen.
@@ -146,10 +146,18 @@ function drawExtras(g: CanvasRenderingContext2D, w: number, h: number, e: Extras
     else { const ex = Math.min(w - 70, Math.max(70, x)), ey = Math.min(h - 70, Math.max(150, y)), a = Math.atan2(y - h / 2, x - w / 2); g.save(); g.translate(ex, ey); g.rotate(a); g.beginPath(); g.moveTo(22, 0); g.lineTo(-12, -15); g.lineTo(-12, 15); g.fill(); g.restore(); }
   }
   if (e.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * e.flash})`; g.fillRect(0, 0, w, h); }
+  if (e.card && !e.result) drawCard(g, w, 170, 780, 1, e.card);
   if (e.result) drawResult(g, w, h, e.result, e.resultKey ?? 'Enter');
   g.restore();
 }
 
+/** A place you found: name, one fact, stamp. y = its top edge, k = size of the letters. */
+function drawCard(g: CanvasRenderingContext2D, w: number, y: number, cw: number, k: number, c: NonNullable<Extras['card']>) {
+  g.save(); g.shadowBlur = 0; g.textAlign = 'left'; const p = 26 * k, x = (w - cw) / 2, a = tipLines(g, c.title, cw - 2 * p, `700 ${32 * k}px ${SANS}`), b = tipLines(g, c.text, cw - 2 * p, `500 ${26 * k}px ${SANS}`), f = tipLines(g, c.foot, cw - 2 * p, `600 ${21 * k}px ${SANS}`);
+  g.fillStyle = 'rgba(6,14,21,.92)'; g.beginPath(); g.roundRect(x, y, cw, 2 * p + (a.length * 38 + b.length * 33 + f.length * 27 + 2) * k, 16 * k); g.fill(); let q = y + p + 26 * k;
+  for (const [l, size, wt, col, step] of [[a, 32, 700, '#fff', 38], [b, 26, 500, '#dfe8ee', 33], [f, 21, 600, '#FFB020', 27]] as const) { g.font = `${wt} ${size * k}px ${SANS}`; g.fillStyle = col; for (const t of l) { g.fillText(t, x + p, q); q += step * k; } }
+  g.restore();
+}
 /** Medal disc with ribbon. */
 function drawMedal(g: CanvasRenderingContext2D, x: number, y: number, r: number, m: Medal) {
   g.save(); g.shadowBlur = 0; g.fillStyle = '#2B7FB8'; g.beginPath(); g.moveTo(x - r * 0.75, y - r * 1.9); g.lineTo(x - r * 0.1, y - r * 1.9); g.lineTo(x + r * 0.35, y - r * 0.5); g.lineTo(x - r * 0.25, y - r * 0.5); g.fill();
@@ -311,6 +319,7 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
   ];
   cols.forEach(([label, value, color], i) => { const x = w * (0.125 + 0.25 * i); T(label, x, 442, 24, '#B8C8D6', 'center', 600); T(value, x, 508, 62, color, 'center'); });
 
+  if (e?.card) drawCard(g, w, 84, 760, 1.05, e.card);
   if (e?.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * e.flash})`; g.fillRect(0, 0, w, h); }
 
   if (s.menu) drawMenu(g, w, h, s.menu, 1.5);
@@ -333,7 +342,7 @@ function phoneTop(g: CanvasRenderingContext2D, w: number, h: number, n: [string,
   let y = y0 + 48; const o = e?.objective;
   if (o && !e?.result) { phonePill(g, `${o.title.charAt(0)}${o.title.slice(1).toLowerCase()}: ${o.detail}`, cx, y, 'rgba(4,8,12,.72)', '#ffd27a', w); if (o.progress !== undefined) { g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(cx - 90, y + 29, 180, 3); g.fillStyle = '#3FD0FF'; g.fillRect(cx - 90, y + 29, 180 * Math.min(1, Math.max(0, o.progress)), 3); } y += 36; }
   for (const q of warnings.slice(0, 2)) { phonePill(g, q.charAt(0) + q.slice(1).toLowerCase(), cx, y, q === 'LOW BATTERY' || q === 'CRASHED' || q.startsWith('HIT A') ? '#ff5a4e' : '#ffb020', '#05080c', w); y += 31; }
-  if (banner) { phonePill(g, banner, cx, y, 'rgba(4,8,12,.8)', '#fff', w); y += 31; } return y;
+  if (banner) { phonePill(g, banner, cx, y, 'rgba(4,8,12,.8)', '#fff', w); y += 31; } if (e?.card && !e.result) drawCard(g, w, y, Math.min(w - 32, tall ? 420 : 380), 0.56, e.card); return y;
 }
 function phoneTarget(g: CanvasRenderingContext2D, w: number, h: number, e: Extras | undefined) {
   const t = e?.target; if (!t || e?.result) return; const T = phoneText(g), x = t.x * w, y = t.y * h; g.strokeStyle = g.fillStyle = '#FFB020'; g.lineWidth = 2.5;

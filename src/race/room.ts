@@ -62,7 +62,7 @@ export class RoomDialog {
   private name() { return `<label>Your name<input name="name" maxlength="14" autocomplete="off" value="${esc(this.party.name)}"></label>`; }
   private outside() {
     const g = groups(), mine = g.length ? `<h3>Your groups</h3><ul class="mine">${g.map(x => `<li><button type="button" data-g="${x.code}"><b>${esc(x.name || `Group ${x.code}`)}</b><span>${x.who.length ? `with ${esc(x.who.slice(0, 3).join(', '))}${x.who.length > 3 ? ` and ${x.who.length - 3} more` : ''}, ` : ''}${ago(x.at)}</span></button><button type="button" data-f="${x.code}" aria-label="Remove ${esc(x.name || x.code)} from this device">✕</button></li>`).join('')}</ul>` : '';
-    return `<p class="lead">Up to ${MAX} friends in the same city. Look around together, or race.</p>${mine}${this.name()}
+    return `<p class="lead">Up to ${MAX} friends in the same city. Look around together, or race. In Paris there are 10 places to find.</p>${mine}${this.name()}
 <div class="two"><div><h3>Make a group</h3><label>Group name<input name="group" maxlength="20" autocomplete="off" placeholder="Friday pilots"></label><button type="button" class="go" data-r="create">Make group</button></div>
 <form><h3>Join a friend</h3><label>Group code<input name="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"></label><button type="submit" class="go">Join</button></form></div>
 <p class="note" role="status" hidden></p><p class="small">Only people with the code can come in. Your devices connect directly to each other where the network allows it, so people in the group can technically see your internet address. Play with people you know.</p>`;
