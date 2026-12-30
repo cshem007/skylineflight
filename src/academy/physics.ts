@@ -3,8 +3,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { collisionBuffers } from './building/loader';
 
 // One Rapier world for the building. Collision groups keep the walker and the drone apart:
-// both hit the building, never each other, and rays only see the building.
-const G_STATIC = 0x0001, G_WALKER = 0x0002, G_DRONE = 0x0004;
+// both hit the building and the people in it, never each other, and rays only see the building.
+const G_STATIC = 0x0001, G_WALKER = 0x0002, G_DRONE = 0x0004, G_PEOPLE = 0x0008;
 const groups = (member: number, filter: number) => (member << 16) | filter;
 export const RAY_STATIC = groups(0xffff, G_STATIC);
 
@@ -38,7 +38,7 @@ export class Physics {
     this.cc.setApplyImpulsesToDynamicBodies(false);
 
     this.drone = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, -50, 0).lockRotations().setCcdEnabled(true).setGravityScale(0));
-    this.droneCol = this.world.createCollider(RAPIER.ColliderDesc.ball(0.06).setRestitution(0.25).setFriction(0.3).setCollisionGroups(groups(G_DRONE, G_STATIC)), this.drone);
+    this.droneCol = this.world.createCollider(RAPIER.ColliderDesc.ball(0.06).setRestitution(0.25).setFriction(0.3).setCollisionGroups(groups(G_DRONE, G_STATIC | G_PEOPLE)), this.drone);
     this.world.step();   // build the broad phase so rays work at once
   }
 
@@ -51,13 +51,15 @@ export class Physics {
 
   /** A door leaf: a box that can be moved and switched off while it swings. */
   addDoor(w: number, h: number) { return this.world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, 0.022).setFriction(0.5).setRestitution(0.1).setCollisionGroups(groups(G_STATIC, 0xffff))); }
+  /** Somebody in the school: an upright post that the drone and you cannot go through. Straight sides, so nobody climbs on it. */
+  addPerson(tall: number) { const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(tall / 2, 0.19).setFriction(0.2).setRestitution(0.1).setCollisionGroups(groups(G_PEOPLE, G_DRONE | G_WALKER))); c.setEnabled(false); return c; }
   /** Is there room for an upright body (radius r, from 0.25 m above y to the top) here? Doors do not count: they open. */
   standFree(x: number, y: number, z: number, r = 0.24, top = 1.7) {
     const half = (top - 0.25) / 2 - r;
     return !this.world.intersectionWithShape({ x, y: y + 0.25 + r + half, z }, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Capsule(half, r), undefined, groups(0xffff, G_STATIC), undefined, undefined, c => c.handle === this.building.handle);
   }
 
-  setDroneRadius(r: number) { this.world.removeCollider(this.droneCol, false); this.droneCol = this.world.createCollider(RAPIER.ColliderDesc.ball(r).setRestitution(0.25).setFriction(0.3).setCollisionGroups(groups(G_DRONE, G_STATIC)), this.drone); }
+  setDroneRadius(r: number) { this.world.removeCollider(this.droneCol, false); this.droneCol = this.world.createCollider(RAPIER.ColliderDesc.ball(r).setRestitution(0.25).setFriction(0.3).setCollisionGroups(groups(G_DRONE, G_STATIC | G_PEOPLE)), this.drone); }
 
   /** Distance to the building along a ray, or Infinity. */
   ray(from: THREE.Vector3, dir: THREE.Vector3, max: number) {
@@ -83,7 +85,7 @@ export class Physics {
   }
   /** Move the walker by `delta` (metres) with sliding, steps and stairs. Returns true when standing on something. */
   moveWalker(delta: THREE.Vector3) {
-    this.cc.computeColliderMovement(this.walkerCol, delta, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, groups(G_WALKER, G_STATIC));
+    this.cc.computeColliderMovement(this.walkerCol, delta, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, groups(G_WALKER, G_STATIC | G_PEOPLE));
     const m = this.cc.computedMovement(), t = this.walker.translation();
     this.walker.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
     return this.cc.computedGrounded();

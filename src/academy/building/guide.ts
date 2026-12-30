@@ -54,8 +54,13 @@ export class Guide {
   route(from: Pt, fromFloor: number, to: Space): Pt[] {
     const y = floorY(this.m, to.floor), d = this.m.doors?.find(q => q.room === to.id), goal = new THREE.Vector3(to.spawn.x, y, to.spawn.z), gate = d ? new THREE.Vector3(d.hinge[0] + d.along[0] * d.w / 2, y, d.hinge[1] + d.along[1] * d.w / 2) : null;
     const last = (a: Pt) => { if (!gate) return this.way(a, goal, to.floor); const w = this.way(a, gate, to.floor), n = this.way(gate, goal, to.floor); return w && [...w, ...(n ?? []).slice(0, 8)]; };
-    if (fromFloor === to.floor) return smooth(last(from) ?? []);
-    const st = this.m.stairs.find(s => s.path && [s.from, s.to].includes(fromFloor) && [s.from, s.to].includes(to.floor)); if (!st) return [];
+    return this.link(from, fromFloor, to.floor, last);
+  }
+  /** The way between two places on foot, stairs included. */
+  between(from: Pt, fromFloor: number, to: Pt, toFloor: number): Pt[] { return this.link(from, fromFloor, toFloor, a => this.way(a, to, toFloor)); }
+  private link(from: Pt, fromFloor: number, toFloor: number, last: (a: Pt) => Pt[] | null): Pt[] {
+    if (fromFloor === toFloor) return smooth(last(from) ?? []);
+    const st = this.m.stairs.find(s => s.path && [s.from, s.to].includes(fromFloor) && [s.from, s.to].includes(toFloor)); if (!st) return [];
     const up = st.from === fromFloor, p = st.path!.map(q => new THREE.Vector3(...q)); if (!up) p.reverse();
     const a = this.way(from, p[0], fromFloor), b = last(p[p.length - 1]); if (!a || !b) return [];
     const steps: Pt[] = []; for (let i = 0; i + 1 < p.length; i++) { const n = Math.max(1, Math.round(p[i].distanceTo(p[i + 1]) / S)); for (let j = 0; j < n; j++) steps.push(p[i].clone().lerp(p[i + 1], j / n)); }
