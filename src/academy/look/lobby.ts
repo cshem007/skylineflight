@@ -2,6 +2,7 @@ import type { Panel } from '../ui/panel';
 import type { Manifest, Space } from '../building/manifest';
 import { T, UI } from './theme';
 import { cover, picture } from './pictures';
+import { phone } from '../headset';
 import type { Kind } from '../missions/room';
 
 // The lobby on the home room's whiteboard: the school as a glass model you can click, who you are, what is in your bag, and the 11 missions with your best results.
@@ -83,7 +84,7 @@ export function drawLobby(p: Panel, b: LobbyModel) {
     const tx = M + i * (tw + gap), on = c.n === s.n, soon = !c.rooms.length, d = dones(c), id = `mission:${c.n}`, up = on ? 10 : 0, y = y0 - up; if (on) { box(tx - 7, y - 7, tw + 14, th + up + 14, T.hot, 22); }
     box(tx, y, tw, th + up, on ? T.ink : hov(id) ? T.line : T.wash, 16); cover(g, picture(c.kind, c.rooms[0]?.id), tx, y, tw, ph + up, [16, 16, 0, 0], hov(id) && !on ? 1.06 : 1); if (soon) { g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.roundRect(tx, y, tw, ph, [16, 16, 0, 0]); g.fill(); }
     box(tx + 10, y + 10, 46, 42, on ? T.hot : 'rgba(20,22,27,.88)', 10); X(String(c.n), tx + 33, y + 41, 28, on ? T.ink : '#fff', 'center', 700); if (d) { box(tx + tw - 54, y + 10, 44, 42, T.ok, 10); g.strokeStyle = '#fff'; g.lineWidth = 6; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(tx + tw - 43, y + 32); g.lineTo(tx + tw - 35, y + 40); g.lineTo(tx + tw - 21, y + 22); g.stroke(); }
-    X(c.name, tx + 14, y0 + ph + 48, 28, on ? '#fff' : T.ink, 'left', 700, tw - 24); X(soon ? 'not open yet' : c.rooms.length > 1 ? `${d} of ${c.rooms.length} rooms` : d ? c.rooms[0].best ?? 'done' : c.rooms[0].name, tx + 14, y0 + ph + 84, 25, on ? T.dim : T.muted, 'left', 500, tw - 24); p.region(id, tx, y, tw, th + up);
+    X(c.name, tx + 14, y0 + ph + 48, 28, on ? '#fff' : T.ink, 'left', 700, tw - 24); X(soon ? phone ? 'whole version only' : 'not open yet' : c.rooms.length > 1 ? `${d} of ${c.rooms.length} rooms` : d ? c.rooms[0].best ?? 'done' : c.rooms[0].name, tx + 14, y0 + ph + 84, 25, on ? T.dim : T.muted, 'left', 500, tw - 24); p.region(id, tx, y, tw, th + up);
   });
   p.end();
 }

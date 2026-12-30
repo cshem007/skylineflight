@@ -1075,7 +1075,7 @@ function drawFrame() {
       fadeSphere.material.opacity = center ? 1 : fadeT; renderer.render(goggles.scene, xrCam); if (center && !--center) goggles.recenter(xrHead);
     } else {
       if (droneCam.aspect !== innerWidth / innerHeight) { droneCam.aspect = innerWidth / innerHeight; droneCam.updateProjectionMatrix(); }
-      renderer.render(scene, droneCam); photoStep(); if (mission?.down && !mission.done) bellyView(innerWidth, innerHeight); { const h = hudState(); if (phone) { drawPhoneFly(hud, hudEl.width, hudEl.height, hudEl.width / innerWidth, h, flyExtras(h)); phoneFly(h.extras?.result ?? null); } else drawFlyHud(hud, hudEl.width, hudEl.height, h, flyExtras(h)); }
+      renderer.render(scene, droneCam); photoStep(); if (mission?.down && !mission.done) bellyView(innerWidth, innerHeight); { const h = hudState(); if (phone) { drawPhoneFly(hud, hudEl.width, hudEl.height, hudEl.width / innerWidth, h, flyExtras(h), mission instanceof TriviaMission ? mission.inView(fm.pos, fm.yaw) : null); phoneFly(h.extras?.result ?? null); } else drawFlyHud(hud, hudEl.width, hudEl.height, h, flyExtras(h)); }
     }
     return;
   }

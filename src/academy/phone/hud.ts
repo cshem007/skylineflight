@@ -18,9 +18,14 @@ function plate(g: CanvasRenderingContext2D, t: string, cx: number, y: number, ma
   g.font = `600 ${size}px ${UI}`; const l = wrap(g, t, max - 28), w = Math.max(...l.map(a => g.measureText(a).width)) + 28, lh = size * 1.3, h = l.length * lh + 16;
   g.fillStyle = bg; g.beginPath(); g.roundRect(cx - w / 2, y, w, h, 10); g.fill(); g.fillStyle = color; g.textAlign = 'center'; l.forEach((a, i) => g.fillText(a, cx, y + 8 + size * 1.0 + i * lh)); return y + h;
 }
+/** The answers of a question side by side, in the order of the rings you see: the boards over the rings are too small to read on a phone. */
+function row(g: CanvasRenderingContext2D, list: string[], cx: number, y: number, max: number) {
+  const n = list.length, gap = 6, w = (max - gap * (n - 1)) / n; g.font = `600 14px ${UI}`; g.textAlign = 'center'; const l = list.map(t => wrap(g, t, w - 16)), h = Math.max(...l.map(a => a.length)) * 18 + 14;
+  l.forEach((a, i) => { const x = cx - max / 2 + i * (w + gap); g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.roundRect(x, y, w, h, 10); g.fill(); g.fillStyle = T.ink; const top = y + (h - a.length * 18) / 2 + 14; a.forEach((t, k) => g.fillText(t, x + w / 2, top + k * 18)); });
+}
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-export function drawPhoneFly(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: HudState, x: FlyExtras = {}) {
+export function drawPhoneFly(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: HudState, x: FlyExtras = {}, answers: string[] | null = null) {
   g.clearRect(0, 0, W, H); g.save(); g.scale(dpr, dpr); g.lineJoin = 'round'; g.textBaseline = 'alphabetic';
   const w = W / dpr, h = H / dpr, cx = w / 2, cy = h / 2, tall = h > w, m = margins(), boot = x.boot ?? 99, blink = performance.now() % 700 < 420, quiet = !!s.menu || !!s.extras?.result;
   const O = (t: string, px: number, py: number, size: number, align: CanvasTextAlign = 'left', color = '#fff', font = UI, weight = 700, max = 9999) => { let z = size; g.textAlign = align; do g.font = `${weight} ${z}px ${font}`; while (g.measureText(t).width > max && --z > 11); g.lineWidth = Math.max(3, z * 0.24); g.strokeStyle = 'rgba(8,10,14,.9)'; g.strokeText(t, px, py); g.fillStyle = color; g.fillText(t, px, py); };
@@ -46,7 +51,8 @@ export function drawPhoneFly(g: CanvasRenderingContext2D, W: number, H: number, 
       else { g.save(); g.translate(px, py); g.rotate(Math.atan2(t.y * h - cy, t.x * w - cx)); L(() => { g.moveTo(-9, -14); g.lineTo(8, 0); g.lineTo(-9, 14); }, 5, T.hot); g.restore(); O(`${t.dist.toFixed(1)} m`, px, py + 32, 13, 'center', '#fff', OSD); }
     }
     if (x.you && !tall) { const px = x.you.x * w, py = x.you.y * h; g.fillStyle = T.hot; g.beginPath(); g.moveTo(px - 5, py - 7); g.lineTo(px + 5, py - 7); g.lineTo(px, py); g.fill(); O('you', px, py - 11, 12, 'center'); }
-    if (s.banner) plate(g, s.banner, cx, m.t + (tall ? 84 : 60), Math.min(w - m.l - m.r, 460));
+    let under = m.t + (tall ? 84 : 60); if (s.banner) under = plate(g, s.banner, cx, under, Math.min(w - m.l - m.r, 460));
+    if (answers) row(g, answers, cx, under + 8, Math.min(w - m.l - m.r, 520));
     s.warnings.forEach((t2, i) => { if (blink) O(t2, cx, cy + 44 + i * 20, 15, 'center', '#ff6a55'); });
   }
   g.restore();

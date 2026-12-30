@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Panel } from './panel';
+import { phone } from '../headset';
 import { cover, picture } from '../look/pictures';
 import { T, UI } from '../look/theme';
 import type { Kind } from '../missions/room';
@@ -27,7 +28,7 @@ export class Kiosk {
       const w = (g.font = `700 52px ${UI}`, g.measureText(t.title).width) + 44; g.fillStyle = '#fff'; g.beginPath(); g.roundRect(28, 28, w, 80, 14); g.fill(); X(t.title, 50, 86, 52, T.ink);
       X(t.name, 40, 474, 66); let y = p.para(t.goal, 40, 536, W - 80, 38, '#dfe3e9', 1.28);
       X(t.best ? `Your best: ${t.best}` : 'Not flown yet', 40, Math.max(y + 16, 690), 34, T.dim, 500);
-      g.fillStyle = T.hot; g.fillRect(0, H - 128, W, 128); X('Go in and press', 40, H - 48, 44, T.ink, 700, 380); g.fillStyle = '#fff'; g.beginPath(); g.roundRect(W - 164, H - 104, 124, 80, 14); g.fill(); X('F', W - 102, H - 46, 54, T.ink, 700, 90, 'center');
+      g.fillStyle = T.hot; g.fillRect(0, H - 128, W, 128); X(phone ? 'Go in and tap Start' : 'Go in and press', 40, H - 48, 44, T.ink, 700, phone ? 560 : 380); if (!phone) { g.fillStyle = '#fff'; g.beginPath(); g.roundRect(W - 164, H - 104, 124, 80, 14); g.fill(); X('F', W - 102, H - 46, 54, T.ink, 700, 90, 'center'); }
     } else {
       X('Elevator', 40, 100, 66); let y = 150;
       for (const f of t.floors) { const on = f.id === t.here, rows = Math.ceil(f.rooms.length / 2), h = 128 + rows * 56; g.fillStyle = on ? '#fff' : T.ink2; g.beginPath(); g.roundRect(28, y, W - 56, h, 20); g.fill(); X(String(f.id), 56, y + 88, 84, on ? T.hot : '#fff'); X(on ? 'You are here' : `Floor ${f.id}`, 130, y + 72, 40, on ? T.ink : '#fff'); f.rooms.forEach((r, i) => X(r, 58 + (i % 2) * 270, y + 144 + Math.floor(i / 2) * 56, 36, on ? T.ink : '#dfe3e9', 500, 256)); y += h + 18; }

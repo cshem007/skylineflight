@@ -64,7 +64,7 @@ Open the same link on a phone or tablet. Nothing to install.
 - Sideways gives the wider view, upright works too. On Android the flight goes full screen by itself. On an iPhone use Share, Add to Home Screen, and start it from that icon.
 - Starts on Medium graphics and lowers them if the phone cannot keep up. A call or another app pauses the flight. The screen stays on while you fly.
 - A Bluetooth controller takes over when you move it; touch the screen to get the thumb sticks back.
-- Code: `src/touch.ts` (sticks, buttons, sheets), `src/touch.css`, `drawTouchHud` in `src/hud.ts`. The Drone Academy has no touch controls yet.
+- Code: `src/touch.ts` (sticks, buttons, sheets), `src/touch.css`, `drawTouchHud` in `src/hud.ts`. The Drone Academy uses the same sticks, see below.
 
 ## Upsyfly Pilot (airplane, `plane.html`)
 
@@ -161,12 +161,13 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 
 ## Drone Academy (indoor, in progress)
 
-A second page, `academy.html`, next to the city sim: an indoor FPV school you walk through on foot, then fly missions in the rooms. PC and Quest. The city sim does not change.
+A second page, `academy.html`, next to the city sim: an indoor FPV school you walk through on foot, then fly missions in the rooms. PC and Quest, and a smaller version for phones. The city sim does not change.
 
 What works now (Stage 1 groundwork, on a placeholder building until the real model arrives):
 
 - **Walking:** WASD + mouse (click to capture), Shift to run, stairs, collisions. Quest: point a stick forward to aim a teleport arc, release to jump; right stick left/right turns 30°.
 - **Whiteboard** in the home room, and the same screen as a **tablet** anywhere (M, or Y on Quest): time and date, building map with floor tabs (click a room to go to its door), profile (missions, current task, drone in your bag, start mode, notes).
+- **On a phone** (`src/academy/phone/`): 7 of the 11 missions, the ones two thumbs can fly: learn to fly, rings, trivia, the impressive shot, delivery, rescue, lasers. The start page and the missions list say that it is not the whole version, and name what is missing (`missions.ts` decides). Uses the light version made for the Quest. Test with fingers: `node tools/academy/test/rooms.mjs --touch learn fly trivia lasers rescue shot delivery phone`. Not tested on a real phone yet.
 - **Flying** with Upsyfly's flight model, HUD and sounds: a 65 mm whoop by default (Pebble and Drift also in the bag), crash and reset, pause menu. On Quest the drone view is on the same goggles screen as the city sim.
 - **Rings room** test course (8 rings, best time saved) and free fly in the lobby.
 - **Controller calibration** (tablet › Controllers): Xbox and PlayStation pads in one click, any other gamepad or an RC radio in USB joystick mode step by step (move each stick, press your buttons or flip your switches), and re-binding the flying keys. Saved per controller in the browser.
