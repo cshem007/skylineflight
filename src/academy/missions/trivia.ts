@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Objective } from '../../missions';
 import { Panel, C } from '../ui/panel';
 import { RoomMission, clock, glow, type RoomEnv } from './room';
+import { phone } from '../headset';
 
 // Mission 7: trivia. A question hangs over three rings; fly through the ring under the right answer.
 // The rings work from both sides, so the next question starts where you are.
@@ -63,7 +64,14 @@ export class TriviaMission extends RoomMission {
   }
   private end(drone: string) { const ok = this.right >= PASS; this.finish(ok, this.right, [['Right answers', `${this.right} / ${ASK}`], ['Needed', `${PASS}`], ['Time', clock(this.elapsed)]], ok ? 'You passed' : 'Not yet', false, drone); this.onDone?.(ok, this.right, `${this.right} of ${ASK} right`, false); }
   onCrash(env: RoomEnv) { this.finish(false, this.right, [['Reason', 'Crashed'], ['Right answers', `${this.right} / ${ASK}`]], 'Run over', false, env.fm.drone.id); this.onDone?.(false, this.right, '', false); }
-  objective(): Objective { return { title: `QUESTION ${Math.min(this.asked + (this.wait > 0 ? 0 : 1), ASK)} / ${ASK}`, detail: this.last || this.question, progress: this.asked / ASK }; }
+  /** The question stays in the picture: the board over the rings is hard to read from the start, and gone when you fly through. */
+  hint() { return this.wait > 0 ? this.last : !phone && !this.asked && this.elapsed < 7 ? 'Read the question. Then fly through the ring under the right answer' : this.question; }
+  /** The answers from left to right as this drone sees the rings, or null while it looks away or an answer is shown. */
+  inView(pos: THREE.Vector3, yaw: number) {
+    if (this.wait > 0 || this.done) return null; const fx = -Math.sin(yaw), fz = -Math.cos(yaw), m = this.gates[1].pos; if ((m.x - pos.x) * fx + (m.z - pos.z) * fz < 0.15) return null;
+    return this.gates.map((g, i) => ({ t: this.answers[i], x: g.pos.x * -fz + g.pos.z * fx })).sort((a, b) => a.x - b.x).map(q => q.t);
+  }
+  objective(): Objective { return { title: `QUESTION ${Math.min(this.asked + (this.wait > 0 ? 0 : 1), ASK)} / ${ASK}`, detail: `${this.right} right · ${PASS} to pass`, progress: this.asked / ASK }; }
   dispose() { super.dispose(); this.board.tex.dispose(); for (const g of this.gates) g.label.tex.dispose(); }
 }
 function draw(p: Panel, t: string, bg: string, ink: string) { p.begin(); p.g.fillStyle = bg; p.g.fillRect(0, 0, p.W, p.H); p.g.strokeStyle = C.line; p.g.lineWidth = 6; p.g.strokeRect(3, 3, p.W - 6, p.H - 6); fit(p, t, p.W / 2, p.H / 2 + 18, 54, p.W - 40, ink); p.end(); }

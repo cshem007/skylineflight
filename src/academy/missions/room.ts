@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { Mission } from '../../missions';
 import type { FlightModel } from '../../flight';
+import type { KeyFn } from '../controls';
+
+/** What to press for a direction, on the controller in your hands ("Hold W", "Push the left stick up"). */
+export type How = (k: KeyFn | 'arm') => string;
 
 /** Missions that start at a screen or a table instead of in the air. */
 export const SEATED: Kind[] = ['code', 'bench'];
 /** What a mission inside a room gets to see each frame. */
-export type RoomEnv = { fm: FlightModel; /** The drone's camera. */ cam?: THREE.Camera; /** The "let go" button went down. */ drop?: boolean };
+export type RoomEnv = { fm: FlightModel; /** The drone's camera. */ cam?: THREE.Camera; /** The "let go" button went down. */ drop?: boolean; /** What to press or push for something, on the controller in your hands. */ how?: How };
 export type Kind = 'rings' | 'lasers' | 'trivia' | 'rescue' | 'learn' | 'shot' | 'delivery' | 'sort' | 'build' | 'code' | 'bench';
 /** A room's own mission comes before the rings, which every room has. */
 export const OWN_FIRST: Kind[] = ['learn', 'lasers', 'trivia', 'rescue', 'shot', 'delivery', 'sort', 'build', 'bench', 'code', 'rings'];

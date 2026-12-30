@@ -6,7 +6,7 @@ import { buildPlaceholder } from './placeholder';
 import type { Manifest } from './manifest';
 import { dark } from './dark';
 import type { DroppedModel } from './store';
-import { headset, shrink } from '../headset';
+import { lite, shrink } from '../headset';
 
 // Where the building comes from, in this order:
 //   1. a model dropped in from the browser (whiteboard › Building model) — for trying a file quickly
@@ -55,7 +55,7 @@ export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, on
     scene = (await loader.parseAsync(dropped.buffer.slice(0), '')).scene; name = dropped.name; scale = dropped.scale; source = 'dropped';
   } else {
     const ref = m.model!, at = (u: string) => `${import.meta.env.BASE_URL}${u.replace(/^\//, '')}`, url = at(ref.url);
-    onProgress(0.2, 'Loading the building'); const pictures = Promise.all([headset && ref.lightSmall || ref.light, headset ? null : ref.shine?.url].map(u => u ? new THREE.TextureLoader().loadAsync(at(u)) : null));
+    onProgress(0.2, 'Loading the building'); const pictures = Promise.all([lite && ref.lightSmall || ref.light, lite ? null : ref.shine?.url].map(u => u ? new THREE.TextureLoader().loadAsync(at(u)) : null));
     const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
     if (!head || !head.ok || /text\/html/.test(head.headers.get('content-type') ?? '')) throw new Error(`${ref.url} was not found (check "model.url" in building.json)`);
     scene = (await loader.parseAsync(await download(url, (a, all) => onProgress(0.2 + 0.6 * a / all, `Loading the building · ${Math.round(a / all * 100)} %`)), url.replace(/[^/]*$/, ''))).scene;
@@ -64,7 +64,7 @@ export async function loadBuilding(m: Manifest, dropped: DroppedModel | null, on
     if (ref.rotationY) scene.rotation.y = ref.rotationY;
     if (ref.position) scene.position.set(...ref.position);
   }
-  if (headset) await shrink(scene);
+  if (lite) await shrink(scene);
   scene.scale.multiplyScalar(scale); scene.updateMatrixWorld(true);
   if (source === 'dropped') {
     // a dropped file has no building.json: centre it and stand it on y = 0

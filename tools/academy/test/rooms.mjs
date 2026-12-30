@@ -1,26 +1,47 @@
 // Goes into every room of the school the way a player does, and flies there. Needs playwright and a running dev server.
-//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|choose|code|codebad|bench ...] [url]        default: all, a few at a time
+//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|next|choose|code|codebad|bench ...] [url]        default: all, a few at a time
 // walk   on foot from the home room, W held down, doors in their starting state, along the floor arrows, through the stairs
 // fly    every room's ring course, by an autopilot on the sticks (Normal mode, the ring size of a new player)
 // enter  the drone flies from the hall through each room's door
 // lasers, trivia, rescue, shot, delivery, sort, build   the room's own mission: win it, then lose it
 // learn  the flying lesson, with a crash in the middle
+// next   what comes after a win, stars, and the card after a crash
 // choose Q goes through the missions of the room you stand in
 // code   writes all four programs with a real mouse and keyboard and flies them; codebad: programs that must fail, and say why
 // bench  builds the drone with the mouse: every rule, every wrong way round, and a drone that flies
+// --touch  the same missions on an emulated phone, flown with two fingers on the glass by a pilot who sees late and is not exact:
+//          node tools/academy/test/rooms.mjs --touch learn fly trivia lasers rescue shot delivery phone
+// phone  (needs --touch) the start page, the list, every button and sheet of the phone version, and walking with the thumbs
 // shut   doors that were not scanned: they stay shut, carry a sign, and pressing E says why; the elevator goes both ways
 import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)('playwright');
-const args = process.argv.slice(2), url = args.find(a => a.startsWith('http')) ?? 'http://localhost:5199/academy.html', want = args.filter(a => !a.startsWith('http'));
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const touch = process.argv.includes('--touch'), args = process.argv.slice(2).filter(a => !a.startsWith('--')), url = args.find(a => a.startsWith('http')) ?? 'http://localhost:5199/academy.html', want = args.filter(a => !a.startsWith('http'));
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let failed = 0; const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
 async function open(width = 160, height = 90) {
+  if (touch) return openPhone();
   const p = await (await browser.newContext({ viewport: { width, height } })).newPage(); p.on('pageerror', e => check('page error', false, e.message));
   await p.goto(url); await p.waitForFunction(() => !document.getElementById('start').hidden, null, { timeout: 90000 }); await p.focus('#enter'); await p.keyboard.press('Enter'); await p.waitForFunction(() => __academy.state === 'walk'); return p;
 }
+/** A small phone held sideways. The picture is drawn small, so the test keeps up with real time. */
+async function openPhone(size = { width: 568, height: 320 }, list = false) {
+  const c = await browser.newContext({ ...devices['Pixel 7'], viewport: size, screen: size, deviceScaleFactor: 1 }), p = await c.newPage(); p.on('pageerror', e => check('page error', false, e.message)); p.cdp = await c.newCDPSession(p);
+  await p.goto(url); await p.waitForFunction(() => !document.getElementById('start').hidden, null, { timeout: 90000 }); await p.tap('#enter'); await p.waitForTimeout(500); if (!list) { await p.tap('[data-x]'); await p.waitForFunction(() => __academy.state === 'walk'); } return p;
+}
+/** Two thumbs that do what window.thumbs says, as real touches: they land, slide and lift. */
+function fingers(p) {
+  let down = false; const send = (type, touchPoints) => p.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  void (async () => { while (!p.isClosed()) {
+    const t = await p.evaluate(() => window.thumbs?.()).catch(() => null);
+    if (t) { const at = (k, x, y) => ({ id: k, x: t.at[k][0] + x * 58, y: t.at[k][1] - y * 58 }); if (!down) await send('touchStart', [at(0, 0, 0), at(1, 0, 0)]).catch(() => {}); down = true; await send('touchMove', [at(0, t.l[0], t.l[1]), at(1, t.r[0], t.r[1])]).catch(() => {}); }
+    else if (down) { down = false; await send('touchEnd', []).catch(() => {}); }
+    await new Promise(r => setTimeout(r, 40));
+  } })();
+}
+const install = async p => { await p.evaluate(pilot, touch); if (touch) fingers(p); };
 const ROOMS = ['room1', 'room2', 'room3', 'room4', 'art', 'glass'];
 async function course(rooms) {
-    const p = await open(); await p.evaluate(pilot);
+    const p = await open(); await install(p);
     for (const id of rooms) {
       const r = await p.evaluate(async id => {
         const a = __academy, V = a.THREE.Vector3, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new V(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); await sleep(100); const label = a.flyHere();
@@ -33,10 +54,10 @@ async function course(rooms) {
   }
 /** Win and lose a mission: play(p) runs in the page and returns what to print; ok says if it is right. */
 async function mission(room, name, win, lose) {
-  const p = await open(); await p.evaluate(pilot);
+  const p = await open(); await install(p);
   const go = f => p.evaluate(`(async () => { const a = __academy, V = a.THREE.Vector3; const s = a.manifest.spaces.find(q => q.id === '${room}'); if (a.state !== 'fly') { a.profile().pick['${room}'] = '${name}'; a.placeYou(new V(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); await sleep(100); window.label = a.flyHere(); await a.enterFly('${room}'); } a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); const extra = await (${f})(a, V); await until(() => a.mission.done, 6); return { label, extra, kind: a.mission.kind, phase: a.fm.phase, result: a.mission.result, saved: a.profile().courses['${room}:${name}'] }; })()`);
   const w = await go(win); check(`${name}: win`, w.result?.success === true && w.kind === name && w.saved?.completed === 1, JSON.stringify(w)); await p.screenshot({ path: `/tmp/${name}-win.png` });
-  await p.keyboard.press('Enter'); await p.evaluate(() => { __academy.exitFly(); return sleep(700); });
+  if (touch) await p.tap('#sheet button:last-child'); else { await p.keyboard.press('Enter'); await p.evaluate(() => __academy.exitFly()); } await p.waitForTimeout(700);
   const next = await p.evaluate(() => __academy.flyHere()); check(`${name}: the room offers the next mission`, next && next !== w.label, `${w.label} > ${next}`);
   const l = await go(lose); check(`${name}: lose`, l.result?.success === false && l.saved?.completed === 1 && l.saved?.runs === 2, JSON.stringify(l));
   await p.evaluate(() => { __academy.exitFly(); return sleep(700); }); check(`${name}: lights back on, no mission left`, await p.evaluate(() => !__academy.dark.on && !__academy.mission && __academy.state === 'walk'));
@@ -57,7 +78,7 @@ const tests = {
       const spots = []; for (const h of [1.55, 1.3, 1.8, 1.05, 2.05]) for (const x of [0, 0.25, 0.45, -0.25, -0.45]) spots.push([x, h]);
       for (let i = 0; i < 40 && !a.mission.done; i++) { const s = spots.find(([x, h]) => free(x, h)); if (s) { const off = g.across.clone().multiplyScalar(s[0]).setY(s[1] - 1.55); await goTo(wait.clone().add(off), 0.08); if (free(...s)) { const n = m.next; await goTo(g.pos.clone().add(off).addScaledVector(g.n, 0.45), 0.15); if (m.next > n) break; } } else await sleep(60); }
     } return { shields: m.shields, next: m.next }; }`, `async (a, V) => { const m = a.mission, g = m.gates[0]; await goTo(g.pos.clone().addScaledVector(g.n, -0.5).setY(1.05), 0.1); await goTo(g.pos.clone().setY(1.05), 0.05); await until(() => m.done, 8); return { shields: m.shields }; }`),
-  trivia: () => mission('room3', 'trivia', `async (a, V) => { const m = a.mission, side = [-1]; let k = -1; for (let q = 0; q < 5 && !m.done; q++) { const g = m.gates[m.correct], off = new V(0.55, 0, 0); await goTo(g.pos.clone().addScaledVector(off, k), 0.1); const n = m.asked; await goTo(g.pos.clone().addScaledVector(off, -k), 0.12); if (m.asked === n) return 'missed'; k = -k; await until(() => !m.last || m.done, 6); } return m.right; }`,
+  trivia: () => mission('room3', 'trivia', `async (a, V) => { const m = a.mission, side = [-1]; let k = -1; for (let q = 0; q < (window.thumbs ? 9 : 5) && !m.done; q++) { const g = m.gates[m.correct], off = new V(0.55, 0, 0); await goTo(g.pos.clone().addScaledVector(off, k), 0.1); const n = m.asked; await goTo(g.pos.clone().addScaledVector(off, -k), 0.12); if (m.asked === n) { if (window.thumbs) { window.misses = (window.misses ?? 0) + 1; continue; } return 'missed'; } k = -k; await until(() => !m.last || m.done, 6); } return m.right; }`,
     `async (a, V) => { const m = a.mission; let k = -1; for (let q = 0; q < 5 && !m.done; q++) { const g = m.gates[(m.correct + 1) % 3], off = new V(0.55, 0, 0); await goTo(g.pos.clone().addScaledVector(off, k), 0.1); await goTo(g.pos.clone().addScaledVector(off, -k), 0.12); k = -k; await until(() => !m.last || m.done, 6); } return m.right; }`),
   rescue: () => mission('room4', 'rescue', `async (a, V) => { const m = a.mission, dark = a.dark.on, path = []; for (const p of [...m.people].sort((x, y) => x.pos.distanceTo(a.fm.pos) - y.pos.distanceTo(a.fm.pos))) { await goTo(a.fm.pos.clone().setY(1.75), 0.2); let ok = false; for (let r = 1.1; r < 1.8 && !ok; r += 0.3) for (let q = 0; q < 12 && !ok; q++) { const c = p.pos.clone().add(new V(Math.sin(q * Math.PI / 6) * r, 0, Math.cos(q * Math.PI / 6) * r)).setY(1.6); if (!a.phys.standFree(c.x, 1.05, c.z, 0.2, 0.75) || a.phys.ray(c, p.pos.clone().sub(c).normalize(), 3) < c.distanceTo(p.pos) - 0.3) continue; if (a.phys.ray(a.fm.pos, c.clone().sub(a.fm.pos).normalize(), 9) < c.distanceTo(a.fm.pos)) continue; ok = true; await goTo(c, 0.15); face(p.pos); await until(() => p.found || a.mission.done, 9); face(null); } path.push([ok, p.found]); if (window.shot) await window.shot(); } await goTo(m.start.clone().setY(1.2), 0.15); window.down = true; await until(() => m.done, 8); window.down = false; return { dark, path }; }`, crash),
   shot: () => mission('art', 'shot', `async (a, V) => { const m = a.mission, c = m.at, on = q => new V(c.x + Math.sin(q) * 1.4, c.y + 0.12, c.z + Math.cos(q) * 1.4); let q = Math.atan2(a.fm.pos.x - c.x, a.fm.pos.z - c.z); face(c); await goTo(on(q), 0.15); await until(() => m.rec, 5); const t = performance.now(); while (!m.done && performance.now() - t < 40000) { q = Math.atan2(a.fm.pos.x - c.x, a.fm.pos.z - c.z) + 0.55; aim(on(q)); await sleep(8); } face(null); return { points: m.points(), takes: m.takes, photo: !!document.getElementById('photo') }; }`, crash),
@@ -65,9 +86,9 @@ const tests = {
   sort: () => mission('room6', 'sort', ARM_RUN, crash),
   build: () => mission('room4', 'build', ARM_RUN, crash),
   async learn() {
-    const p = await open(); await p.evaluate(pilot);
-    const r = await p.evaluate(async () => {
-      const a = __academy, V = a.THREE.Vector3, s = a.manifest.spaces.find(q => q.id === 'room1'); a.placeYou(new V(s.spawn.x, 0, s.spawn.z), 0); await sleep(100); const label = a.flyHere(); await a.enterFly('room1'); const m = a.mission, up = async () => { a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); }, stuck = [], says = m.steps.map(q => q.say); await up();
+    await Promise.all(['room1', 'room6'].map(async room => { const p = await open(); await install(p);
+    const r = await p.evaluate(async room => {
+      const a = __academy, V = a.THREE.Vector3, s = a.manifest.spaces.find(q => q.id === room); a.placeYou(new V(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); await sleep(100); const label = a.flyHere(); await a.enterFly(room); const m = a.mission, up = async () => { a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); }, stuck = [], says = m.steps.map(q => q.say); await up();
       for (let i = 0; i < m.steps.length; i++) {
         const q = m.steps[i], home = m.start.clone(); if (i === 5) { a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); await sleep(100); const kept = m.step === 5 && !m.done; a.fm.reset(home, a.fm.yaw); a.phys.placeDrone(home); await sleep(50); await up(); if (!kept) stuck.push('crash ended the lesson'); }
         if (q.land) { await goTo(q.ball, 0.15); a.fm.phase = 'landing'; await until(() => m.done, 8); }
@@ -75,8 +96,17 @@ const tests = {
         if (m.step <= i) { stuck.push(q.name); break; }
       }
       const out = { label, stuck, step: m.step, of: m.steps.length, says, result: m.result, saved: a.profile().courses['room1:learn'] }; await a.exitFly(); return out;
-    });
-    check('learn: the whole lesson, one crash in it', !r.stuck.length && r.result?.success && r.saved?.completed === 1 && r.result.rows[2][1] === '1', JSON.stringify(r));
+    }, room);
+    check(`learn: the whole lesson in ${room}, one crash in it`, /Learn to fly/.test(r.label) && !r.stuck.length && r.result?.success && r.saved?.completed === 1 && r.saved.stars === 2 && r.result.rows[2][1] === '1', JSON.stringify(r)); }));
+  },
+  async next() {
+    const p = await open(260, 146); await install(p); const now = () => p.evaluate(() => ({ state: __academy.state, kind: __academy.mission?.kind, done: !!__academy.mission?.done, to: __academy.guide.target?.id, offer: __academy.state === 'walk' ? __academy.flyHere() : null })), key = async k => { await p.keyboard.press(k); await p.waitForTimeout(700); };
+    let s = await now(); check('next: home offers the lesson to somebody new, and the arrows go to another mission', /Learn to fly/.test(s.offer) && s.to !== 'room1', JSON.stringify(s));
+    const win = () => p.evaluate(async () => { const m = __academy.mission; __academy.fm.arm(); await until(() => __academy.fm.phase === 'flying', 8); if (m.kind === 'learn') { m.step = m.steps.length - 1; m.steps[m.step] = { name: '', say: '', ball: __academy.fm.pos.clone(), hold: 0 }; } else { m.finish(true, 12, [], 'x', true, 'whoop'); m.onDone(true, 12, '0:12.0', true); } await until(() => m.done, 5); await sleep(200); });
+    await p.evaluate(() => __academy.enterFly('room6')); await win(); await key('KeyV'); s = await now(); check('next: after the lesson come the rings of the same room', s.state === 'fly' && s.kind === 'rings' && !s.done, JSON.stringify(s));
+    await win(); const c = await p.evaluate(() => __academy.profile().courses.room6); check('next: stars are kept', c.stars === 3, JSON.stringify(c));
+    await p.evaluate(() => { const q = __academy.profile().courses; q['room6:sort'] = q['room6:code'] = { runs: 1, completed: 1, best: 1 }; }); await key('KeyV'); s = await now(); check('next: a finished room leads to another one', s.state === 'walk' && !!s.to && s.to !== 'room6', JSON.stringify(s));
+    await p.evaluate(async () => { const a = __academy; a.profile().pick.room6 = 'rings'; await a.enterFly('room6'); a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); }); await p.keyboard.press('Enter'); await p.waitForTimeout(150); const early = await now(); await p.waitForTimeout(1600); await key('Enter'); s = await now(); check('next: Enter right after a crash does not skip the card, later it flies again', early.done && !s.done && s.state === 'fly', JSON.stringify([early, s]));
   },
   async walk() {
     const p = await open(); await p.keyboard.down('KeyW'); await p.keyboard.down('ShiftLeft');
@@ -97,7 +127,7 @@ const tests = {
   },
   fly: () => Promise.all([['room6', 'room1', 'room2'], ['room3', 'room4'], ['art', 'glass']].map(course)),
   async enter() {
-    const p = await open(); await p.evaluate(pilot);
+    const p = await open(); await install(p);
     for (const id of ROOMS) {
       const r = await p.evaluate(async id => {
         const a = __academy, V = a.THREE.Vector3; /* rooms 1 and 2 are neighbours: the drone that flew into 1 already opened 2 */ await a.teleport(id); await sleep(150); const doorShut = a.doors.list.find(d => d.def.room === id).t === 0, s = a.manifest.spaces.find(q => q.id === id), path = a.guide.route(a.walker.feet.clone(), 2, s);
@@ -122,7 +152,7 @@ const tests = {
   },
   async choose() {
     const p = await open(), see = () => p.evaluate(() => __academy.flyHere());
-    for (const id of ['room6', 'room2', 'room4']) { await p.evaluate(id => { const a = __academy, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new a.THREE.Vector3(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); }, id); await p.waitForTimeout(150); const l = [await see()]; for (let i = 0; i < 3; i++) { await p.keyboard.press('KeyQ'); await p.waitForTimeout(80); l.push(await see()); } check(`choose a mission in ${id}`, new Set(l.slice(0, 3)).size === 3 && l[3] === l[0], l.join(' > ')); }
+    for (const id of ['room6', 'room2', 'room4']) { await p.evaluate(id => { const a = __academy, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new a.THREE.Vector3(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); }, id); await p.waitForTimeout(150); const l = [await see()], n = id === 'room6' ? 4 : 3; for (let i = 0; i < n; i++) { await p.keyboard.press('KeyQ'); await p.waitForTimeout(80); l.push(await see()); } check(`choose a mission in ${id}`, new Set(l.slice(0, -1)).size === l.length - 1 && l.at(-1) === l[0], l.join(' > ')); }
   },
   async code() {
     const p = await open(420, 236), { st, at, mid, hit, row, drag, flew, write, info } = desk(p);
@@ -161,6 +191,27 @@ const tests = {
     await off('battery'); await off('top'); await click("b.parts.find(q=>q.t==='fc')"); for (let i = 0; i < 4 && await p.evaluate(() => __academy.bench.held?.turn); i++) { await p.keyboard.press('KeyR'); await p.waitForTimeout(80); } await click("b.spotsOf('fc')[0]"); await fits('top', 0); await fits('battery', 0, 4); await test('fly', /It flies, after 5/);
     const c = await p.evaluate(() => __academy.profile().courses['room2:bench']); check('bench: it is saved', c?.completed === 1 && /\d:\d\d/.test(c.text), JSON.stringify(c)); await p.keyboard.press('Escape'); await p.waitForTimeout(100); check('bench: Esc goes back to walking', await p.evaluate(() => __academy.state === 'walk' && !__academy.bench.active));
   }
+  ,async phone() {
+    if (!touch) return; const p = await openPhone(undefined, true), st = () => p.evaluate(() => __academy.state), hold = async (x, y, dx, dy, ms) => { const send = (type, touchPoints) => p.cdp.send('Input.dispatchTouchEvent', { type, touchPoints }); await send('touchStart', [{ x, y, id: 0 }]); await send('touchMove', [{ x: x + dx / 2, y: y + dy / 2, id: 0 }]); await send('touchMove', [{ x: x + dx, y: y + dy, id: 0 }]); await p.waitForTimeout(ms); await send('touchEnd', []); };
+    const note = await p.evaluate(() => [document.querySelector('#part').textContent, document.querySelector('#missions .part').textContent, document.querySelector('#missions .full').textContent]); check('phone: it says that this is a part, twice, and what is missing', note.slice(0, 2).every(t => /7 of the 11 missions/.test(t)) && ['Pick and place', 'Build with the drone', 'Code a drone', 'Build a drone'].every(t => note[2].includes(t)), JSON.stringify(note.slice(0, 1)));
+    const cards = await p.$$eval('#missions .mc > button', l => l.map(b => b.dataset.k)); check('phone: seven missions to tap', cards.length === 7, cards.join(' ')); check('phone: every mission has its picture', await p.evaluate(async () => { const l = [...document.querySelectorAll('#missions img')]; for (const i of l) { i.loading = 'eager'; await i.decode().catch(() => {}); } return l.every(i => i.naturalWidth > 0); }));
+    check('phone: nothing wider than the screen', await p.evaluate(() => document.getElementById('missions').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
+    // walk and look with the thumbs
+    await p.tap('[data-x]'); await p.waitForTimeout(300); const at = () => p.evaluate(() => ({ x: __academy.walker.feet.x, z: __academy.walker.feet.z, yaw: __academy.walker.yaw })), a = await at(); await hold(430, 120, -90, 0, 100); const b = await at(); check('phone: a finger on the picture turns your head', Math.abs(b.yaw - a.yaw) > 0.2 && Math.hypot(b.x - a.x, b.z - a.z) < 0.05, `${(b.yaw - a.yaw).toFixed(2)} rad`);
+    await p.evaluate(() => { const y = __academy.walker.yaw; __academy.walker.yaw = y; }); await hold(90, 230, 0, 50, 900); let c = await at(); if (Math.hypot(c.x - b.x, c.z - b.z) < 0.3) { await hold(90, 230, 0, -50, 900); c = await at(); } check('phone: the left thumb walks', Math.hypot(c.x - b.x, c.z - b.z) > 0.3, `${Math.hypot(c.x - b.x, c.z - b.z).toFixed(2)} m`);
+    const floor = () => p.evaluate(() => __academy.walker.feet.y); await p.evaluate(() => { const a = __academy, l = a.manifest.lifts.find(q => q.floor === 3); a.placeYou(new a.THREE.Vector3(l.x, 3.57, l.z), l.yaw); }); await p.waitForTimeout(400); const lift = await p.textContent('[data-b=use]'); await p.tap('[data-b=use]'); await p.waitForTimeout(5500); check('phone: the elevator button goes down', Math.abs(await floor()) < 0.1, `"${lift}", feet at ${(await floor()).toFixed(2)}`);
+    // from the list into the air, by taps only
+    await p.tap('[data-b=list]'); await p.waitForTimeout(400); await p.tap('[data-k=lasers]'); await p.waitForFunction(() => __academy.state === 'takeoff', null, { timeout: 8000 }); await p.waitForTimeout(1200); await p.touchscreen.tap(284, 120); await p.waitForFunction(() => __academy.state === 'fly', null, { timeout: 15000 }); await p.waitForSelector('[data-b=arm]:visible'); check('phone: a tap on a mission opens it', await p.evaluate(() => __academy.mission?.kind) === 'lasers');
+    await p.tap('[data-b=arm]'); await p.waitForFunction(() => __academy.fm.phase === 'flying', null, { timeout: 8000 }).catch(() => {}); check('phone: Take off', await p.evaluate(() => __academy.fm.phase) === 'flying');
+    await p.tap('.pause'); await p.waitForSelector('#sheet:visible'); const items = await p.$$eval('#sheet [data-i]', l => l.map(q => q.textContent)); const seen = []; for (const [i, t] of items.entries()) { const q = p.locator(`#sheet [data-i="${i}"]`); await q.scrollIntoViewIfNeeded(); const r = await q.boundingBox(); if (r && r.height >= 40 && r.y >= -1 && r.y + r.height <= 321) seen.push(t); } check('phone: every button of the pause menu can be reached', seen.length === items.length, items.join(' | '));
+    await p.tap('#sheet .first'); await p.waitForTimeout(300); check('phone: Resume', await p.evaluate(() => !__academy.menu.open && document.getElementById('sheet').hidden)); await p.tap('[data-b=arm]'); await p.waitForFunction(() => __academy.fm.phase === 'landed', null, { timeout: 12000 }).catch(() => {}); check('phone: Land', await p.evaluate(() => __academy.fm.phase) === 'landed');
+    // the page goes to the back (a call comes in): the game waits
+    await p.tap('[data-b=arm]'); await p.waitForFunction(() => __academy.fm.phase === 'flying', null, { timeout: 8000 }); await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; }); await p.waitForTimeout(300); check('phone: it pauses when you leave the page', await p.evaluate(() => __academy.menu.open)); await p.tap('#sheet .first'); await p.waitForTimeout(300);
+    await p.evaluate(() => { __academy.fm.vel.set(0, -9, 0); }); await p.waitForFunction(() => __academy.fm.phase === 'crashed', null, { timeout: 5000 }); await p.waitForSelector('#sheet:visible', { timeout: 8000 }); const card = await p.textContent('#sheet'); await p.screenshot({ path: '/tmp/phone-crash.png' }); check('phone: a crash says so', /Crashed|crashed/.test(card), card); await p.tap('#sheet .first'); await p.waitForTimeout(500); check('phone: Try again', await p.evaluate(() => __academy.mission && !__academy.mission.done && __academy.fm.phase === 'landed'));
+    // win: Next goes straight into another mission
+    await p.evaluate(() => { const m = __academy.mission; m.finish(true, 12, [], 'x', true, 'whoop'); m.onDone(true, 12, '0:12.0', true); }); await p.waitForSelector('#sheet:visible'); const nxt = await p.textContent('#sheet .first'); await p.tap('#sheet .first'); await p.waitForTimeout(1500); await p.waitForFunction(() => ['takeoff', 'fly'].includes(__academy.state), null, { timeout: 10000 }).catch(() => {}); check('phone: Next flies the next mission', /Next/.test(nxt) && ['takeoff', 'fly'].includes(await st()) && await p.evaluate(() => __academy.mission === null || !__academy.mission.done), nxt);
+    await p.waitForTimeout(1200); if (await st() === 'takeoff') await p.touchscreen.tap(284, 120); await p.waitForFunction(() => __academy.state === 'fly', null, { timeout: 15000 }); await p.waitForSelector('.pause:visible'); await p.tap('.pause'); await p.waitForSelector('#sheet:visible'); await p.locator('#sheet button', { hasText: 'All missions' }).tap(); await p.waitForSelector('#missions:visible', { timeout: 8000 }); check('phone: All missions opens the list, and it remembers', /Your best: .*0:12.0/.test(await p.textContent('#missions'))); await p.waitForTimeout(500); await p.tap('[data-x]'); await p.waitForTimeout(400); check('phone: and back to walking', await st() === 'walk' && await p.evaluate(() => document.getElementById('missions').hidden));
+  }
 };
 /** The code screen, used with a real mouse. */
 function desk(p) {
@@ -172,14 +223,29 @@ function desk(p) {
   return { st, at, mid, hit, row, drag, flew, write, info };
 }
 /** A simple autopilot on the sticks, installed in the page. */
-function pilot() {
-  const a = __academy, V = a.THREE.Vector3; let goal = null, eye = null; window.face = p => { eye = p; }; Object.assign(window, { sleep: ms => new Promise(r => setTimeout(r, ms)), until: async (f, s) => { const t = performance.now(); while (!f() && performance.now() - t < s * 1000) await sleep(8); } });
-  a.input.override = () => {
+function pilot(touch) {
+  const a = __academy, V = a.THREE.Vector3; let goal = null, eye = null; window.face = p => { eye = p; }; Object.assign(window, {  sleep: ms => new Promise(r => setTimeout(r, ms)), until: async (f, s) => { const t = performance.now(); while (!f() && performance.now() - t < s * 1000) await sleep(8); } });
+  // the thumbs of a person: they see what happened a fifth of a second ago, push gently, and shake
+  const seen = [], hand = { l: [0, 0], r: [0, 0] }, shake = [0, 0, 0, 0]; let handAt = performance.now();
+  if (touch) window.thumbs = () => {
+    const el = document.getElementById('touch'), f = a.fm, now = performance.now(), dt = Math.min(0.15, (now - handAt) / 1000); handAt = now; seen.push({ t: now, pos: f.pos.clone(), vel: f.vel.clone(), yaw: f.yaw }); while (seen.length > 2 && seen[1].t < now - 200) seen.shift();
+    if (!el || el.hidden || a.state !== 'fly' || f.phase !== 'flying' && f.phase !== 'takeoff') return null;
+    const o = seen[0], w = [0, 0, 0, 0], full = f.mode.vmax, undo = v => Math.sign(v) * (Math.abs(v) < 0.004 ? 0 : 0.05 + 0.95 * Math.abs(v) ** 0.62);
+    if (goal && f.phase === 'flying') {
+      const d = goal.clone().sub(o.pos).addScaledVector(o.vel, -0.4), flat = Math.hypot(d.x, d.z), v = (flat < 0.05 ? 0 : Math.min(1.5, flat * 1.3)) / Math.max(flat, 1e-3), wx = d.x * v - (o.vel.x - d.x * v) * 0.15, wz = d.z * v - (o.vel.z - d.z * v) * 0.15, c = Math.cos(o.yaw), n = Math.sin(o.yaw);
+      w[2] = (wx * c - wz * n) / full; w[3] = (wx * -n + wz * -c) / full; w[1] = Math.abs(d.y) < 0.05 ? 0 : Math.max(-1, Math.min(1, d.y * 1.5)) / f.mode.vUp;
+      const to = eye ?? (flat > 1.4 ? goal : null); if (to) { let e = Math.atan2(o.pos.x - to.x, o.pos.z - to.z) - o.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); w[0] = Math.max(-0.45, Math.min(0.45, -e * 0.9)); }
+    }
+    if (window.down) w[1] = -0.6;
+    const aim = w.map((x, i) => { shake[i] += -shake[i] * dt * 3 + (Math.random() - 0.5) * 0.14 * Math.sqrt(dt); return Math.max(-1, Math.min(1, undo(x) + (goal ? shake[i] : 0))); }), k = 1 - Math.exp(-dt * 14), h = [hand.l, hand.r]; aim.forEach((x, i) => { const q = h[i >> 1]; q[i & 1] += (x - q[i & 1]) * k; });
+    return { l: hand.l, r: hand.r, at: [[90, innerHeight - 90], [innerWidth - 90, innerHeight - 90]] };
+  };
+  else a.input.override = () => {
     const s = { throttle: 0, yaw: 0, pitch: 0, roll: 0 }, f = a.fm;
     if (goal && f.phase === 'flying') { const d = goal.clone().sub(f.pos), v = f.vel, c = Math.cos(f.yaw), n = Math.sin(f.yaw), k = (x) => Math.max(-0.5, Math.min(0.5, x)), wx = d.x * 1.6 - v.x * 0.5, wz = d.z * 1.6 - v.z * 0.5; s.pitch = k((wx * -n + wz * -c) / 3); s.roll = k((wx * c - wz * n) / 3); s.throttle = Math.max(-1, Math.min(1, d.y * 2.5)); if (eye) { let e = Math.atan2(f.pos.x - eye.x, f.pos.z - eye.z) - f.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); s.yaw = Math.max(-1, Math.min(1, -e * 2)); } if (window.down) s.throttle = -0.8; }
     return { source: 'keyboard', sticks: s, buttons: { arm: false, rth: false, mode: false, view: false, recenter: false, tiltUp: false, tiltDown: false, menu: false } };
   };
-  window.goTo = async (p, r) => { goal = p; await until(() => a.fm.pos.distanceTo(p) < r || a.fm.phase === 'crashed' || a.mission?.done, 9); };
+  window.goTo = async (p, r) => { goal = p; await until(() => a.fm.pos.distanceTo(p) < r || a.fm.phase === 'crashed' || a.mission?.done, touch ? 14 : 9); };
   window.aim = p => { goal = p; };
   window.inPoly = (o, x, z) => { let i = false; for (let k = 0, j = o.length - 1; k < o.length; j = k++) { const [ax, az] = o[k], [bx, bz] = o[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) i = !i; } return i; }; void V;
 }

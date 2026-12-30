@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Kind } from '../missions/room';
 import { dark } from '../building/dark';
-import { headset } from '../headset';
+import { lite, phone } from '../headset';
 
 // The whiteboard of a room, written with markers: what you do here, a sketch of it, how to win, your best result.
 // Only the ink is drawn (the board itself is part of the school), so it catches the same light and reflections.
@@ -15,7 +15,7 @@ const HOW: Record<Kind, [string, string, string]> = {
   build: ['Two posts first', 'Then the long block on top', 'Let go only when it is still'], code: ['Put the blocks in order', 'Run it and watch the drone', 'Change one thing, try again'],
   bench: ['Motors go on the arms', 'Two props turn left, two right', 'The battery goes in last']
 };
-const W = 1408, K = headset ? 0.625 : 1;
+const W = 1408, K = lite ? 0.625 : 1;
 export class RoomBoard {
   mesh: THREE.Mesh; private c = document.createElement('canvas'); private tex: THREE.CanvasTexture; private last = ''; private H: number;
   /** at: the middle of the board, yaw: the way it looks, w and h in metres. */
@@ -41,7 +41,7 @@ export class RoomBoard {
     /* left: the words */
     const x = 54; X(t.room, x, 74 * u, 44, BLUE); const tw = X(t.name, x, 166 * u, 104, INK, 720); L([[x, 186 * u], [x + tw * 0.5, 192 * u], [x + tw, 184 * u]], RED, 8);
     HOW[t.kind].forEach((s, i) => { const y = (268 + i * 66) * u; O(x + 20 * u, y - 15 * u, 25 * u, 25 * u, BLUE, 5); X(String(i + 1), x + 20 * u, y + 1 * u, 42, BLUE, 99, 'center'); X(s, x + 66 * u, y, 52, INK, 640); });
-    X(t.best ? `Your best: ${t.best}` : 'Not flown yet. Ready?', x, 494 * u, 50, t.best ? GREEN : RED, 460); const kx = 560, ky = 446 * u; box(kx, ky, 62 * u, 62 * u, INK); X('F', kx + 31 * u, ky + 47 * u, 52, INK, 90, 'center'); X(t.fly, kx + 82 * u, ky + 46 * u, 50, INK, 200);
+    X(t.best ? `Your best: ${t.best}` : 'Not flown yet. Ready?', x, 494 * u, 50, t.best ? GREEN : RED, 460); if (!phone) { const kx = 560, ky = 446 * u; box(kx, ky, 62 * u, 62 * u, INK); X('F', kx + 31 * u, ky + 47 * u, 52, INK, 90, 'center'); X(t.fly, kx + 82 * u, ky + 46 * u, 50, INK, 200); }
 
     /* right: the sketch */
     g.save(); g.translate(800, H / 2 - 250 * Math.min(u, 1.15)); const z = Math.min(u, 1.15); g.scale(z, z); const S = (W - 830) / z / 560; g.scale(Math.min(1, S), Math.min(1, S));

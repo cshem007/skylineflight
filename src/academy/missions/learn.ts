@@ -1,32 +1,29 @@
 import * as THREE from 'three';
 import type { Objective } from '../../missions';
-import type { KeyFn } from '../controls';
-import { RoomMission, clock, glow, type RoomEnv } from './room';
+import { RoomMission, clock, glow, type How, type RoomEnv } from './room';
 
 // Mission 6: the learning room. One stick at a time, then two together, then a landing.
 // Nothing here can be failed: after a crash you go on with the step you were at.
 
-/** What to press for a direction, on the controller in your hands ("Hold W", "Push the left stick up"). */
-export type How = (k: KeyFn | 'arm') => string;
-interface Step { name: string; say: string; ball?: THREE.Vector3; ring?: number; look?: THREE.Vector3; hold: number; land?: boolean; }
+interface Step { name: string; say: string; /** Said when you are past the ring already. */ over?: string; ball?: THREE.Vector3; ring?: number; look?: THREE.Vector3; hold: number; land?: boolean; }
 
 export class LearnMission extends RoomMission {
   readonly kind = 'learn' as const; id: string; name = 'Learn to fly';
   objectives = ['One stick at a time.', 'Fly to the yellow marker of each step.', 'A crash does not end the lesson.'];
   steps: Step[]; step = 0; crashes = 0; private held = 0; private t = 0;
   private ball = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), glow(0xffb020)); private halo = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), glow(0xffb020, 0.14)); private ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.02, 10, 48), glow(0xffb020));
-  /** own: the balls of the free part. start: over the pad. */
-  constructor(own: THREE.Vector3[], room: string, private start: THREE.Vector3, yaw: number, private floor: number, how: How) {
+  /** own: the balls of the free part. start: over the pad. side: how far the sideways steps go, left and right. */
+  constructor(own: THREE.Vector3[], room: string, private start: THREE.Vector3, yaw: number, private floor: number, how: How, side: [number, number] = [1.1, 1.1]) {
     super(); this.id = `academy-learn-${room}`; this.ring.rotation.x = Math.PI / 2; this.halo.add(this.ball); this.group.add(this.halo, this.ring);
     const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), o = start.clone().setY(floor + 1.3), a = o.clone().addScaledVector(f, 2.4), go = (v: THREE.Vector3, k: number) => v.clone().addScaledVector(r, k);
     this.steps = [
-      { name: 'Up', say: `${how('throttleUp')} to climb to the ring`, ring: 1.9, hold: 0.5 },
-      { name: 'Down', say: `${how('throttleDown')} to come down to the ring. Let go to hover`, ring: 1.25, hold: 1 },
+      { name: 'Up', say: `${how('throttleUp')} to climb to the ring`, over: `Too high. ${how('throttleDown')} a moment, down to the ring`, ring: 1.9, hold: 0.5 },
+      { name: 'Down', say: `${how('throttleDown')} to come down to the ring. Let go to hover`, over: `Too low. ${how('throttleUp')} a moment, up to the ring`, ring: 1.25, hold: 1 },
       { name: 'Turn left', say: `${how('yawLeft')} until you look at the ball`, look: go(o, -0.9), hold: 0.7 },
       { name: 'Turn right', say: `${how('yawRight')} until you look at the ball`, look: a, hold: 0.7 },
       { name: 'Forward', say: `${how('pitchFwd')} to fly to the ball. Let go early: it needs room to stop`, ball: a, hold: 0.5 },
-      { name: 'Sideways, left', say: `${how('rollLeft')} to slide left. Do not turn`, ball: go(a, -1.1), hold: 0.5 },
-      { name: 'Sideways, right', say: `${how('rollRight')} to slide right. Do not turn`, ball: go(a, 1.1), hold: 0.5 },
+      { name: 'Sideways, left', say: `${how('rollLeft')} to slide left. Do not turn`, ball: go(a, -side[0]), hold: 0.5 },
+      { name: 'Sideways, right', say: `${how('rollRight')} to slide right. Do not turn`, ball: go(a, side[1]), hold: 0.5 },
       { name: 'Backward', say: `${how('pitchBack')}, and slide left, to back up to the ball`, ball: o, hold: 0.5 },
       ...own.map((p, i) => ({ name: `On your own ${i + 1} / ${own.length}`, say: 'Now use both sticks together: touch the ball', ball: p, hold: 0 })),
       { name: 'Land', say: `Fly back over the pad, then ${how('arm').replace('Press', 'press')}: it lands by itself`, ball: o, hold: 0, land: true }
@@ -55,7 +52,10 @@ export class LearnMission extends RoomMission {
     }
   }
   onCrash() { this.crashes++; this.held = 0; }
-  hint() { return this.steps[this.step]?.say ?? null; }
+  hint(env?: RoomEnv) {
+    const s = this.steps[this.step]; if (!s) return null; const off = s.ring !== undefined && env ? env.fm.pos.y - this.floor - s.ring : 0;
+    return Math.abs(off) < 0.14 && s.ring !== undefined && env?.fm.phase === 'flying' ? 'Good. Stay there' : s.over && (this.step ? -off : off) > 0.2 ? s.over : s.say;
+  }
   objective(): Objective { const s = this.steps[this.step]; return { title: `LESSON ${Math.min(this.step + 1, this.steps.length)} / ${this.steps.length}`, detail: s?.name ?? 'Done', progress: s?.hold ? Math.min(1, this.held / s.hold) : this.step / this.steps.length }; }
   target() { const s = this.steps[this.step]; return s ? s.ball ?? s.look ?? null : null; }
 }

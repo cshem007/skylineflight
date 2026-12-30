@@ -14,12 +14,12 @@ COURSES = dict(          # pad, then rings (x, y, height)
 LASERS = dict(room2=(f2, [(365, 1130), (440, 1095), (505, 1175), (450, 1240), (380, 1280), (325, 1215)]))
 TRIVIA = dict(room3=(f2, [(1125, 1148, 1.35), (1125, 1210, 1.35), (1125, 1262, 1.35)]))
 RESCUE = dict(room4=(f2, [(930, 70, -1.6), (1188, 100, 1.6), (1120, 191, 0), (1232, 148, 1.6), (925, 205, -.8)]))
-# balls of the free part of the flying lesson (x, y, height); where the statue to film stands; which rooms get a parcel
-LEARN = dict(room1=(f2, [(262, 1330, 1.5), (215, 1375, 1.2), (150, 1290, 1.6)]))
+# where the statue to film stands; which rooms get a parcel
 SHOT = dict(art=(f2, [(1045, 909)]))
 DELIVERY = dict(glass=['room4', 'art', 'room3'])
-# metres: three boxes, then the blocks on the big table (sort); the building site, then five blocks on a table (build)
+# balls of the free part of the flying lesson (x, y or z, height; room 6 has it for a first flight at home). In metres: three boxes, then the blocks on the big table (sort); the building site, then five blocks on a table (build)
 m = lambda x, z: (x, z)
+LEARN = dict(room1=(f2, [(262, 1330, 1.5), (215, 1375, 1.2), (150, 1290, 1.6)]), room6=(m, [(-11.8, 2.5, 1.6), (-14.0, 2.5, 1.4), (-14.9, 1.3, 1.6)]))
 SORT = dict(room6=(m, [(-14.75, .75), (-14.75, 1.4), (-14.75, 2.05), (-13.25, 1.0), (-12.6, 1.6), (-12.0, 1.0), (-11.5, 1.6)]))
 BUILD = dict(room4=(m, [(6.7, -18.6), (5.5, -19.62), (6.1, -19.62), (6.8, -19.62), (7.5, -19.62), (8.1, -19.62)]))
 # x, z, yaw: where programs start (450 cm free ahead, 200 cm to the right) and the computer to write them at; the table with the drone parts
