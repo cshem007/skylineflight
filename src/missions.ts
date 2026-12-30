@@ -82,9 +82,9 @@ export abstract class Mission {
 
 /* ---------------- Free ride ---------------- */
 export class FreeRide extends Mission {
-  id = 'free'; name = 'Free ride'; objectives = ['No rules. Explore the streets.', 'Land back on the ground to end the flight.'];
-  /** stay: landing and crashing do not end it (Easy, or with friends). */
-  constructor(private stay = false, friends = false) { super(); if (friends) { this.name = 'Fly together'; this.objectives = ['Your friends are in this city too.', 'Open the menu to jump to one of them.']; } else if (stay) this.objectives = ['Go anywhere. You cannot break it.', 'Low is slow, high is fast.']; }
+  id = 'free'; name = 'Free ride'; objectives = ['No rules. Explore the streets.', 'Land and take off as often as you like.'];
+  /** Landing or crashing does not end it: you leave through the menu. */
+  constructor(easy = false, friends = false) { super(); if (friends) { this.name = 'Fly together'; this.objectives = ['Your friends are in this city too.', 'Open the menu to jump to one of them.']; } else if (easy) this.objectives = ['Go anywhere. You cannot break it.', 'Low is slow, high is fast.']; }
   private dist = 0; private vmax = 0; private amax = 0; private last = new THREE.Vector3(); private flew = false;
   setup(env: MissionEnv) { this.last.copy(env.fm.pos); }
   update(dt: number, env: MissionEnv) {
@@ -92,10 +92,9 @@ export class FreeRide extends Mission {
     this.elapsed += dt; this.flew = true;
     this.dist += f.pos.distanceTo(this.last); this.last.copy(f.pos);
     this.vmax = Math.max(this.vmax, f.vel.length()); this.amax = Math.max(this.amax, f.pos.y - f.home.y);
-    if (!this.stay && f.phase === 'landed' && this.elapsed > 5) this.finish(true, Math.round(this.dist), [['Flight time', fmt(this.elapsed)], ['Distance', `${Math.round(this.dist)} m`], ['Top speed', `${this.vmax.toFixed(1)} m/s`], ['Max altitude', `${Math.round(this.amax)} m`], ['Battery used', `${Math.round((1 - f.battery) * 100)} %`]], 'Flight logged', false, f.drone.id);
   }
-  onCrash(env: MissionEnv) { if (!this.stay) this.finish(false, 0, [['Flight time', fmt(this.elapsed)], ['Distance', `${Math.round(this.dist)} m`], ['Top speed', `${this.vmax.toFixed(1)} m/s`]], 'Crashed', false, env.fm.drone.id); }
-  objective(env: MissionEnv): Objective { return { title: this.name.toUpperCase(), detail: `${Math.round(this.dist)} m flown${this.stay || !env.fm.armed ? '' : ' · land to finish'}` }; }
+  onCrash(_env: MissionEnv) { /* the menu opens */ }
+  objective(_env: MissionEnv): Objective { return { title: this.name.toUpperCase(), detail: `${Math.round(this.dist)} m flown` }; }
 }
 
 /* ---------------- Gate run ---------------- */

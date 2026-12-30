@@ -133,6 +133,7 @@ export class FlightModel {
     const a = ht.sub(hv).multiplyScalar(2.6); mag = a.length(); if (mag > amax) a.multiplyScalar(amax / mag);
     this.vel.x += a.x * dt; this.vel.z += a.z * dt;
     this.vel.y += THREE.MathUtils.clamp((target.y - this.vel.y) * 3, -8, 8) * dt;
+    const soft = -(0.9 + Math.sqrt(10 * Math.max(0, agl - this.drone.radius - 0.15))); if (this.vel.y < soft) this.vel.y = Math.min(soft, this.vel.y + 30 * dt);      // brakes in time: touches down at 1 m/s, however fast it came
 
     // visual tilt follows commanded acceleration (what the real drone does to accelerate)
     const aF = a.x * -Math.sin(this.yaw) + a.z * -Math.cos(this.yaw), aR = a.x * Math.cos(this.yaw) + a.z * -Math.sin(this.yaw);

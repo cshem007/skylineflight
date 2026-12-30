@@ -472,7 +472,7 @@ function raceFrame(dt: number) {
 function words(): Words {
   const pad = padLike(), key = !pad && !touch, one = settings.v.stickMode === 1, R = touch && !pad ? 'thumb' : 'stick';
   return key ? { up: 'Hold W', turn: 'Hold D', go: 'Hold ↑', arm: 'Press Enter to take off', land: 'Press Enter to land' }
-    : { up: `${one ? 'Right' : 'Left'} ${R} up`, turn: `Left ${R} sideways`, go: `${one ? 'Left' : 'Right'} ${R} forward`, arm: pad && onDji() ? `Push the ${one ? 'right' : 'left'} stick up to take off` : R === 'thumb' ? 'Tap Take off' : 'Press A to take off', land: pad && onDji() ? `Hold the ${one ? 'right' : 'left'} stick down to land` : R === 'thumb' ? 'Tap Land' : 'Press A to land' };
+    : { up: `${one ? 'Right' : 'Left'} ${R} up`, turn: `Left ${R} sideways`, go: `${one ? 'Left' : 'Right'} ${R} forward`, arm: pad ? `Push the ${one ? 'right' : 'left'} stick up to take off` : 'Tap Take off', land: pad ? `Hold the ${one ? 'right' : 'left'} stick down to land` : 'Tap Land' };
 }
 const coachEl = document.createElement('div'); coachEl.id = 'lesson'; coachEl.hidden = true; coachEl.setAttribute('role', 'status'); document.body.append(coachEl); let coachKey = '';
 function coachUi(xr: boolean) {
@@ -581,6 +581,16 @@ function takePhoto() {
   canvas.toBlob(b => { if (!b) return; void keepPhoto(b).catch(() => 'This device could not save it').then(t => { const u = URL.createObjectURL(b), i = new Image(); i.alt = 'Your photo'; i.src = u; i.onload = () => setTimeout(() => URL.revokeObjectURL(u), 9000); const l = document.createElement('span'); l.textContent = t; shotEl.replaceChildren(i, l); shotEl.hidden = true; void shotEl.offsetWidth; shotEl.hidden = false; clearTimeout(shotT); shotT = window.setTimeout(() => { shotEl.hidden = true; }, 3500); }); }, 'image/jpeg', 0.92);
   droneCam.aspect = was; droneCam.updateProjectionMatrix(); if (droneMesh) droneMesh.visible = seen; sound.shutter();
 }
+let pushT = 0, restT = 0, rose = false;
+/** Every other stick, in every mode: up takes off, down lands (flight.ts), and up again stops a landing. In Easy any push will do. */
+function stickHands(dt: number, s: typeof input.sticks) {
+  const r = racing(), up = s.throttle > 0.5 || easy() && s.pitch > 0.5;
+  if (fm.phase === 'landed') { rose = false; restT = 0; pushT = up && !(r && !r.live) ? pushT + dt : 0; if (pushT > 0.12) { pushT = 0; fm.arm(); } return; }
+  if (fm.phase === 'landing' && (up || easy() && Math.abs(s.pitch) > 0.5) && s.throttle > -0.3 || fm.phase === 'rth' && easy() && (up || Math.abs(s.pitch) > 0.5)) fm.phase = 'flying';
+  // Manual has no landing by itself: down on the ground with the throttle closed for a second, and the motors stop
+  const h = fm.pos.y - world.groundBelow(fm.pos) - fm.drone.radius; if (h > 1) rose = true;
+  if (fm.manual && rose && fm.phase === 'flying' && h < 0.15 && s.throttle < -0.6 && fm.vel.length() < 0.6) { if ((restT += dt) > 0.8) fm.phase = 'landed'; } else restT = 0;
+}
 function simulate(dt: number) {
   let s = input.sticks; const dj = onDji() && input.source === 'gamepad';
   input.manualMode = fm.manual;
@@ -606,10 +616,8 @@ function simulate(dt: number) {
     else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
   }
   if (view === 'desk' && fm.phase === 'landed' && !mission?.done && deck && deck.lever > 0.3 && !(racing() && !racing()!.live)) fm.arm();      // by hand, by thumb stick or with W: the lever is what counts
-  if (easy() && !dj && view !== 'desk') {      // a push on a stick takes off, and takes over from the autopilot
-    s = easySticks(s, input.source, settings.v.stickMode); const push = Math.max(s.throttle, Math.abs(s.pitch)) > 0.5;
-    if (fm.phase === 'landed' ? s.throttle > 0.5 || s.pitch > 0.5 : push && (fm.phase === 'rth' || fm.phase === 'landing' && s.throttle > -0.3)) { if (fm.phase === 'landed') fm.arm(); else fm.phase = 'flying'; }
-  }
+  if (easy() && !dj && view !== 'desk') s = easySticks(s, input.source, settings.v.stickMode);
+  if (!dj && view !== 'desk' && !mission?.done) stickHands(dt, s);
   if (dj) s = djiHands(dt, s); else djSw = '';
   if (input.justPressed('rth') && !fm.manual && fm.armed && mission?.id !== 'last10' && !racing()) fm.phase = fm.phase === 'rth' ? 'flying' : 'rth';
   if (input.justPressed('mode')) fm.cycleMode();
@@ -625,6 +633,7 @@ function simulate(dt: number) {
   const ground = world.groundBelow(fm.pos), onGround = fm.pos.y - ground < fm.drone.radius + 0.08;
   // wind: slow gusts + turbulence; calmer down between buildings, stronger above the rooftops
   if (easy()) { easySpeed(fm.mode, fm.pos.y - ground, dt); if (mission?.id === 'free') fm.battery = 1; }      // nobody explores with an eye on the battery
+  if (mission?.id === 'free' && fm.phase === 'landed' && fm.battery < 1) { fm.battery = 1; autoRthDone = false; }      // a fresh pack while you stand there
   windT += dt;
   const gust = 4.2 + 1.6 * Math.sin(windT * 0.21) + 0.9 * Math.sin(windT * 0.83 + 1.3) + 0.6 * Math.sin(windT * 2.3 + 0.7);
   const shelter = THREE.MathUtils.clamp((fm.pos.y - ground) / 18, 0.3, 1) * (fm.pos.y - fm.home.y > 26 ? 1.25 : 1);
@@ -713,7 +722,7 @@ function simulate(dt: number) {
   sound.lowBattery(fm.armed ? (fm.battery < 0.1 || fm.cellV < 3.3 ? 'critical' : fm.battery < 0.2 || fm.cellV < 3.5 ? 'low' : null) : null);
 
   const key = startKey(), hands = onDji() && input.source === 'gamepad' && !mission?.done && view !== 'desk';
-  banner = hands && fm.phase === 'landed' ? `${words().arm}` : hands && fm.phase === 'landing' ? 'Landing · tap Pause or push the stick up to stop' : view === 'desk' && fm.phase === 'landed' && !fm.manual && !mission?.done ? 'Pull the lever up to take off' : mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Tap Take off. Sideways gives a wider view' : 'Tap Take off, then use both thumbs' : null) : fm.phase === 'landed' ? `Press ${key} to ${fm.manual ? 'arm' : 'take off'}` : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
+  banner = hands && fm.phase === 'landed' ? `${words().arm}` : hands && fm.phase === 'landing' ? 'Landing · tap Pause or push the stick up to stop' : view === 'desk' && fm.phase === 'landed' && !fm.manual && !mission?.done ? 'Pull the lever up to take off' : mission?.done || touch && (fm.phase === 'crashed' || fm.phase === 'landing') ? null : touch && fm.phase === 'landed' ? (fm.flightTime < 1 ? innerHeight > innerWidth ? 'Left thumb up to take off. Sideways gives a wider view' : `${settings.v.stickMode === 1 ? 'Right' : 'Left'} thumb up to take off, down to land` : null) : fm.phase === 'landed' ? padLike() ? `Push the ${settings.v.stickMode === 1 ? 'right' : 'left'} stick up to take off` : 'Hold W to take off' : fm.phase === 'crashed' ? `Crashed · press ${key} to reset at home` : fm.phase === 'landing' ? `Landing · press ${key} to cancel` : null;
   if (mission instanceof FirstFlight && !mission.done) { const c = mission.coach(); banner = renderer.xr.isPresenting && fm.phase !== 'crashed' ? `${c.text}. ${c.why}` : null; }
   if (easy() && fm.phase === 'landed' && !mission?.done && !hands && view !== 'desk') banner = touch && !padLike() ? 'Slide a thumb up to fly' : padLike() ? 'Push a stick forward to fly' : 'Hold W to fly';
   if (roaming() && shoutT > 0) banner = shout;
@@ -810,8 +819,8 @@ function frame(at?: number) {
     if (vp) { const o = vp.transform.orientation, p = vp.transform.position; imm.headQ.set(o.x, o.y, o.z, o.w); imm.headP.set(p.x, p.y, p.z); imm.has = true; }
   }
   const desk = state === 'flight' && view === 'desk' ? getDeck() : null;
-  if (desk) { if (xr && imm.has) desk.body.worldToLocal(desk.head.copy(imm.headP)); if (xr) desk.vr(dt, grips, input.xrGamepads); else desk.flat(dt, rawSticks); }
-  dji.flying = state === 'flight' && !menuOpen && !mission?.done && !film.on && fm.phase !== 'crashed'; input.desk = desk ? desk.out : null; input.update(); if (desk && xr) desk.follow(dt, input.sticks); rawSticks = input.raw;
+  if (desk) { if (xr && imm.has) desk.body.worldToLocal(desk.head.copy(imm.headP)); if (xr) { desk.vr(dt, grips, input.xrGamepads); desk.thumbs(dt, rawSticks); } else desk.flat(dt, rawSticks); }
+  dji.flying = state === 'flight' && !menuOpen && !mission?.done && !film.on && fm.phase !== 'crashed'; input.desk = desk ? desk.out : null; input.update(); rawSticks = input.raw;
   if (life && !(state === 'flight' && menuOpen)) { const c = world.bounds; life.update(dt, state === 'flight' ? rp : state === 'lobby' || state === 'briefing' && xr ? rig.position : tmpV.set((c.min.x + c.max.x) / 2, 30, (c.min.z + c.max.z) / 2), state === 'flight' ? rp : null, world.dark); }
 
   if (state === 'lobby' || (state === 'briefing' && xr)) { vrHome(dt); return; }

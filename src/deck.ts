@@ -162,12 +162,14 @@ export class Deck {
   private clicks: DeskButton[] = [];
   /** No headset: read mouse / touch. The keys keep working, and the lever and stick follow them. */
   flat(dt: number, s: { throttle: number; yaw: number; pitch: number; roll: number }) {
-    this.t += dt; this.out.sticks = {}; this.out.press.clear(); for (const c of this.clicks.splice(0)) this.push(c, 'right'); for (const h of this.hands) h.arm.hide(); this.finish(dt); const held = (w: string) => [...this.ptr.values()].some(p => p.what === w), q = 1 - Math.exp(-dt * 14);
-    if (!held('lever') && this.out.sticks.throttle === undefined && s.throttle) this.lever += (s.throttle - this.lever) * q; if (!held('stick') && (s.pitch || s.roll || s.yaw)) { this.stickX += (s.roll - this.stickX) * q; this.stickY += (s.pitch - this.stickY) * q; this.twist += (s.yaw - this.twist) * q; }
-    if (!held('lever') && s.throttle) delete this.out.sticks.throttle; if (!held('stick') && (s.pitch || s.roll || s.yaw)) { delete this.out.sticks.pitch; delete this.out.sticks.roll; delete this.out.sticks.yaw; }
+    this.t += dt; this.out.sticks = {}; this.out.press.clear(); for (const c of this.clicks.splice(0)) this.push(c, 'right'); for (const h of this.hands) h.arm.hide(); this.finish(dt); this.thumbs(dt, s);
   }
-  /** Thumb sticks in VR move the real controls too, unless a hand is on them. */
-  follow(dt: number, s: { throttle: number; yaw: number; pitch: number; roll: number }) { const q = 1 - Math.exp(-dt * 14); if (!this.hands.some(h => h.hold === 'lever') && s.throttle) this.lever += (s.throttle - this.lever) * q; if (!this.hands.some(h => h.hold === 'stick') && (s.pitch || s.roll || s.yaw)) { this.stickX += (s.roll - this.stickX) * q; this.stickY += (s.pitch - this.stickY) * q; this.twist += (s.yaw - this.twist) * q; } }
+  /** Thumb sticks and keys fly the drone themselves and carry the lever and stick along, unless a hand (or the mouse) is on them. Their springs must not answer for the thumbs. */
+  thumbs(dt: number, s: { throttle: number; yaw: number; pitch: number; roll: number }) {
+    const q = 1 - Math.exp(-dt * 14), free = (w: string) => !this.hands.some(h => h.hold === w) && ![...this.ptr.values()].some(p => p.what === w), o = this.out.sticks;
+    if (free('lever') && s.throttle) { this.lever += (s.throttle - this.lever) * q; delete o.throttle; }
+    if (free('stick') && (s.pitch || s.roll || s.yaw)) { this.stickX += (s.roll - this.stickX) * q; this.stickY += (s.pitch - this.stickY) * q; this.twist += (s.yaw - this.twist) * q; delete o.pitch; delete o.roll; delete o.yaw; }
+  }
   /** The page before you fly: the lever moves by itself so you can see what it does. */
   demo(dt: number) { this.demoOn = true; this.t += dt; const s = Math.sin(this.t * 0.9); this.lever = Math.sign(s) * Math.abs(s) ** 0.7 * 0.85; this.stickX = Math.sin(this.t * 0.7) * 0.5; this.stickY = Math.cos(this.t * 0.55) * 0.5; this.twist = 0; }
   live() { this.demoOn = false; this.lever = this.stickX = this.stickY = this.twist = 0; }
