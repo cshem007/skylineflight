@@ -16,7 +16,7 @@ export interface PhoneState {
   use?: PhoneAct | null; fly?: PhoneAct | null;
   /** Flying. */
   phase?: string; ready?: boolean; pad?: boolean; mode1?: boolean; calm?: boolean;
-  sheet?: { title: string; sub?: string; bad?: boolean; rows?: [string, string][]; items: { label: string; act: () => void }[]; picture?: string } | null;
+  sheet?: { title: string; sub?: string; bad?: boolean; rows?: [string, string][]; items: { label: string; act: () => void }[]; picture?: string; stars?: number } | null;
 }
 const TOTAL = PHONE_KINDS.length + FULL_ONLY.length;
 export const PART = `This is the phone version: ${PHONE_KINDS.length} of the ${TOTAL} missions.`;
@@ -26,15 +26,19 @@ const esc = (t: string) => t.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`);
 
 export class Phone {
   touch = new TouchControls({ left: 'stick', leftHint: 'Walk', rightHint: 'Move', top: [{ id: 'list', label: 'Missions' }], mid: [{ id: 'use', label: '' }, { id: 'fly', label: '' }, { id: 'arm', label: 'Take off' }] });
-  private list = document.createElement('div'); private look = { id: -1, x: 0, y: 0 }; private acts: { use?: PhoneAct | null; fly?: PhoneAct | null } = {}; private walking = false; private pic = '';
+  private list = document.createElement('div'); private look = { id: -1, x: 0, y: 0 }; private acts: { use?: PhoneAct | null; fly?: PhoneAct | null } = {}; private walking = false; private pic = ''; private openedAt = 0;
   onLook: (dx: number, dy: number) => void = () => {};
+  /** A button of the flight: also when the finger was gone again before the next frame. */
+  onButton: (id: string) => void = () => {};
   onMissions: () => PhoneCard[] = () => [];
   onPick: (kind: Kind, room: string) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
     const T = this.touch; canvas.style.touchAction = 'none'; T.el.classList.add('academy');
     this.list.id = 'missions'; this.list.hidden = true; document.body.append(this.list);
-    T.onTap = id => { if (id === 'list') this.open(); else if (id === 'use') this.acts.use?.run(); else if (id === 'fly') this.acts.fly?.run(); };
+    // the list opens when your finger goes down: the same finger going up must not press what is under it now
+    this.list.addEventListener('click', e => { if (performance.now() - this.openedAt < 350) { e.preventDefault(); e.stopPropagation(); } }, true);
+    T.onTap = id => { if (id === 'list') this.open(); else if (id === 'use') this.acts.use?.run(); else if (id === 'fly') this.acts.fly?.run(); else this.onButton(id); };
     // walking: a finger anywhere but on the left stick and the buttons turns your head
     T.through = e => this.walking && !(e.target as HTMLElement).closest('.zone.left');
     addEventListener('pointerdown', e => { const t = e.target as HTMLElement; if (this.walking && this.look.id < 0 && (t === canvas || t.closest?.('.zone.right'))) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
@@ -63,11 +67,11 @@ export class Phone {
 <p class="part"><b>${PART}</b> ${WHOLE}</p><div class="cards">${cards.map(c => {
       const done = c.rooms.filter(r => r.done).length, many = c.rooms.length > 1, r = c.rooms.find(q => !q.done) ?? c.rooms[0];
       const state = many ? `${done} of ${c.rooms.length} rooms done` : r.best ? `Your best: ${esc(r.best)}` : done ? 'Done' : c.kind === next ? 'Start with this one' : 'Not flown yet';
-      return `<div class="m${c.kind === next ? ' next' : ''}"><button type="button" data-k="${c.kind}" data-r="${r.id}"><img src="${img(c.kind, r.id)}" alt="" decoding="async"><span><b>${esc(KINDS[c.kind].name)}</b><i>${esc(KINDS[c.kind].goal)}</i><em>${done && !many ? '✓ ' : ''}${state}</em></span></button>${many ? `<div class="rooms" role="group" aria-label="Rooms">${c.rooms.map(q => `<button type="button" data-k="${c.kind}" data-r="${q.id}">${q.done ? '✓ ' : ''}${esc(q.name)}</button>`).join('')}</div>` : ''}</div>`;
+      return `<div class="mc${c.kind === next ? ' next' : ''}"><button type="button" data-k="${c.kind}" data-r="${r.id}"><img src="${img(c.kind, r.id)}" alt="" decoding="async"><span><b>${esc(KINDS[c.kind].name)}</b><i>${esc(KINDS[c.kind].goal)}</i><em>${done && !many ? '✓ ' : ''}${state}</em></span></button>${many ? `<div class="rooms" role="group" aria-label="Rooms">${c.rooms.map(q => `<button type="button" data-k="${c.kind}" data-r="${q.id}">${q.done ? '✓ ' : ''}${esc(q.name)}</button>`).join('')}</div>` : ''}</div>`;
     }).join('')}</div>
 <section class="full"><h3>Only in the whole version</h3><ul>${FULL_ONLY.map(k => `<li><img src="${img(k)}" alt="" loading="lazy" decoding="async"><span><b>${esc(KINDS[k].name)}</b><i>${esc(KINDS[k].goal)}</i></span></li>`).join('')}</ul>
 <p>Open this page on a computer or in the browser of a Quest.</p><button type="button" data-send>Send the link</button></section></div>`;
-    el.hidden = false; el.scrollTop = 0;
+    el.hidden = false; el.scrollTop = 0; this.openedAt = performance.now();
     el.querySelector<HTMLElement>('[data-x]')!.onclick = () => { vibrate(8); this.close(); };
     el.querySelector<HTMLElement>('[data-send]')!.onclick = e => void this.send(e.currentTarget as HTMLElement);
     el.querySelectorAll<HTMLElement>('[data-k]').forEach(b => { b.onclick = () => { vibrate(8); goFullscreen(); this.close(); this.onPick(b.dataset.k as Kind, b.dataset.r!); }; });
@@ -89,7 +93,7 @@ export class Phone {
       T.btn('use', null); T.btn('fly', null); T.btn('list', null); T.btn('arm', s.phase === 'landed' ? 'Take off' : s.phase === 'crashed' ? null : s.phase === 'landing' ? 'Stop landing' : 'Land'); T.el.classList.toggle('air', s.phase !== 'landed');
       T.hint('left', s.mode1 ? 'Forward, turn' : 'Up, down, turn'); T.hint('right', s.mode1 ? 'Up, sideways' : 'Move'); T.el.classList.toggle('calm', !!s.calm);
     }
-    T.sheet(sheet);
+    T.sheet(sheet && { ...sheet, sub: sheet.stars ? `<span class="stars" role="img" aria-label="${sheet.stars} of 3 stars">${[1, 2, 3].map(i => `<svg viewBox="0 0 24 24" aria-hidden="true"${i <= sheet.stars! ? ' class="on"' : ''}><path d="M12 2.2l3 6.4 7 .9-5.1 4.9 1.3 7L12 18l-6.2 3.4 1.3-7L2 9.5l7-.9z"/></svg>`).join('')}</span>` : sheet.sub });
     // your picture of the impressive shot, on its result
     const pic = sheet?.picture ?? '', info = document.querySelector('#sheet .info'); if (pic && info && (pic !== this.pic || !info.querySelector('img'))) { const i = new Image(); i.src = pic; i.alt = 'Your best picture'; info.querySelector('img')?.remove(); info.prepend(i); } this.pic = pic;
   }

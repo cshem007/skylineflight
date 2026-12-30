@@ -71,7 +71,10 @@ abstract class ArmMission extends RoomMission {
   }
   get count() { return this.things.filter(t => t.state === 'done').length; }
   onCrash(env: RoomEnv) { this.finish(false, 0, [['Reason', 'Crashed'], ['Blocks', `${this.count} / ${this.things.length}`], ['Time', clock(this.elapsed)]], 'Run over', true, env.fm.drone.id); this.onDone?.(false, 0, '', true); }
-  hint() { return this.held ? this.say(this.held) : this.count < 1 ? 'Sink until the tip of the arm touches a block. The small picture looks down' : null; }
+  hint(env: RoomEnv) {
+    if (this.held) return this.say(this.held); const w = this.count < 1 ? this.wanted() : null, p = env.fm.pos;
+    return !w ? null : Math.hypot(w.at.x - p.x, w.at.z - p.z) > 0.5 ? 'Fly to the marked block and stop over it. The small picture looks down' : 'Sink until the tip of the arm touches the block';
+  }
   objective(): Objective { return { title: `BLOCK ${Math.min(this.count + 1, this.things.length)} / ${this.things.length}`, detail: `${this.held ? `Carrying: ${this.held.name}` : 'Arm open'} · ${clock(this.elapsed)}`, progress: this.held ? Math.min(1, this.still / WAIT) : this.count / this.things.length }; }
   target() { if (this.held) { const s = this.slot(this.held); return s ? s.at.clone().setY(s.at.y + this.held.size.y) : null; } const t = this.wanted(); return t ? t.at.clone().setY(t.at.y + t.size.y) : null; }
   protected wanted(): Thing | null { return this.things.find(t => t.state === 'rest') ?? null; }

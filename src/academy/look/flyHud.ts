@@ -1,5 +1,6 @@
 import type { HudState } from '../../hud';
 import { cover } from './pictures';
+import type { CoachView } from '../coach';
 import { OSD, T, UI, clamp01, outExpo } from './theme';
 
 // The flight screen: what a real pilot sees in the goggles. White characters with a black outline, straight on the video,
@@ -15,6 +16,10 @@ export interface FlyExtras {
   steps?: { done: number; total: number } | null;
   /** The game draws a square picture in the bottom right corner (30 % of the height, 3 % margin): keep it free. */
   corner?: boolean;
+  /** The keys or sticks that fly the drone, for somebody new to them. */
+  coach?: CoachView | null;
+  /** Stars of the run that just ended, and what the next one takes. */
+  stars?: { stars: number; next: string | null } | null;
   /** The mission, for the pause menu and the result. */
   about?: { picture: HTMLImageElement | null; name: string; room: string; goal: string; best: string | null } | null;
 }
@@ -103,10 +108,11 @@ export function drawFlyHud(g: CanvasRenderingContext2D, W: number, H: number, s:
     const list = [['VIDEO', 'OK'], ['BATTERY', `${(s.cellV ?? 4.2).toFixed(2)}V`], ['PROPS', 'OK'], ['RADIO LINK', '100%']]; g.globalAlpha = 1 - clamp01((boot - 2.4) / 0.3);
     list.forEach(([a, b], i) => { if (up(0.7 + i * 0.22)) { O(a, cx - 24, cy + 118 + i * 42, 28, 'right'); O(b, cx + 24, cy + 118 + i * 42, 28, 'left'); } }); g.globalAlpha = 1;
   } else if (s.banner && !s.menu && !s.extras?.result) { const key = /(?:^|·\s*)press (\S+) to (.+)$/i.exec(s.banner); if (key) plate(g, `${key[1]}: ${key[2][0].toUpperCase()}${key[2].slice(1)}`, cx, h - 150); else if (/^\S{1,6}: /.test(s.banner)) plate(g, s.banner, cx, h - 150); else hint(g, s.banner, cx, m + 118); }
-  if (s.extras?.result) result(g, w, h, s, x.about); else if (s.menu) menu(g, w, h, s, x.about);
+  if (x.coach && !s.extras?.result && !s.menu && boot > 2.7) { const l = m + 366, r = x.corner ? w - h * 0.33 - 226 : w - l; drawCoach(g, (l + r) / 2, h - 62, r - l, x.coach); }      // between the battery and the flight time
+  if (s.extras?.result) result(g, w, h, s, x); else if (s.menu) menu(g, w, h, s, x.about);
   if (s.fps != null) O(`${Math.round(s.fps)} fps`, w - m, m + 66, 22, 'right');
   g.restore();
-  drawStatic(g, W, H, boot < 0.28 ? 1 : boot < 0.75 ? (0.75 - boot) * (Math.sin(boot * 70) * 0.5 + 1.1) : clamp01((0.35 - s.signal) * 1.4));
+  drawStatic(g, W, H, boot < 0.28 ? 1 : boot < 0.75 ? (0.75 - boot) * (Math.sin(boot * 70) * 0.5 + 1.1) : clamp01((0.35 - s.signal) * 1.4) * (s.extras?.result || s.menu ? 0.2 : 1));      // behind a card only a little: you have to read it
 }
 
 /** "[Enter] take off": the key as a key, the rest as words. The label starts with the key name before a colon, or has none. */
@@ -138,6 +144,31 @@ function rows(g: CanvasRenderingContext2D, w: number, h: number, x: number, y: n
   flyMenuRects.length = 0; items.forEach((t, i) => { const ry = y + i * 78, on = i === sel; g.fillStyle = on ? T.hot : T.wash; g.beginPath(); g.roundRect(x, ry, cw, 68, 12); g.fill(); fit(g, t, cw - 56, 31); g.textAlign = 'left'; g.fillStyle = T.ink; g.fillText(t, x + 26, ry + 45); flyMenuRects.push({ x: x / w, y: ry / h, w: cw / w, h: 68 / h }); });
 }
 type About = FlyExtras['about'];
+/** A star, won or still open. Drawn, because not every font has one. */
+function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, on: boolean) {
+  g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); g.lineJoin = 'round';
+  g.lineWidth = 6; g.strokeStyle = T.ink; if (on) { g.fillStyle = '#fff'; g.stroke(); g.fill(); } else { g.globalAlpha *= 0.4; g.stroke(); g.globalAlpha /= 0.4; }
+}
+/** The keys that fly the drone. The one you hold lights up, and what you have used gets a tick. */
+function drawCoach(g: CanvasRenderingContext2D, cx: number, bottom: number, room: number, c: CoachView) {
+  const cell = 204, W = cell * 4 + 40, H = 132, x = -W / 2, y = -H + (1 - outExpo(c.k)) * 20, fits = Math.min(1, room / W); g.save(); g.translate(cx, bottom); g.scale(fits, fits); g.globalAlpha *= clamp01(c.k); g.lineJoin = 'round';
+  g.fillStyle = 'rgba(20,22,27,.88)'; g.beginPath(); g.roundRect(x, y, W, H, 18); g.fill();
+  c.groups.forEach((q, i) => {
+    const mx = x + 20 + cell * (i + 0.5), my = y + 48;
+    if (!c.pad) for (const d of [0, 1]) {
+      const on = q.on === (d ? -1 : 1), t = q.keys[d], k = 56, kx = mx + (d ? 5 : -5 - k); g.fillStyle = on ? T.hot : q.done ? 'rgba(255,255,255,.3)' : '#fff'; g.beginPath(); g.roundRect(kx, my - 30, k, k, 11); g.fill();
+      let size = 30; do g.font = `700 ${size}px ${UI}`; while (g.measureText(t).width > k - 10 && --size > 11); g.fillStyle = q.done && !on ? '#fff' : T.ink; g.textAlign = 'center'; g.fillText(t, kx + k / 2, my - 2 + size * 0.35);
+    } else {
+      // a stick from above, with the way to push it
+      const left = i === 1 || (c.mode1 ? i === 2 : i === 0), up = i % 2 === 0, dx = up ? 0 : 1, dy = up ? 1 : 0; g.strokeStyle = q.done ? 'rgba(255,255,255,.35)' : '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(mx, my - 2, 23, 0, 7); g.stroke();
+      g.fillStyle = q.on ? T.hot : g.strokeStyle; for (const d of [-1, 1]) { const ax = mx + dx * d * 34, ay = my - 2 + dy * d * 32; g.beginPath(); if (up) { g.moveTo(ax - 9, ay - d * 3); g.lineTo(ax + 9, ay - d * 3); g.lineTo(ax, ay + d * 7); } else { g.moveTo(ax - d * 3, ay - 9); g.lineTo(ax - d * 3, ay + 9); g.lineTo(ax + d * 7, ay); } g.fill(); }
+      const v = i === 0 ? c.stick.throttle : i === 1 ? c.stick.yaw : i === 2 ? c.stick.pitch : c.stick.roll; g.beginPath(); g.arc(mx + dx * v * 11, my - 2 - dy * v * 11, 10, 0, 7); g.fill(); g.font = `700 20px ${UI}`; g.fillStyle = 'rgba(255,255,255,.8)'; g.textAlign = 'center'; g.fillText(left ? 'L' : 'R', mx - 58, my + 5);
+    }
+    g.font = `500 24px ${UI}`; g.textAlign = 'center'; g.fillStyle = q.done ? 'rgba(255,255,255,.6)' : '#fff'; const lw = g.measureText(q.label).width; g.fillText(q.label, mx + (q.done ? 12 : 0), y + H - 18);
+    if (q.done) { const tx = mx - lw / 2 - 12, ty = y + H - 26; g.strokeStyle = T.hot; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(tx - 9, ty); g.lineTo(tx - 3, ty + 7); g.lineTo(tx + 8, ty - 7); g.stroke(); }
+  });
+  g.restore();
+}
 /** The mission as a photo with its name on it. */
 function photo(g: CanvasRenderingContext2D, a: NonNullable<About>, x: number, y: number, w: number, h: number, r: number[]) {
   g.save(); cover(g, a.picture, x, y, w, h, r); g.beginPath(); g.roundRect(x, y, w, h, r); g.clip(); const f = g.createLinearGradient(0, y + h - 430, 0, y + h); f.addColorStop(0, 'rgba(14,16,21,0)'); f.addColorStop(0.55, 'rgba(14,16,21,.86)'); f.addColorStop(1, 'rgba(14,16,21,.96)'); g.fillStyle = f; g.fillRect(x, y + h - 430, w, 430); g.restore();
@@ -148,10 +179,11 @@ function menu(g: CanvasRenderingContext2D, w: number, h: number, s: HudState, a?
   const m = s.menu!, crashed = /crash/i.test(m.title), side = a ? 560 : 0, cw = 640, ch = Math.max(a ? 640 : 0, 200 + m.items.length * 78), [x, y] = sheet(g, w, h, side + cw, ch), ix = x + side + 44; if (a) photo(g, a, x, y, side, ch, [20, 0, 0, 20]);
   g.textAlign = 'left'; g.font = `700 56px ${UI}`; g.fillStyle = T.ink; g.fillText(crashed ? 'You crashed' : 'Paused', ix, y + 88); rows(g, w, h, ix, y + 122, cw - 88, m.items, m.sel); fit(g, m.hint, cw - 88, 24, 500); g.fillStyle = T.muted; g.fillText(m.hint, ix, y + ch - 34);
 }
-function result(g: CanvasRenderingContext2D, w: number, h: number, s: HudState, a?: About) {
-  const r = s.extras!.result!, cw = 820, top = a ? 330 : 150, ch = top + 160 + r.rows.length * 56, [x, y] = sheet(g, w, h, cw, ch); if (a) { cover(g, a.picture, x, y, cw, top, [20, 20, 0, 0]); }
+function result(g: CanvasRenderingContext2D, w: number, h: number, s: HudState, e: FlyExtras) {
+  const a = e.about, r = s.extras!.result!, st = r.success ? e.stars : null, cw = 820, top = a ? 330 : 150, ch = top + 160 + r.rows.length * 56 + (st?.next ? 56 : 0), [x, y] = sheet(g, w, h, cw, ch); if (a) { cover(g, a.picture, x, y, cw, top, [20, 20, 0, 0]); }
   g.fillStyle = r.success ? T.hot : T.ink; g.beginPath(); g.roundRect(x, y + top - 126, cw, 126, a ? 0 : [20, 20, 0, 0]); g.fill();
-  g.textAlign = 'left'; fit(g, r.title, cw - 88, 64, 700); g.fillStyle = r.success ? T.ink : '#fff'; g.fillText(r.title, x + 44, y + top - 40);
-  r.rows.forEach(([p, b], i) => { const ly = y + top + 66 + i * 56; g.font = `500 34px ${UI}`; g.fillStyle = T.muted; g.textAlign = 'left'; g.fillText(p, x + 44, ly); fit(g, b, cw - 120 - g.measureText(p).width, 34, 700); g.fillStyle = T.ink; g.textAlign = 'right'; g.fillText(b, x + cw - 44, ly); });
+  if (st) for (let i = 0; i < 3; i++) star(g, x + cw - 72 - (2 - i) * 78, y + top - 63, 34, i < st.stars);
+  g.textAlign = 'left'; fit(g, r.title, cw - 88 - (st ? 250 : 0), 64, 700); g.fillStyle = r.success ? T.ink : '#fff'; g.fillText(r.title, x + 44, y + top - 40);
+  [...r.rows, ...(st?.next ? [['Next star', st.next] as [string, string]] : [])].forEach(([p, b], i) => { const ly = y + top + 66 + i * 56; g.font = `500 34px ${UI}`; g.fillStyle = T.muted; g.textAlign = 'left'; g.fillText(p, x + 44, ly); fit(g, b, cw - 120 - g.measureText(p).width, 34, 700); g.fillStyle = T.ink; g.textAlign = 'right'; g.fillText(b, x + cw - 44, ly); });
   g.textAlign = 'left'; fit(g, s.extras!.resultKey ?? '', cw - 88, 28, 500); g.fillStyle = T.muted; g.fillText(s.extras!.resultKey ?? '', x + 44, y + ch - 40);
 }

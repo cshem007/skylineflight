@@ -27,6 +27,8 @@ export class RingsMission extends RoomMission {
   objectives = ['Fly through the rings in order.', 'The timer starts at take-off.', 'A crash ends the run.'];
   rings: Ring[] = []; next = 0;
   private prev = new THREE.Vector3();
+  /** The way through all the rings, metres. */
+  get length() { return this.rings.reduce((l, r, i) => l + r.pos.distanceTo(i ? this.rings[i - 1].pos : this.start), 0); }
 
   /** ground: the floor height under a ring (for its pole). */
   constructor(defs: RingDef[], room: string, private start: THREE.Vector3, private ground: number | ((x: number, z: number) => number)) { super(); this.id = `academy-rings-${room}-${Math.round(defs[0].r * 200)}`; this.build(defs); }
@@ -73,6 +75,7 @@ export class RingsMission extends RoomMission {
     this.finish(false, 0, [['Reason', `Crashed before ring ${this.next + 1}`], ['Rings', `${this.next} / ${this.rings.length}`], ['Time', fmt(this.elapsed)]], 'Run over', true, env.fm.drone.id);
     this.onDone?.(false, 0, '', true);
   }
+  hint() { return !this.next && this.elapsed < 12 ? 'Fly through the yellow ring. The next one lights up after it' : null; }
   objective(env: Env): Objective {
     const g = this.rings[this.next];
     return { title: `RING ${Math.min(this.next + 1, this.rings.length)} / ${this.rings.length}`, detail: g ? `${g.pos.distanceTo(env.fm.pos).toFixed(1)} m · ${fmt(this.elapsed)}` : fmt(this.elapsed) };

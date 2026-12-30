@@ -40,7 +40,11 @@ export class RescueMission extends RoomMission {
   objective(): Objective {
     if (this.found >= PEOPLE) return { title: 'EVERYBODY FOUND', detail: `Land where you started · ${clock(this.elapsed)}`, progress: 1 };
     const h = Math.max(...this.people.map(p => p.found ? 0 : p.held)), w = this.signal > 0.8 ? 'very close' : this.signal > 0.55 ? 'close' : this.signal > 0.3 ? 'far' : 'very far';
-    return { title: `PEOPLE FOUND ${this.found} / ${PEOPLE}`, detail: h > 0 ? 'Hold the light on them' : this.tip || `Nearest person: ${w} · ${clock(this.elapsed)}`, progress: h > 0 ? h / HOLD : this.signal };
+    return { title: `PEOPLE FOUND ${this.found} / ${PEOPLE}`, detail: h > 0 ? 'Hold the light on them' : `Nearest person: ${w} · ${clock(this.elapsed)}`, progress: h > 0 ? h / HOLD : this.signal };
+  }
+  hint(env: RoomEnv) {
+    if (this.found >= PEOPLE) return `You found everybody. Follow the marker to the start${env.how ? `, then ${env.how('arm').replace('Press', 'press')}: it lands by itself` : ' and land'}`;
+    return this.people.some(p => !p.found && p.held > 0) ? 'That is one of them. Hold the light still' : this.tip || (this.elapsed < 14 && !this.found ? 'Three people sit on the floor in the dark. Turn slowly and look for them with your light' : null);
   }
   target() { return this.found >= PEOPLE ? this.start : null; }
 }
