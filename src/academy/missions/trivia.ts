@@ -63,7 +63,9 @@ export class TriviaMission extends RoomMission {
   }
   private end(drone: string) { const ok = this.right >= PASS; this.finish(ok, this.right, [['Right answers', `${this.right} / ${ASK}`], ['Needed', `${PASS}`], ['Time', clock(this.elapsed)]], ok ? 'You passed' : 'Not yet', false, drone); this.onDone?.(ok, this.right, `${this.right} of ${ASK} right`, false); }
   onCrash(env: RoomEnv) { this.finish(false, this.right, [['Reason', 'Crashed'], ['Right answers', `${this.right} / ${ASK}`]], 'Run over', false, env.fm.drone.id); this.onDone?.(false, this.right, '', false); }
-  objective(): Objective { return { title: `QUESTION ${Math.min(this.asked + (this.wait > 0 ? 0 : 1), ASK)} / ${ASK}`, detail: this.last || this.question, progress: this.asked / ASK }; }
+  /** The question stays in the picture: the board over the rings is hard to read from the start, and gone when you fly through. */
+  hint() { return this.wait > 0 ? this.last : !this.asked && this.elapsed < 7 ? 'Read the question. Then fly through the ring under the right answer' : this.question; }
+  objective(): Objective { return { title: `QUESTION ${Math.min(this.asked + (this.wait > 0 ? 0 : 1), ASK)} / ${ASK}`, detail: `${this.right} right · ${PASS} to pass`, progress: this.asked / ASK }; }
   dispose() { super.dispose(); this.board.tex.dispose(); for (const g of this.gates) g.label.tex.dispose(); }
 }
 function draw(p: Panel, t: string, bg: string, ink: string) { p.begin(); p.g.fillStyle = bg; p.g.fillRect(0, 0, p.W, p.H); p.g.strokeStyle = C.line; p.g.lineWidth = 6; p.g.strokeRect(3, 3, p.W - 6, p.H - 6); fit(p, t, p.W / 2, p.H / 2 + 18, 54, p.W - 40, ink); p.end(); }

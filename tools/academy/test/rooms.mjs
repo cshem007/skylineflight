@@ -1,10 +1,11 @@
 // Goes into every room of the school the way a player does, and flies there. Needs playwright and a running dev server.
-//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|choose|code|codebad|bench ...] [url]        default: all, a few at a time
+//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|next|choose|code|codebad|bench ...] [url]        default: all, a few at a time
 // walk   on foot from the home room, W held down, doors in their starting state, along the floor arrows, through the stairs
 // fly    every room's ring course, by an autopilot on the sticks (Normal mode, the ring size of a new player)
 // enter  the drone flies from the hall through each room's door
 // lasers, trivia, rescue, shot, delivery, sort, build   the room's own mission: win it, then lose it
 // learn  the flying lesson, with a crash in the middle
+// next   what comes after a win, stars, and the card after a crash
 // choose Q goes through the missions of the room you stand in
 // code   writes all four programs with a real mouse and keyboard and flies them; codebad: programs that must fail, and say why
 // bench  builds the drone with the mouse: every rule, every wrong way round, and a drone that flies
@@ -65,9 +66,9 @@ const tests = {
   sort: () => mission('room6', 'sort', ARM_RUN, crash),
   build: () => mission('room4', 'build', ARM_RUN, crash),
   async learn() {
-    const p = await open(); await p.evaluate(pilot);
-    const r = await p.evaluate(async () => {
-      const a = __academy, V = a.THREE.Vector3, s = a.manifest.spaces.find(q => q.id === 'room1'); a.placeYou(new V(s.spawn.x, 0, s.spawn.z), 0); await sleep(100); const label = a.flyHere(); await a.enterFly('room1'); const m = a.mission, up = async () => { a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); }, stuck = [], says = m.steps.map(q => q.say); await up();
+    await Promise.all(['room1', 'room6'].map(async room => { const p = await open(); await p.evaluate(pilot);
+    const r = await p.evaluate(async room => {
+      const a = __academy, V = a.THREE.Vector3, s = a.manifest.spaces.find(q => q.id === room); a.placeYou(new V(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); await sleep(100); const label = a.flyHere(); await a.enterFly(room); const m = a.mission, up = async () => { a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); }, stuck = [], says = m.steps.map(q => q.say); await up();
       for (let i = 0; i < m.steps.length; i++) {
         const q = m.steps[i], home = m.start.clone(); if (i === 5) { a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); await sleep(100); const kept = m.step === 5 && !m.done; a.fm.reset(home, a.fm.yaw); a.phys.placeDrone(home); await sleep(50); await up(); if (!kept) stuck.push('crash ended the lesson'); }
         if (q.land) { await goTo(q.ball, 0.15); a.fm.phase = 'landing'; await until(() => m.done, 8); }
@@ -75,8 +76,17 @@ const tests = {
         if (m.step <= i) { stuck.push(q.name); break; }
       }
       const out = { label, stuck, step: m.step, of: m.steps.length, says, result: m.result, saved: a.profile().courses['room1:learn'] }; await a.exitFly(); return out;
-    });
-    check('learn: the whole lesson, one crash in it', !r.stuck.length && r.result?.success && r.saved?.completed === 1 && r.result.rows[2][1] === '1', JSON.stringify(r));
+    }, room);
+    check(`learn: the whole lesson in ${room}, one crash in it`, /Learn to fly/.test(r.label) && !r.stuck.length && r.result?.success && r.saved?.completed === 1 && r.saved.stars === 2 && r.result.rows[2][1] === '1', JSON.stringify(r)); }));
+  },
+  async next() {
+    const p = await open(260, 146); await p.evaluate(pilot); const now = () => p.evaluate(() => ({ state: __academy.state, kind: __academy.mission?.kind, done: !!__academy.mission?.done, to: __academy.guide.target?.id, offer: __academy.state === 'walk' ? __academy.flyHere() : null })), key = async k => { await p.keyboard.press(k); await p.waitForTimeout(700); };
+    let s = await now(); check('next: home offers the lesson to somebody new, and the arrows go to another mission', /Learn to fly/.test(s.offer) && s.to !== 'room1', JSON.stringify(s));
+    const win = () => p.evaluate(async () => { const m = __academy.mission; __academy.fm.arm(); await until(() => __academy.fm.phase === 'flying', 8); if (m.kind === 'learn') { m.step = m.steps.length - 1; m.steps[m.step] = { name: '', say: '', ball: __academy.fm.pos.clone(), hold: 0 }; } else { m.finish(true, 12, [], 'x', true, 'whoop'); m.onDone(true, 12, '0:12.0', true); } await until(() => m.done, 5); await sleep(200); });
+    await p.evaluate(() => __academy.enterFly('room6')); await win(); await key('KeyV'); s = await now(); check('next: after the lesson come the rings of the same room', s.state === 'fly' && s.kind === 'rings' && !s.done, JSON.stringify(s));
+    await win(); const c = await p.evaluate(() => __academy.profile().courses.room6); check('next: stars are kept', c.stars === 3, JSON.stringify(c));
+    await p.evaluate(() => { const q = __academy.profile().courses; q['room6:sort'] = q['room6:code'] = { runs: 1, completed: 1, best: 1 }; }); await key('KeyV'); s = await now(); check('next: a finished room leads to another one', s.state === 'walk' && !!s.to && s.to !== 'room6', JSON.stringify(s));
+    await p.evaluate(async () => { const a = __academy; a.profile().pick.room6 = 'rings'; await a.enterFly('room6'); a.fm.arm(); await until(() => a.fm.phase === 'flying', 8); a.fm.vel.set(0, -9, 0); await until(() => a.fm.phase === 'crashed', 4); }); await p.keyboard.press('Enter'); await p.waitForTimeout(150); const early = await now(); await p.waitForTimeout(1600); await key('Enter'); s = await now(); check('next: Enter right after a crash does not skip the card, later it flies again', early.done && !s.done && s.state === 'fly', JSON.stringify([early, s]));
   },
   async walk() {
     const p = await open(); await p.keyboard.down('KeyW'); await p.keyboard.down('ShiftLeft');
@@ -122,7 +132,7 @@ const tests = {
   },
   async choose() {
     const p = await open(), see = () => p.evaluate(() => __academy.flyHere());
-    for (const id of ['room6', 'room2', 'room4']) { await p.evaluate(id => { const a = __academy, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new a.THREE.Vector3(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); }, id); await p.waitForTimeout(150); const l = [await see()]; for (let i = 0; i < 3; i++) { await p.keyboard.press('KeyQ'); await p.waitForTimeout(80); l.push(await see()); } check(`choose a mission in ${id}`, new Set(l.slice(0, 3)).size === 3 && l[3] === l[0], l.join(' > ')); }
+    for (const id of ['room6', 'room2', 'room4']) { await p.evaluate(id => { const a = __academy, s = a.manifest.spaces.find(q => q.id === id); a.placeYou(new a.THREE.Vector3(s.spawn.x, s.floor === 3 ? 3.57 : 0, s.spawn.z), 0); }, id); await p.waitForTimeout(150); const l = [await see()], n = id === 'room6' ? 4 : 3; for (let i = 0; i < n; i++) { await p.keyboard.press('KeyQ'); await p.waitForTimeout(80); l.push(await see()); } check(`choose a mission in ${id}`, new Set(l.slice(0, -1)).size === l.length - 1 && l.at(-1) === l[0], l.join(' > ')); }
   },
   async code() {
     const p = await open(420, 236), { st, at, mid, hit, row, drag, flew, write, info } = desk(p);

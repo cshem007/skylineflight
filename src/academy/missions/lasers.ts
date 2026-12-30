@@ -62,5 +62,6 @@ export class LasersMission extends RoomMission {
   private lose(why: string, drone: string) { this.finish(false, 0, [['Reason', why], ['Gates', `${this.next} / ${this.gates.length}`], ['Time', clock(this.elapsed)]], 'Run over', true, drone); this.onDone?.(false, 0, '', true); }
   onCrash(env: RoomEnv) { this.lose('Crashed', env.fm.drone.id); }
   objective(): Objective { return { title: `LASER GATE ${Math.min(this.next + 1, this.gates.length)} / ${this.gates.length}`, detail: this.safe ? `Hit! Shields left: ${this.shields}` : `Shields: ${this.shields} · ${clock(this.elapsed)}`, progress: this.next / this.gates.length }; }
+  hint() { return this.safe ? this.shields === 1 ? 'You touched a beam. One more touch sets off the alarm' : `You touched a beam. You can touch ${this.shields - 1} more` : !this.next ? 'Fly through the frame with the yellow lamps. Do not touch the red beams' : null; }
   target() { return this.gates[this.next]?.pos ?? null; }
 }

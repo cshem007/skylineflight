@@ -8,7 +8,8 @@
  "model": {
   "url": "academy/models/school.glb.pack?v=fa9edd6f",
   "scale": 1,
-  "light": "academy/models/school-light.webp?v=fa9edd6f", "lightSmall": "academy/models/school-light-small.webp?v=fa9edd6f",
+  "light": "academy/models/school-light.webp?v=fa9edd6f",
+  "lightSmall": "academy/models/school-light-small.webp?v=fa9edd6f",
   "shine": {
    "url": "academy/models/school-shine.png?v=fa9edd6f",
    "box": [
@@ -74,7 +75,7 @@
     "yaw": -1.57,
     "width": 2.26
    },
-   "mission": "rings",
+   "mission": "learn",
    "pad": {
     "x": -15.48,
     "z": 0.05,
@@ -109,6 +110,23 @@
     {
      "x": -15.3,
      "z": 1.33,
+     "h": 1.6
+    }
+   ],
+   "learn": [
+    {
+     "x": -11.8,
+     "z": 2.5,
+     "h": 1.6
+    },
+    {
+     "x": -14.0,
+     "z": 2.5,
+     "h": 1.4
+    },
+    {
+     "x": -14.9,
+     "z": 1.3,
      "h": 1.6
     }
    ],

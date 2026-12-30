@@ -44,7 +44,7 @@ export class DeliveryMission extends RoomMission {
   }
   onCrash(env: RoomEnv) { this.finish(false, 0, [['Reason', 'Crashed'], ['Parcels', `${this.next} / ${this.stops.length}`], ['Time', clock(this.elapsed)]], 'Run over', true, env.fm.drone.id); this.onDone?.(false, 0, '', true); }
   private over(f: RoomEnv['fm']) { const s = this.stops[this.next]; return !!s && Math.hypot(f.pos.x - s.at.x, f.pos.z - s.at.z) < NEAR; }
-  hint(env: RoomEnv) { return this.over(env.fm) ? 'Sink down to drop the parcel' : null; }
+  hint(env: RoomEnv) { return this.over(env.fm) ? 'Sink down to drop the parcel' : !this.next && this.elapsed < 14 && this.stops[0] ? `Bring the parcel to: ${this.stops[0].name}. Follow the blue dots, the doors open for you` : null; }
   objective(): Objective { const s = this.stops[this.next]; return { title: `PARCEL ${Math.min(this.next + 1, this.stops.length)} / ${this.stops.length}`, detail: `To: ${s?.name ?? ''} · ${clock(this.elapsed)}`, progress: this.path.length ? this.k / this.path.length : 0 }; }
   /** The marker runs ahead of you along the way, so it never points through a wall. */
   target() { return this.stops[this.next] ? this.path[Math.min(this.path.length - 1, this.k + 5)] ?? null : null; }
