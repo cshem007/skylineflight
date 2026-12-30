@@ -28,7 +28,7 @@ export class RaceRun extends GateRun {
   /** Take-off has been pressed for you at GO. */ launched = false;
   protected ghosts = false;
   protected get scoreId() { return 'race'; }
-  private w!: World;
+  protected w!: World;
   constructor(readonly party: Party, readonly slot: number) { super(); }
   setup(env: MissionEnv) { this.w = env.world; super.setup(env); this.medals = null; }
   /** The host's course, in case this device worked out a different one. */
@@ -67,6 +67,12 @@ export class RaceRun extends GateRun {
   }
 }
 
+/** A name that floats over a drone. */
+export function nameTag(name: string, color: string) {
+  const c = document.createElement('canvas'); c.width = 384; c.height = 96; const g = c.getContext('2d')!; g.font = '700 44px "Space Grotesk", system-ui, sans-serif'; g.textAlign = 'center'; const w = Math.min(372, g.measureText(name).width + 48);
+  g.fillStyle = 'rgba(4,10,16,.8)'; g.beginPath(); g.roundRect(192 - w / 2, 4, w, 62, 16); g.fill(); g.strokeStyle = g.fillStyle = color; g.lineWidth = 4; g.stroke(); g.beginPath(); g.moveTo(176, 70); g.lineTo(208, 70); g.lineTo(192, 92); g.fill(); g.fillStyle = '#fff'; g.fillText(name, 192, 51, 350);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); tag.center.set(0.5, 0); tag.renderOrder = 11; tag.visible = false; return tag;
+}
 interface Rival { mesh: DroneModel; tag: THREE.Sprite; drone: number; name: string; color: string; pos: THREE.Vector3; err: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; last: Pose | null; cool: number; ph: number; hum: Flyby | null }
 export interface Hit { who: Player; dv: THREE.Vector3; hard: boolean }
 
@@ -106,6 +112,8 @@ export class Rivals {
       r.tag.position.copy(r.pos); r.tag.position.y += 0.22; r.tag.scale.set(k * 4, k, 1); r.tag.material.opacity = s.ph === PH.crash ? 0.45 : 1;
     }
   }
+  /** Where the others are now (those you can see). */
+  spots() { return [...this.all].filter(([, r]) => r.mesh.visible).map(([id, r]) => ({ id, pos: r.pos, ph: r.ph })); }
   /** Distance of every rival to its next ring, for the order in the race. */
   measure(gates: { pos: THREE.Vector3 }[]) { for (const [id, r] of this.all) { const g = gates[r.last?.next ?? 0]; if (g) this.party.progress.set(id, g.pos.distanceTo(r.pos)); } }
   private myPhase(fm: FlightModel, paused: boolean, done: boolean) { return done ? PH.done : fm.phase === 'crashed' ? PH.crash : fm.phase === 'landed' ? PH.wait : paused || performance.now() < this.safeUntil ? PH.safe : PH.fly; }
@@ -133,9 +141,7 @@ export class Rivals {
   }
   private make(p: Player, color: string): Rival {
     const mesh = buildDrone(DRONES[p.drone].id); mesh.scale.setScalar(1.6); setReflections(mesh, this.world.envTex, this.world.envLevel); mesh.visible = false; this.world.scene.add(mesh);      // a bit larger than life: a real one is a dot at 30 m
-    const c = document.createElement('canvas'); c.width = 384; c.height = 96; const g = c.getContext('2d')!; g.font = '700 44px "Space Grotesk", system-ui, sans-serif'; g.textAlign = 'center'; const w = Math.min(372, g.measureText(p.name).width + 48);
-    g.fillStyle = 'rgba(4,10,16,.8)'; g.beginPath(); g.roundRect(192 - w / 2, 4, w, 62, 16); g.fill(); g.strokeStyle = g.fillStyle = color; g.lineWidth = 4; g.stroke(); g.beginPath(); g.moveTo(176, 70); g.lineTo(208, 70); g.lineTo(192, 92); g.fill(); g.fillStyle = '#fff'; g.fillText(p.name, 192, 51, 350);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); tag.center.set(0.5, 0); tag.renderOrder = 11; tag.visible = false; this.world.scene.add(tag);
+    const tag = nameTag(p.name, color); this.world.scene.add(tag);
     return { mesh, tag, drone: p.drone, name: p.name, color, pos: new THREE.Vector3(), err: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), last: null, cool: 0, ph: PH.wait, hum: null };
   }
 }

@@ -4,7 +4,7 @@ import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
 import { PHRASES, type Party } from './race/party';
-import { chooseMission, drillName, isNew, learned, nextDrone, flyLine, MISSIONS, MODE_HELP, setStartMode, startModeOf, startModes, type HubState } from './hub';
+import { chooseMission, tripName, isNew, learned, nextDrone, flyLine, MISSIONS, MODE_HELP, setStartMode, startModeOf, startModes, type HubState } from './hub';
 import { icon, mark } from './icons';
 import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
 import { buildDrone } from './fleet';
@@ -16,15 +16,15 @@ import type { PlanWp } from './plan';
 export interface VrHost {
   state: HubState; route(): PlanWp[]; setRoute(w: PlanWp[]): void; flat(): FlatPlanner;
   groundAt(x: number, z: number): number; controls(): [string, string][];
-  onChange(): void; launch(): void; learn(): void; /** Today's drill, only where it can be flown. */ daily?(): { skill: string; text: string; fly(): void } | null; plane(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
+  onChange(): void; launch(): void; learn(): void; /** Today's drill, only where it can be flown. */ daily?(): { skill: string; text: string; fly(): void } | null; tag(): void; plane(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
   /** The race room, if you are in one: what the button says, and starting (null = you cannot start). */
-  race?(): { name: string; text: string; start: (() => void) | null; party: Party; take(i: number): void } | null;
+  race?(): { name: string; text: string; start: (() => void) | null; tag?: (() => void) | null; party: Party; take(i: number): void } | null;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
 }
 export interface Brief { mission: string; objectives: string[]; ready: boolean }
 type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief' | 'room';
 /** Where Back goes. */
-const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu' };
+const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu', options: 'menu', map: 'menu' };
 interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
 
 const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;
@@ -177,14 +177,10 @@ export class VrHub {
     this.hits.push({ x: X, y: 130, w: RW, h: 390, on: () => {}, kind: 'spin' });                    // the real drone floats in front of this space
     this.T(d.name, C, 616, 78, INK, 'center', 700, SANS, 780); this.T(d.line ?? d.cls, C, 668, 32, SOFT, 'center', 400, SANS, 780);
     for (const [k, x, n] of [[-1, X, 'left'], [1, X + RW - 120, 'right']] as const) { this.btn('', x, 546, 120, 120, () => this.turn(k)); this.pic(icon(n, 96), x + 26, 572, 68, INK); }
-    if (isNew()) { const w = (RW - 260) / 2, two = (x: number, a: string, b: string, go: boolean, on: () => void) => { this.btn('', x, 704, w, 176, on, { go }); this.T(a, x + w / 2, 792, 56, go ? '#1A1000' : INK, 'center', 700, SANS, w - 30); this.T(b, x + w / 2, 846, 32, go ? '#1A1000' : SOFT, 'center', 500, SANS, w - 30); }; two(X, 'First flight', 'Learn it in one minute', true, () => this.fly()); two(X + w + 20, 'Just explore', 'Easy, no lesson', false, () => { settings.set('easy', true); learned(); this.play(0); }); }
-    else { this.btn('', X, 704, RW - 240, 176, () => this.fly(), { go: true }); this.T('Fly', X + (RW - 240) / 2, 792, 72, '#1A1000', 'center', 700); this.T(flyLine(s.droneIdx), X + (RW - 240) / 2, 846, 32, '#1A1000', 'center', 500, SANS, RW - 290); }
-    this.btn('', X + RW - 220, 704, 220, 176, () => this.go('options')); this.pic(icon('options', 96), X + RW - 142, 728, 64, INK); this.T('Options', X + RW - 110, 846, 34, INK, 'center');
-    const n = 3, w = (RW - 20 * (n - 1)) / n, at = (i: number) => X + i * (w + 20), y = 902, h = 186;
-    this.card('missions', 'Missions', 'Rings, photos, tricks', at(0), y, w, h, () => this.missions());
-    this.card('plane', 'Fly a plane', 'From a real cabin', at(1), y, w, h, () => this.host.plane());
-    if (!rc) this.card('route', 'Plan a route', 'Points on the map', at(2), y, w, h, () => this.map());
-    if (rc) this.card('race', rc.name, rc.text, at(2), y, w, h, () => this.go('room'), !!rc.start);
+    if (isNew()) { const w = (RW - 20) / 2, two = (x: number, a: string, b: string, go: boolean, on: () => void) => { this.btn('', x, 704, w, 176, on, { go }); this.T(a, x + w / 2, 792, 56, go ? '#1A1000' : INK, 'center', 700, SANS, w - 30); this.T(b, x + w / 2, 846, 32, go ? '#1A1000' : SOFT, 'center', 500, SANS, w - 30); }; two(X, 'First flight', 'Learn it in one minute', true, () => this.fly()); two(X + w + 20, 'Just explore', 'Easy, no lesson', false, () => { settings.set('easy', true); learned(); this.play(0); }); }
+    else { this.btn('', X, 704, RW, 176, () => this.fly(), { go: true }); this.T('Fly', C, 792, 72, '#1A1000', 'center', 700); this.T(flyLine(s.droneIdx), C, 846, 32, '#1A1000', 'center', 500, SANS, RW - 60); }
+    const w = (RW - 40) / 3, tile = (i: number, ic: string, name: string, on: () => void, lit = false) => { const x = X + i * (w + 20); this.btn('', x, 904, w, 130, on, { on: lit }); this.g.font = `700 40px ${SANS}`; const tw = Math.min(w - 120, this.g.measureText(name).width), a = x + (w - tw - 80) / 2; this.pic(icon(ic, 96), a, 939, 60); this.T(name, a + 80, 983, 40, INK, 'left', 700, SANS, w - 120); };
+    tile(0, 'drone', 'Learn', () => this.learn()); if (rc) tile(1, 'race', rc.name, () => this.go('room'), !!rc.start); else tile(1, 'tag', 'Tag', () => this.host.tag()); tile(2, 'missions', 'Missions', () => this.missions());
   }
   private map() { this.sel = this.host.route().length ? 0 : -1; this.go('map'); }
   private missions_() {
@@ -194,7 +190,7 @@ export class VrHub {
       this.card(m.id, m.name, m.text, x, y, w, h, () => this.play(k), k === this.cur); if (md) { g.fillStyle = MEDAL_COLOR[md]; g.beginPath(); g.arc(x + w - 44, y + 50, 14, 0, 7); g.fill(); }
       if (sw) this.T('Switches you to an FPV drone', x + 110, y + h - 40, 31, AMBER, 'left', 500, SANS, w - 130); else if (best) this.T(`Your best: ${best}`, x + 110, y + h - 40, 31, INK, 'left', 600, SANS, w - 130);
     });
-    const t = this.host.daily?.() ?? null; this.btn(t ? 'First flight: the lesson' : 'First flight: the one-minute lesson', t ? 48 : W / 2 - 400, 868, t ? 628 : 800, 110, () => this.learn(), { size: 36 });
+    const t = this.host.daily?.() ?? null; this.btn('Tag: chase the computer', t ? 48 : W / 2 - 400, 868, t ? 628 : 800, 110, () => this.host.tag(), { size: 36 });
     if (t) { this.btn('', 710, 868, 1290, 110, () => t.fly()); this.pic(icon('day', 96), 736, 892, 62, AMBER); this.T(`Today's drill: ${t.skill}`, 822, 916, 38, INK, 'left', 700, SANS, 1150); this.T(t.text, 822, 958, 31, SOFT, 'left', 500, SANS, 1150); }
     this.T('Point and pull the trigger, or use the stick and press A.', W / 2, 1034, 32, SOFT, 'center', 500);
   }
@@ -217,13 +213,15 @@ export class VrHub {
     PHRASES.forEach((t, i) => this.btn(t, X + (i % 4) * (w + 14), 590 + Math.floor(i / 4) * 104, w, 92, () => P.say(i), { size: 32 }));
     this.T('Chat', 56, 742, 34, SOFT); let y = 764; if (!P.chat.length) this.T('Nobody said anything yet.', 56, 800, 31, SOFT, 'left', 500);
     for (const l of P.chat.slice(-3)) { const can = P.open(l); this.T(l.name, 56, y + 34, 31, l.color, 'left', 700, SANS, 420); y = this.wrap(l.text, 56, y + 74, can ? 430 : 600, 31, INK) - 32; if (can) this.btn('Swap', 506, y - 96, 154, 92, () => P.accept(l), { go: true, size: 34 }); }
-    this.btn('Fly together', X, 860, 740, 160, () => this.play(0), { go: true, size: 50 }); this.btn(rc.start ? 'Start race' : P.state.phase === 'race' ? 'A race is running' : P.isHost ? 'Race: needs 2 pilots' : 'The host starts a race', X + 754, 860, 520, 160, () => rc.start?.(), { off: !rc.start, size: 40 });
+    const why = P.state.phase === 'race' ? 'They are playing' : P.isHost ? 'Needs 2 pilots' : 'The host starts'; this.btn('Fly together', X, 860, 520, 160, () => this.play(0), { go: true, size: 46 }); this.btn('Play tag', X + 534, 860, 363, 160, () => rc.tag?.(), { off: !rc.tag, size: 42 }); this.btn('Race', X + 911, 860, 363, 160, () => rc.start?.(), { off: !rc.start, size: 42 }); if (!rc.start) this.T(why, X + 904, 1052, 31, SOFT, 'center', 500);
   }
   private menu_() {
-    const w = 942, h = 220, r = rank();
-    this.card('gear', 'Settings', 'Graphics, sound, sticks, screen size', 56, 180, w, h, () => this.go('settings')); this.card('log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, 1050, 180, w, h, () => this.go('log'));
-    this.card('pin', 'Move this panel', 'Puts it in front of you again', 56, 430, w, h, () => { this.recenter(); this.go('home'); });
-    this.T('Cities, controller and groups are on the page outside VR.', W / 2, 740, 32, SOFT, 'center', 500);
+    const w = 942, h = 214, r = rank();
+    const at = (i: number, ic: string, a: string, b: string, on: () => void) => this.card(ic, a, b, i % 2 ? 1050 : 56, 180 + Math.floor(i / 2) * 240, w, h, on);
+    at(0, 'options', 'Flight options', 'View, flight mode, weather', () => this.go('options')); at(1, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
+    at(2, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(3, 'route', 'Plan a route', 'Points on the map', () => this.map());
+    at(4, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(5, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
+    this.T('Cities, controller and groups are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);
   }
   private settings_() {
     OPTIONS.filter(o => !['view', 'startMode', 'weather'].includes(o.key)).forEach((o, i) => {
@@ -238,7 +236,7 @@ export class VrHub {
     [['Air time', m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`], ['Distance', `${(log.metres / 1000).toFixed(1)} km`], ['Flights', `${log.flights}`], ['Top speed', `${Math.round(log.topSpeed * 3.6)} km/h`]].forEach(([k, v], i) => { const a = x + (i % 2) * 420, b = 450 + Math.floor(i / 2) * 150; this.T(k, a, b, 30, SOFT, 'left', 500); this.T(v, a, b + 58, 48, INK, 'left', 700, MONO); });
     (['gold', 'silver', 'bronze'] as const).forEach((k, i) => { const a = x + 50 + i * 230; this.g.fillStyle = MEDAL_COLOR[k]; this.g.beginPath(); this.g.arc(a, 850, 48, 0, 7); this.g.fill(); this.T(String(n.filter(q => q === k).length), a, 866, 44, '#14100A', 'center', 700, MONO); this.T(k, a, 940, 30, SOFT, 'center', 500); });
     this.T('Last flights', 1040, 210, 36); if (!log.recent.length) this.T('Nothing yet. Your first flight starts the log.', 1040, 280, 30, SOFT, 'left', 400);
-    log.recent.slice(0, 9).forEach((f, i) => { const y = 280 + i * 82; this.T(MISSIONS.find(q => q.id === f.m)?.name ?? (drillName(f.m) ? drillName(f.m) : f.m === 'race' ? 'Race' : f.m), 1040, y, 32); this.T(f.d, 1430, y, 30, SOFT, 'left', 500); this.T(`${Math.floor(f.s / 60)}:${String(f.s % 60).padStart(2, '0')}`, 1960, y, 30, INK, 'right', 600, MONO); if (f.medal) { this.g.fillStyle = MEDAL_COLOR[f.medal]; this.g.beginPath(); this.g.arc(1810, y - 11, 13, 0, 7); this.g.fill(); } });
+    log.recent.slice(0, 9).forEach((f, i) => { const y = 280 + i * 82; this.T(tripName(f.m), 1040, y, 32); this.T(f.d, 1430, y, 30, SOFT, 'left', 500); this.T(`${Math.floor(f.s / 60)}:${String(f.s % 60).padStart(2, '0')}`, 1960, y, 30, INK, 'right', 600, MONO); if (f.medal) { this.g.fillStyle = MEDAL_COLOR[f.medal]; this.g.beginPath(); this.g.arc(1810, y - 11, 13, 0, 7); this.g.fill(); } });
   }
   private brief_() {
     const b = this.info; if (!b) return; const d = DRONES[this.host.state.droneIdx];

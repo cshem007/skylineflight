@@ -16,7 +16,7 @@ Paris, London, Rome, Berlin, Washington, Tokyo, Cairo, Nairobi, Brasília and Th
 Open **https://upsyfly.pages.dev** in the Quest browser, on a phone or on a PC. The app detects the device:
 
 - **Quest:** pick a drone, press **Enter VR**. You get a fixed FPV goggles screen in front of you. Squeeze both grips to recenter it.
-- **Laptop / PC:** the hangar screen opens by itself: drone in the middle, missions on the left, route map and flight options on the right, **Enter** to launch. Plug in a gamepad any time; it switches automatically.
+- **Laptop / PC:** the home screen opens by itself: the drone, one big **Fly** button, and **Learn**, **Friends**, **Missions**. **Enter** flies. Everything else is in **Menu**. Plug in a gamepad any time; it switches automatically.
 
 | Action | Keyboard | Gamepad | Quest |
 |---|---|---|---|
@@ -68,7 +68,7 @@ Open the same link on a phone or tablet. Nothing to install.
 
 ## Upsyfly Pilot (airplane, `plane.html`)
 
-Sit in a working light-aircraft cockpit: open **Fly a plane** from the hangar. The drone simulator is untouched by it.
+Sit in a working light-aircraft cockpit: open **Fly a plane** in the menu. The drone simulator is untouched by it.
 
 - **Starts:** first take-off (guided), landing (scored), over the city, cold and dark (start the engine yourself). Day, evening or night; calm, 8 or 16 knots of wind.
 - **Laptop:** arrows = yoke (down pulls), W/S throttle, A/D pedals, Space brakes, F/V flaps, T/G trim, B parking brake, C outside view, Y mouse yoke, Esc menu. Every knob and switch also works with the mouse.
@@ -136,13 +136,22 @@ On the hangar screen click the map (or press **M**): a top-down map of the city.
 
 ## Explore (Paris first)
 
-*Explore Paris* on the home screen: 10 real places inside the flying area, found by flying to an amber light. Each gives a stamp and one fact (`src/explore.ts`). No clock and no points. In a group, what one finds, all get. Free flight in Paris is always Explore. `src/paris.ts` holds the hand-made shapes (Debilly, Bir-Hakeim, École Militaire, quai Branly, the fountains) and mends the map data there.
+*Explore Paris* under **Missions**: 10 real places inside the flying area, found by flying to an amber light. Each gives a stamp and one fact (`src/explore.ts`). No clock and no points. In a group, what one finds, all get. Free flight in Paris is always Explore. `src/paris.ts` holds the hand-made shapes (Debilly, Bir-Hakeim, École Militaire, quai Branly, the fountains) and mends the map data there.
 
 Where the facts come from: [Eiffel Tower](https://www.livescience.com/29391-eiffel-tower.html), [Pont d'Iéna](https://en.wikipedia.org/wiki/Pont_d%27I%C3%A9na), [fountains](https://www.paris.fr/lieux/jardins-du-trocadero-1789), [Chaillot](https://en.wikipedia.org/wiki/Palais_de_Chaillot), [Debilly](https://en.wikipedia.org/wiki/Passerelle_Debilly), [quai Branly](https://m.quaibranly.fr/en/public-areas/the-living-wall-of-greenery), [first hydrogen balloon](https://www.sciencehistory.org/stories/magazine/artificial-clouds-and-inflammable-air-science-and-spectacle-first-balloon), [École Militaire](https://www.napoleon.org/en/magazine/museums/files/Ecole_Militaire-Champs-de-Mars_Military_School.asp), [Bir-Hakeim](https://en.wikipedia.org/wiki/Pont_de_Bir-Hakeim).
 
+## Tag
+
+One drone is "it". Get within 3 metres of somebody and they are "it". Three minutes; whoever was "it" the shortest wins (`src/race/tag.ts`). Works in every city, inside a circle of 150 m around the start, always in daylight.
+
+- **Alone** (*Missions → Tag*): against Robo, a computer drone that looks around, runs away and hunts you back.
+- **With your group**: *Play tag* in the group window. "It" is drawn at random, with 5 seconds head start for the others. No tagging back for 2.5 seconds.
+- Everybody flies equally fast (12 m/s), "it" a little faster (13.5 m/s). A crash puts you back where you last flew safely, and your battery does not run down.
+- Only the device that is "it" can pass it on, so two devices never disagree. If "it" leaves, the host picks somebody new.
+
 ## Fly with friends (2 to 8 pilots)
 
-*Fly with friends* on the home screen: make a group, give it a name, send the code, link or QR. Then *Fly together* (free flight, come and go as you like, *Go to a friend* in the menu puts you next to them) or *Start race* (the host presses it). Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR). Your groups stay in a list on your own device (`src/race/groups.ts`), so you open the same one next time. There are no accounts and no open groups with strangers. The first one in decides the city.
+*Friends* on the home screen: make a group, give it a name, send the code, link or QR. Then *Fly together* (free flight, come and go as you like, *Go to a friend* in the menu puts you next to them) or the host starts a *Race* or *Tag*. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR). Your groups stay in a list on your own device (`src/race/groups.ts`), so you open the same one next time. There are no accounts and no open groups with strangers. The first one in decides the city.
 
 - **Rules** (`src/race/race.ts`): the 12 rings of the Gate run, one shared countdown, same wind for everybody. A crash puts you back at your last ring after about a second. One minute after the winner, the race closes.
 - **Bumping**: two drones that touch exchange momentum by real mass (a 3.4 kg Goliath X8 throws a 34 g Pip). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.
@@ -205,7 +214,7 @@ Plan: `docs/academy-plan.md` (PR #1).
 
 ## Settings
 
-On the home screen: **Menu → Settings**. View, flight mode and weather are under **Options**, next to **Fly**. Saved in this browser.
+On the home screen: **Menu → Settings**. View, flight mode and weather are under **Menu → Flight options**. Saved in this browser.
 
 Stick mode (1 / 2) · stick expo · acro rates · FPV uptilt · wind strength · goggles screen size · volume · graphics (Auto / Low / Medium / High) · FPS counter.
 

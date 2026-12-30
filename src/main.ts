@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { World, ALT_LIMIT } from './world';
 import { DRONES, fair } from './drones';
 import { FlightModel } from './flight';
+import { TagRun, TagSolo, tagDrone } from './race/tag';
 import { Explore, EXPLORE_CITY, places, setExploreCity, stamp } from './explore';
 import { easyFor, easySpeed, easySticks, keepOff, withEasy } from './easy';
 import { Input } from './input';
@@ -49,7 +50,7 @@ type View = 'fpv' | 'los' | 'imm' | 'desk';   // goggles screen · controller li
 /** vr.html: the page for the flight desk. Same simulator, it opens at the desk. */
 const DESK_PAGE = document.body.dataset.page === 'desk';
 type AppState = 'boot' | 'hub' | 'lobby' | 'briefing' | 'flight';
-interface LaunchConfig { droneIdx: number; missionIdx: number; view: View; waypoints: Waypoint[]; /** place on the grid when racing friends */ race?: number; /** today's drill */ daily?: number; }
+interface LaunchConfig { droneIdx: number; missionIdx: number; view: View; waypoints: Waypoint[]; /** place on the grid when racing friends */ race?: number; /** today's drill */ daily?: number; /** find the places of this city */ places?: boolean; /** tag against the computer */ tag?: boolean; }
 
 /* ---------- renderer & cameras ---------- */
 const canvas = $<HTMLCanvasElement>('gl');
@@ -160,7 +161,7 @@ document.addEventListener('visibilitychange', () => { if (isTouch && document.hi
 /** Home: the VR panel inside the headset, the flat hangar screen everywhere else. */
 function goHome() {
   film.clear(); filmEl.hidden = true; afterUi(false); coachEl.hidden = true; coachKey = '';
-  endFlight(); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+  endFlight(); light(true); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
   menuOpen = false; menuBtn.hidden = true; touch?.show(false); touch?.sheet(null); keepAwake(false); hudEl.style.pointerEvents = 'none'; remote.visible = false;
   if (renderer.xr.isPresenting && vr) { state = 'lobby'; hub!.hide(); flat?.close(); stopAttract(); if (droneMesh) droneMesh.visible = false; immHud.visible = false; vr.enter(); }
   else if (DESK_PAGE) { vr?.leave(); stopAttract(); showBoot(); fadeIn(); }
@@ -187,11 +188,14 @@ const savePick = () => { try { localStorage.setItem('skyline.pick', JSON.stringi
 const free = (i: number) => !party?.holder(i);
 /** Runs during the 3 s briefing: builds the drone model, compiles shaders, builds the mission course. */
 let prepared = false;
+/** The home screen is always in daylight; flights have the light of the real hour, except tag. */
+function light(home: boolean) { if (world.daylight !== home) { world.daylight = home; world.updateSky(); } }
 function prepareFlight() {
-  prepared = false;
+  prepared = false; light(!!cfg.tag || cfg.race !== undefined && party?.state.game === 'tag');      // tag is about seeing each other: always by day
+ 
   const d = DRONES[cfg.droneIdx], t0 = performance.now();
-  const E = settings.v.easy && cfg.race === undefined && cfg.daily === undefined && easyFor(cfg.missionIdx); fm.setDrone(cfg.race !== undefined && party?.state.fair ? fair(d) : E ? withEasy(d) : d); world.setDroneRadius(d.radius);
-  const si = d.modes.findIndex(m => m.id === (cfg.daily !== undefined || cfg.missionIdx === LESSON && cfg.race === undefined ? 'N' : settings.v.startMode)); if (E) fm.modeIdx = 0; else if (si >= 0) fm.modeIdx = si;
+  const E = settings.v.easy && cfg.race === undefined && cfg.daily === undefined && easyFor(cfg.missionIdx), tg = cfg.tag || cfg.race !== undefined && party?.state.game === 'tag'; fm.setDrone(tg ? tagDrone(d, settings.v.easy) : cfg.race !== undefined && party?.state.fair ? fair(d) : E ? withEasy(d) : d); world.setDroneRadius(d.radius);
+  const si = d.modes.findIndex(m => m.id === (cfg.daily !== undefined || cfg.missionIdx === LESSON && cfg.race === undefined ? 'N' : settings.v.startMode)); if (tg) fm.modeIdx = 0; else if (E) fm.modeIdx = 0; else if (si >= 0) fm.modeIdx = si;
   if (mission?.id === 'freestyle') { const mi = d.modes.findIndex(m => m.id === 'M'); if (mi >= 0) fm.modeIdx = mi; }      // Settings: start in Normal / Sport / Manual
   film.clear(); resetToHome(); gimbal = 0; fm.battery = 1;
   droneCam.fov = d.vfov; droneCam.updateProjectionMatrix();
@@ -338,8 +342,10 @@ rig.add(remote);
     learn: DESK_PAGE ? undefined : () => { sound.start(); goFullscreen(); onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }); },
     daily: DESK_PAGE || customW ? undefined : { open: () => daily?.open(), line: () => daily?.line() ?? { skill: '', text: '', medal: null } },
     explore: DESK_PAGE || customW ? undefined : () => { if (places().length) return true; try { sessionStorage.setItem(GO_EXPLORE, '1'); } catch { /* the home screen of that city, then */ } setCapital(EXPLORE_CITY); location.reload(); return false; },
+    tag: DESK_PAGE ? undefined : playTag,
+    findPlaces: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ ...pickState, missionIdx: 0, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: [], places: true }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
-    race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `${party.title} · ${party.players.size}` : 'Fly with friends' },
+    race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `${party.title} · ${party.players.size}` : 'Friends' },
     mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
   });
   hub.vr = vrSupported; setExploreCity(customW ? '' : WORLD_ID);
@@ -347,9 +353,9 @@ rig.add(remote);
   if (vrSupported) vr = new VrHub(renderer, rig, {
     daily: () => daily && WORLD_ID === DRILL_CITY ? { ...daily.line(), fly: flyDrill } : null,
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
-    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), plane: () => { location.href = './plane.html?mode=quest'; }, start: () => { launchQueued = true; }, back: goHome,
+    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), tag: playTag, plane: () => { location.href = './plane.html?mode=quest'; }, start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
-    race: () => party?.inRoom ? { name: party.title, text: party.players.size > 1 ? `${party.players.size} of you are here` : 'Nobody else yet', start: party.canStart ? raceAgain : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
+    race: () => party?.inRoom ? { name: party.title, text: party.players.size > 1 ? `${party.players.size} of you are here` : 'Nobody else yet', start: party.canStart ? () => { party?.start('race'); } : null, tag: party.canStart ? () => { party?.start('tag'); } : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
   });
   applyQuality();
   world.setWeather(settings.v.weather as 'clear');
@@ -386,8 +392,9 @@ function recenterImmersive() {
 /* ---------- racing friends ---------- */
 let party: Party | null = null, rivals: Rivals | null = null, roomUi: RoomDialog | null = null, shout = '', shoutT = 0, beeped = 0, qchat: QuickChat | null = null, talking = false, going = false;
 const lastShove = new Map<string, number>(), RELOADED = 'skyline.room.city';
+const tagging = () => mission instanceof TagRun || mission instanceof TagSolo;
 const racing = () => mission instanceof RaceRun ? mission : null;
-const newMission = () => cfg.race !== undefined && party ? new RaceRun(party, cfg.race) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.missionIdx === 0 && places().length ? exploring() : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
+const newMission = () => cfg.race !== undefined && party ? party.state.game === 'tag' ? new TagRun(party, cfg.race, rivals!) : new RaceRun(party, cfg.race) : cfg.tag ? new TagSolo(sound) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.places && places().length ? exploring() : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
 function exploring() { const m = new Explore(CAPITALS.find(c => c.id === WORLD_ID)?.name ?? '', !!party?.inRoom); m.onReach = id => party?.spot(id); return m; }
 /** Flying around while in a group: you see each other. */
 const roaming = () => !racing() && mission?.id === 'free' && !!party?.inRoom;
@@ -403,15 +410,21 @@ function setupDaily(open: boolean) {
   hub!.render(); let go = open; try { go ||= !!sessionStorage.getItem(GO_DRILL); sessionStorage.removeItem(GO_DRILL); } catch { /* private window */ } if (go) daily.open();
   try { if (sessionStorage.getItem(GO_EXPLORE)) { sessionStorage.removeItem(GO_EXPLORE); if (places().length) hub!.act('explore'); } } catch { /* private window */ }
 }
+/** Tag with the group you are in, or against the computer. */
+function playTag() {
+  if (party?.inRoom && party.players.size > 1) { if (!party.start('tag')) { if (renderer.xr.isPresenting) say('The host starts the game'); else roomUi!.show(); } return; }
+  sound.start(); goFullscreen(); setDuel(null); onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: settings.v.view === 'los' || settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view, waypoints: [], tag: true });
+}
 let joinRoom = (_code: string) => { };
 function setupRace(own: boolean, cityName: string, city: () => void, linked: string) {
   const P = party = new Party(() => WORLD_ID, () => pickState.droneIdx, settings.v.weather); rivals = new Rivals(P, world, sound); let label = '';
-  roomUi = new RoomDialog(P, { drone: () => pickState.droneIdx, setDrone: i => { pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } }, cityName: () => cityName, city, own: () => own, weather: () => settings.v.weather, start: raceAgain, fly: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: [] }); }, busy: () => state === 'flight' });
+  roomUi = new RoomDialog(P, { drone: () => pickState.droneIdx, setDrone: i => { pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } }, cityName: () => cityName, city, own: () => own, weather: () => settings.v.weather, start: g => { party?.start(g); }, fly: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: [] }); }, busy: () => state === 'flight' });
   P.onDrone = (i, holder, swapped) => { const mid = state === 'flight' || state === 'briefing'; if (holder) P.note = swapped ? `Swapped with ${holder.name}. You fly the ${DRONES[i].name} now.` : `${holder.name} has the ${DRONES[pickState.droneIdx].name}. You fly the ${DRONES[i].name}.`; pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } else if (!mid) vr?.reload(); };
   qchat = new QuickChat(P); P.onChat = l => { if (l.from !== P.me) sound.chat(); if (!roomUi!.open) qchat!.add(l); if (renderer.xr.isPresenting && state === 'flight') say(`${l.name}: ${l.text}`, 3.5); };
   P.onChange = () => { if (roomUi!.open) roomUi!.render(); const l = `${P.status}${P.code}${P.players.size}${P.canStart}${P.state.drones}${P.chat.length}${P.state.name}`; if (l !== label) { label = l; if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); } if (P.inRoom && !P.isHost && P.state.order.length && settings.v.weather !== P.state.weather) settings.set('weather', P.state.weather as 'clear'); };
   P.onGrid = slot => { const old = racing(); if (old) old.done = true; $('menu').hidden = true; onLaunch({ ...pickState, view: settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view === 'los' ? 'fpv' : settings.v.view, waypoints: [], race: slot }); launchQueued = true; };
   P.onSpot = (id, name, old) => { if (mission instanceof Explore && state === 'flight' && !old) mission.reach(id, name); else stamp(id); };
+  P.onTag = (from, to) => { if (!(mission instanceof TagRun) || mission.done) return; if (to === P.me) { sound.bump(0.6); input.buzz(1, 260); } else { sound.chime(); if (from === P.me) input.buzz(0.6, 90); } };
   P.onAbort = () => { if (racing() && !racing()!.done) goHome(); };
   P.onCourse = rows => { racing()?.course(rows); beeped = 4; };
   P.onBump = (v, who) => { const r = racing(); if (state !== 'flight' || !(r ? r.live && !r.done : roaming()) || menuOpen || !fm.armed) return; const h = rivals!.told(v, who, fm); if (h) shoved(h); };
@@ -449,18 +462,20 @@ function comeBack(r: RaceRun) {
   jump(s.p, s.yaw); r.moved(s.p);
   if (s.air) fm.phase = 'flying'; else if (r.live) fm.arm(); rivals?.protect(s.air ? 1.6 : 2.5);
 }
+function tagBack(m: TagSolo) { const s = m.spot(world.home); jump(s.p, s.yaw); if (s.air) fm.phase = 'flying'; }
 /** Another drone hit yours. */
 function shoved(h: Hit) {
   const k = Math.min(1, h.dv.length() / 9); fm.knock(h.dv); lastShove.set(h.who.id, performance.now()); sound.bump(k); input.buzz(0.4 + 0.6 * k, 90 + 160 * k); shakeT = Math.max(shakeT, 0.15 + 0.4 * k);
   if (h.hard && !easy()) { fm.crash(); hitBy = `KNOCKED OUT BY ${h.who.name.toUpperCase()}`; sound.crash(); party!.knockedOut(h.who.id); say(`${h.who.name} knocked you out`); }
 }
 function raceBanner(r: RaceRun) {
-  const c = party!.clock(); if (shoutT > 0) return shout; if (c === null) return 'Waiting for everybody to be ready';
+  const c = party!.clock(); if (shoutT > 0) return shout; if (c !== null && c > 1 && r instanceof TagRun) return fm.phase === 'crashed' ? 'Back in a moment' : r.banner(); if (c === null) return 'Waiting for everybody to be ready';
   return c < -3 ? 'Get ready' : c < 0 ? String(Math.ceil(-c)) : c < 1 ? 'GO!' : fm.phase === 'crashed' ? 'Back at your last ring in a moment' : r.next === r.gates.length - 1 ? 'Last ring' : null;
 }
 /** Runs also while the pause menu is open: the others do not wait. */
 function raceFrame(dt: number) {
   const r = racing(); if (!r && rivals) { shoutT = Math.max(0, shoutT - dt); if (roaming()) rivals.update(dt, fm, 0, menuOpen, false, view === 'los' ? losCam : droneCam, view === 'los' ? STILL : fm.vel, true); else rivals.clear(); }
+  if (r instanceof TagRun) r.pause(menuOpen);
   if (!r || !party || !rivals) return; shoutT = Math.max(0, shoutT - dt); const c = party.clock();
   if (!party.inRoom) { say('You left the room'); goHome(); return; }
   if (c !== null && c < 1) { const n = Math.max(0, Math.ceil(-c)); if (n < beeped && n <= 3) { beeped = n; sound.count(n === 0); input.buzz(0.3, 60); } }
@@ -526,7 +541,7 @@ function menuItems(): MenuItem[] {
   const it: MenuItem[] = [], rr = racing();
   if ((rr || roaming()) && talking) return [...[3, 5, 4, 0, 2].map(i => ({ label: PHRASES[i], act: () => { party!.say(i); talking = menuOpen = false; } })), { label: 'Back', act: () => { talking = false; menuSel = 0; } }];
   const man: MenuItem[] = onDji() && fm.phase !== 'crashed' && !(mission instanceof FirstFlight) && fm.drone.modes.some(m => m.kind === 'manual') ? [{ label: fm.manual ? 'Manual off' : 'Fly in Manual', act: () => { fm.setMode(fm.manual ? dji.sw || 'N' : 'M'); menuOpen = false; } }] : [];      // the switch of the remote has no place for it
-  if (rr) { if (fm.phase !== 'crashed') it.push({ label: 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push(...man, { label: 'Leave the race', act: goHome }); return it; }
+  const r2 = rr instanceof TagRun; if (rr) { if (fm.phase !== 'crashed') it.push({ label: r2 ? 'Keep playing' : 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live && !r2) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push(...man, { label: r2 ? 'Leave the game' : 'Leave the race', act: goHome }); return it; }
   if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
   if (going) return [...around().map(f => ({ label: f.name, act: () => { going = menuOpen = false; jumpTo(f); } })), { label: 'Back', act: () => { going = false; menuSel = 0; } }];
   { const fr = around(); if (fr.length === 1) it.push({ label: `Go to ${fr[0].name}`, act: () => { menuOpen = false; jumpTo(fr[0]); } }); else if (fr.length) it.push({ label: 'Go to a friend', act: () => { going = true; menuSel = 0; } }); if (roaming() && !touch && fm.phase !== 'crashed') it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); }
@@ -540,7 +555,7 @@ function menuItems(): MenuItem[] {
 function menuModel(): Menu | null {
   if (!menuOpen || state !== 'flight') { talking = going = false; return null; }
   const it = menuItems(); menuSel = Math.min(menuSel, it.length - 1);
-  return { title: racing() ? 'THE RACE GOES ON' : fm.phase === 'crashed' ? hitBy || 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: onDji() && padLike() ? `stick: choose   ·   ${startKey()}: select   ·   ${exitKey()}: close` : padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
+  return { title: racing() ? tagging() ? 'THE GAME GOES ON' : 'THE RACE GOES ON' : fm.phase === 'crashed' ? hitBy || 'CRASHED' : 'PAUSED', items: it.map(i => i.label), sel: menuSel, hint: onDji() && padLike() ? `stick: choose   ·   ${startKey()}: select   ·   ${exitKey()}: close` : padLike() ? 'stick: choose   ·   A: select   ·   B: close' : '↑ ↓ choose   ·   Enter select   ·   Esc close' };
 }
 function respawn() { film.clear(); bookTrip(); resetToHome(); fm.battery = 1; gimbal = 0; menuOpen = false; crashT = 0; }
 function retryMission() {
@@ -610,7 +625,7 @@ function simulate(dt: number) {
   } else if (input.justPressed('arm')) {
     const r = racing();
     if (r && !r.live) { /* wait for GO */ }
-    else if (fm.phase === 'crashed') { if (r) comeBack(r); else { bookTrip(); resetToHome(); } }
+    else if (fm.phase === 'crashed') { if (r) comeBack(r); else if (mission instanceof TagSolo) tagBack(mission); else { bookTrip(); resetToHome(); } }
     else if (dj) takePhoto();
     else if (fm.phase === 'landed') fm.arm();
     else if (!fm.manual) fm.phase = fm.phase === 'landing' ? 'flying' : 'landing';
@@ -632,7 +647,7 @@ function simulate(dt: number) {
   const p0 = world.body.translation(); fm.pos.set(p0.x, p0.y, p0.z);
   const ground = world.groundBelow(fm.pos), onGround = fm.pos.y - ground < fm.drone.radius + 0.08;
   // wind: slow gusts + turbulence; calmer down between buildings, stronger above the rooftops
-  if (easy()) { easySpeed(fm.mode, fm.pos.y - ground, dt); if (mission?.id === 'free') fm.battery = 1; }      // nobody explores with an eye on the battery
+  if (easy() && !tagging()) { easySpeed(fm.mode, fm.pos.y - ground, dt); if (mission?.id === 'free') fm.battery = 1; }      // nobody explores with an eye on the battery
   if (mission?.id === 'free' && fm.phase === 'landed' && fm.battery < 1) { fm.battery = 1; autoRthDone = false; }      // a fresh pack while you stand there
   windT += dt;
   const gust = 4.2 + 1.6 * Math.sin(windT * 0.21) + 0.9 * Math.sin(windT * 0.83 + 1.3) + 0.6 * Math.sin(windT * 2.3 + 0.7);
@@ -642,7 +657,7 @@ function simulate(dt: number) {
   fm.wind.copy(WIND_DIR).multiplyScalar(wk).add(turb.set(Math.sin(windT * 1.7) * 0.6, Math.sin(windT * 1.3 + 2) * 0.35, Math.sin(windT * 2.1 + 4) * 0.6).multiplyScalar(wk * 0.25));
   warnings = [];
   const wasCrashed = fm.phase === 'crashed';
-  if (wasCrashed && !mission?.done) { crashT += dt; const r = racing(); if (mission instanceof FirstFlight) { if (crashT > 1.4) respawn(); } else if (r) { if (crashT > 1.1) comeBack(r); } else if (crashT > 1.2 && !menuOpen) { menuOpen = true; menuSel = 0; } } else crashT = 0;
+  if (wasCrashed && !mission?.done) { crashT += dt; const r = racing(); if (mission instanceof FirstFlight) { if (crashT > 1.4) respawn(); } else if (r) { if (crashT > 1.1) comeBack(r); } else if (mission instanceof TagSolo) { if (crashT > 1.1) tagBack(mission); } else if (crashT > 1.2 && !menuOpen) { menuOpen = true; menuSel = 0; } } else crashT = 0;
   // Immersive 360 with a stabilised drone: it faces where you look. The yaw stick turns your frame of reference.
   const immersive = view === 'imm' && renderer.xr.isPresenting && imm.has;
   if (immersive && !fm.manual && fm.phase !== 'rth' && fm.phase !== 'crashed') {
@@ -710,7 +725,7 @@ function simulate(dt: number) {
   if (fm.armed || fm.phase === 'crashed') film.record(dt, fm.pos, fm.quat, fm.throttleOut, fm.phase === 'crashed');
   if (!wasCrashed && fm.phase === 'crashed') { sound.crash(); input.buzz(1, 300); shakeT = 0.7; }
   if (mission) {
-    for (const ev of mission.events.splice(0)) { if (ev === 'photo') sound.shutter(); else sound.chime(); input.buzz(0.5, 70); }
+    for (const ev of mission.events.splice(0)) { if (ev === 'photo') sound.shutter(); else if (ev === 'tagged') sound.bump(0.6); else sound.chime(); input.buzz(0.5, 70); }
     if (mission.done && !wasDone) { const xp = bookTrip(); if (mission.result) mission.result.xp = xp; if (mission.result?.success) sound.success(); else sound.fail(); }
   }
 
@@ -726,6 +741,7 @@ function simulate(dt: number) {
   if (mission instanceof FirstFlight && !mission.done) { const c = mission.coach(); banner = renderer.xr.isPresenting && fm.phase !== 'crashed' ? `${c.text}. ${c.why}` : null; }
   if (easy() && fm.phase === 'landed' && !mission?.done && !hands && view !== 'desk') banner = touch && !padLike() ? 'Slide a thumb up to fly' : padLike() ? 'Push a stick forward to fly' : 'Hold W to fly';
   if (roaming() && shoutT > 0) banner = shout;
+  if (mission instanceof TagSolo && !mission.done && fm.phase !== 'landed') banner = fm.phase === 'crashed' ? 'Back in a moment' : mission.banner() ?? banner;
   { const r = racing(); if (r && !r.done) banner = raceBanner(r) ?? (fm.phase === 'crashed' || r.live && r.elapsed < 4 ? null : banner); }
   sound.update(fm.throttleOut, fm.armed, fm.drone.id, tmp.copy(fm.vel).sub(fm.wind).length(), fm.washing);
 }
@@ -769,7 +785,7 @@ function extras(cam: THREE.Camera): Extras {
     const k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1;
     target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) };
   }
-  return { objective: mission && !(mission.id === 'free' && airT > 4 && !(mission instanceof Explore)) && !(mission instanceof Explore && mission.card) && !(mission instanceof FirstFlight && !renderer.xr.isPresenting) ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, card: mission instanceof Explore ? mission.card : null, resultKey: racing() ? `${party!.canStart ? `${startKey()}  race again    ·    ` : ''}${exitKey()}  back to the room` : `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
+  return { objective: mission && !(mission.id === 'free' && airT > 4 && !(mission instanceof Explore)) && !(mission instanceof Explore && mission.card) && !(mission instanceof FirstFlight && !renderer.xr.isPresenting) ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, card: mission instanceof Explore ? mission.card : null, resultKey: racing() ? `${party!.canStart ? `${startKey()}  ${tagging() ? 'play' : 'race'} again    ·    ` : ''}${exitKey()}  back to the room` : `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
 }
 function hudState(): HudState {
   const e = new THREE.Euler().setFromQuaternion(droneCam.quaternion, 'YXZ');
@@ -916,7 +932,7 @@ function attract(dt: number) {
   if (!still) heroT += dt; heroIn = Math.min(1, heroIn + dt * 2.5); if (hub && !hub.dragging && !still) hub.spin += dt * 0.25;
   const c = world.bounds.getCenter(tmpV), W = innerWidth, H = innerHeight, a = 0.7 + heroT * 0.02, R = Math.min(300, (world.bounds.max.x - world.bounds.min.x) * 0.52), full = state !== 'boot';
   heroCam.aspect = W / H; heroCam.position.set(c.x + Math.sin(a) * R, 135 + Math.sin(heroT * 0.11) * 8, c.z + Math.cos(a) * R); heroCam.lookAt(c.x, 45, c.z); heroCam.updateProjectionMatrix(); heroCam.updateMatrixWorld(true);
-  const e = 1 - (1 - heroIn) ** 3, wide = W > 900, dist = heroSize * Math.max(2.15, wide ? 3.9 / heroCam.aspect : 1.25 / heroCam.aspect) * (1.25 - 0.25 * e) * (full ? 1 : 1.3);
+  const e = 1 - (1 - heroIn) ** 3, wide = W > 900, dist = heroSize * Math.max(1.9, wide ? 3.2 / heroCam.aspect : 1.22 / heroCam.aspect) * (1.25 - 0.25 * e) * (full ? 1 : 1.3);
   const side = full && H < 500 && W > H;      // phone on its side: the buttons are on the right, the drone goes left
   drone.position.set(side ? -dist * Math.tan(THREE.MathUtils.degToRad(heroCam.fov / 2)) * heroCam.aspect * 0.5 : full || !wide ? 0 : heroSize * 0.55, heroSize * ((full ? wide ? 0.2 : 0.42 : 0.3) + Math.sin(heroT * 1.1) * 0.015), -dist).applyMatrix4(heroCam.matrixWorld);
   drone.quaternion.copy(heroCam.quaternion).multiply(tmpQ2.setFromEuler(tmpE.set(0.5, 0, Math.sin(heroT * 0.5) * 0.04, 'YXZ'))).multiply(tmpQ.setFromAxisAngle(Y_AXIS, 2.6 + (hub?.spin ?? 0)));
@@ -987,8 +1003,8 @@ function phoneUi(xr: boolean) {
   const T = touch!, r = mission?.result ?? null, done = !!mission?.done, crashed = fm.phase === 'crashed', pad = input.source === 'gamepad';
   T.show(!xr && !menuOpen && !done && !pad && view !== 'desk'); keepAwake(!xr && !menuOpen && !done);
   if (xr) { T.sheet(null); return; } queueMicrotask(() => T.choose(pad && (menuOpen || done) ? done ? 0 : menuSel : -1));
-  if (done && r) T.sheet({ title: r.title, sub: [racing() ? party!.canStart ? '' : party!.state.phase === 'race' ? 'Others are still flying' : party!.isHost ? '' : 'The host starts the next race' : r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, tip: r.tip, items: [...(racing() ? party!.canStart ? [{ label: 'Race again', act: raceAgain }] : [] : [{ label: 'Fly again', act: retryMission }]), ...extrasNow(), { label: racing() ? 'Back to the room' : 'Back to hangar', act: goHome }] });
-  else if (menuOpen) T.sheet({ title: racing() ? 'The race goes on' : crashed ? 'You crashed' : 'Paused', bad: crashed && !racing(), items: menuItems() });
+  if (done && r) T.sheet({ title: r.title, sub: [racing() ? party!.canStart ? '' : party!.state.phase === 'race' ? 'Others are still flying' : party!.isHost ? '' : 'The host starts the next round' : r.success ? 'Mission complete' : 'Mission over', r.medal ? `${r.medal} medal` : '', r.newBest ? 'new best' : '', r.xp ? `+${r.xp} XP` : ''].filter(Boolean).join(' · '), bad: !r.success, rows: r.rows, tip: r.tip, items: [...(racing() ? party!.canStart ? [{ label: tagging() ? 'Play again' : 'Race again', act: raceAgain }] : [] : [{ label: 'Fly again', act: retryMission }]), ...extrasNow(), { label: racing() ? 'Back to the room' : 'Back to hangar', act: goHome }] });
+  else if (menuOpen) T.sheet({ title: racing() ? tagging() ? 'The game goes on' : 'The race goes on' : crashed ? 'You crashed' : 'Paused', bad: crashed && !racing(), items: menuItems() });
   else T.sheet(null);
   const auto = fm.phase === 'landing' || fm.phase === 'rth', land = fm.phase === 'landed';
   T.btn('arm', racing() && (!racing()!.live || crashed) ? null : land ? 'Take off' : crashed || fm.manual ? null : fm.phase === 'landing' ? 'Stop landing' : 'Land'); T.btn('rth', land || crashed || fm.manual || mission?.id === 'last10' || racing() ? null : fm.phase === 'rth' ? 'Stop' : 'Home', auto);

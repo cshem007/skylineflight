@@ -225,8 +225,9 @@ export class World {
     for (let i = 0; i < a.length; i += 6) { a[i + 1] -= fall; a[i + 4] -= fall; if (a[i + 4] < -15) { a[i + 1] += 30; a[i + 4] += 30; } }
     pos.needsUpdate = true; this.rain.position.set(at.x, at.y - 5, at.z);
   }
+  /** The home screen shows the city by day, whatever the clock says. */ daylight = false;
   updateSky(d = new Date()) {
-    const h = d.getHours() + d.getMinutes() / 60, elev = Math.sin(((h - 6) / 12) * Math.PI);
+    let h = d.getHours() + d.getMinutes() / 60; if (this.daylight && (h < 9 || h > 15)) h = 10; const elev = Math.sin(((h - 6) / 12) * Math.PI);
     const day = THREE.MathUtils.clamp((elev + 0.12) / 0.45, 0, 1), dusk = Math.max(0, 1 - Math.abs(elev - 0.02) / 0.22);
     const top = new THREE.Color(0x0a1428).lerp(new THREE.Color(0x2c6bb6), day);
     const hor = new THREE.Color(0x2b3142).lerp(new THREE.Color(0xc4d9ec), day).lerp(new THREE.Color(0xf0a070), dusk * 0.7);

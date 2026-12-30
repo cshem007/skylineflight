@@ -1,18 +1,17 @@
 /* the hangar: the drone, one big button, three other things to do. Everything else is behind Options and Menu */
-#hub { position: fixed; inset: 0; z-index: 3; display: grid; pointer-events: none; padding: 20px 32px 32px; gap: 20px; grid-template: "top" auto "stage" minmax(0, 1fr) "drone" auto "go" auto / minmax(0, 1fr); background: linear-gradient(0deg, rgba(4,7,10,.94), rgba(4,7,10,.72) 30%, transparent 58%), linear-gradient(rgba(4,7,10,.7), transparent 110px); }
+#hub { position: fixed; inset: 0; z-index: 3; display: grid; pointer-events: none; padding: 20px 32px 32px; gap: 20px; grid-template: "top" auto "stage" minmax(0, 1fr) "drone" auto "go" auto / minmax(0, 1fr); background: linear-gradient(0deg, rgba(4,9,14,.88), rgba(4,9,14,.62) 26%, transparent 52%), linear-gradient(rgba(4,9,14,.3), transparent 90px); }
 #hub button, #hub a, #hub .stage { pointer-events: auto; } #hub button, #hub a, #hubdlg button { font: 600 15px var(--display); color: var(--ink); cursor: pointer; text-decoration: none; } #hub .ic, #hubdlg .ic { flex: none; }
 #hub header { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 16px; } #hub .logo { display: flex; gap: 10px; align-items: center; font-size: 19px; white-space: nowrap; }
 #hub nav { display: flex; gap: 8px; min-width: 0; } #hub nav button { flex: none; } #hub nav .citychip { flex: 0 1 auto; min-width: 0; } #hub .citychip span { overflow: hidden; text-overflow: ellipsis; } #hub .logo { flex: none; } #hub nav button { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 1px solid rgba(255,255,255,.22); border-radius: 12px; background: rgba(4,9,14,.66); white-space: nowrap; } #hub nav button:hover { border-color: rgba(255,255,255,.6); } #hub nav .vrbtn { border-color: var(--cyan); background: #0b2f41; } #hub nav [hidden] { display: none; }
 #hub .stage { grid-area: stage; cursor: grab; touch-action: none; } #hub .stage:active { cursor: grabbing; }
 #hub .drone { grid-area: drone; display: flex; align-items: center; justify-content: center; gap: 24px; } #hub .drone > button { width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,.3); border-radius: 50%; background: rgba(4,7,10,.5); } #hub .drone > button:hover { border-color: #fff; }
 #hub .who { width: min(400px, 100%); min-width: 0; text-align: center; } #hub h1 { font-size: clamp(32px, 4vw, 48px); line-height: 1.05; white-space: nowrap; } #hub .who p { margin: 6px 0 0; color: #c8d6e2; }
-#hub .go { grid-area: go; width: min(640px, 100%); margin: 0 auto; display: grid; gap: 12px; }
-#hub .fly { display: flex; gap: 12px; } #hub .launch, #hubdlg .launch { border: 0; border-radius: 16px; background: var(--amber); color: #1a1000; } #hub .launch:hover, #hubdlg .launch:hover { background: #ffc452; }
-#hub .launch { flex: 1; min-width: 0; min-height: 76px; display: grid; align-content: center; justify-items: center; gap: 1px; } #hub .launch b { font-size: 28px; line-height: 1.1; } #hub .launch span { font-size: 14px; font-weight: 500; }
-#hub .optbtn { width: 92px; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 0; font-size: 14px; border: 1px solid rgba(255,255,255,.22); border-radius: 16px; background: rgba(8,15,22,.85); } #hub .optbtn:hover { border-color: rgba(255,255,255,.6); }
+#hub .go { grid-area: go; width: min(560px, 100%); margin: 0 auto; display: grid; gap: 12px; }
+#hub .launch, #hubdlg .launch { border: 0; border-radius: 16px; background: var(--amber); color: #1a1000; } #hub .launch:hover, #hubdlg .launch:hover { background: #ffc452; }
+#hub .launch { min-width: 0; min-height: 76px; display: grid; align-content: center; justify-items: center; gap: 1px; } #hub .launch b { font-size: 28px; line-height: 1.1; } #hub .launch span { font-size: 14px; font-weight: 500; }
 #hub .first { margin: 0; text-align: center; font-size: 15px; color: #ffd48a; } #hub .first:empty { display: none; }
-#hub .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; } #hub .tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: center; min-height: 68px; padding: 10px 16px; border: 1px solid rgba(255,255,255,.22); border-radius: 16px; background: rgba(8,15,22,.85); text-align: left; } #hub .tile:hover { border-color: rgba(255,255,255,.6); background: rgba(18,32,44,.92); }
-#hub .tile .ic { grid-row: 1 / 3; color: var(--cyan); } #hub .tile b { align-self: end; font-size: 16px; line-height: 1.2; } #hub .tile span { align-self: start; font-size: 13px; font-weight: 400; color: #b8c8d6; }
+#hub .tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; } #hub .tile { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 8px 14px; border: 1px solid rgba(255,255,255,.24); border-radius: 16px; background: rgba(8,15,22,.78); } #hub .tile:hover { border-color: rgba(255,255,255,.6); background: rgba(18,32,44,.92); }
+#hub .tile .ic { color: var(--cyan); } #hub .tile b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
 #hub button:focus-visible, #hub a:focus-visible, #hubdlg button:focus-visible, #hubdlg a:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 8px; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: rgba(8,15,22,.8); }
@@ -36,7 +35,7 @@
 @media (max-height: 640px) { #hub { padding: 14px 24px 20px; gap: 12px; } #hub .launch { min-height: 64px; } #hub .tile { min-height: 60px; } #hub h1 { font-size: 34px; } }
 @media (max-width: 640px) {
   #hub { padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); gap: 14px; } #hub nav button { padding: 0 12px; } #hub nav [data-a=menu] span { display: none; } #hub .logo { font-size: 17px; } #hub .drone { gap: 8px; }
-  #hub .tiles { gap: 8px; } #hub .tile { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding: 12px 6px; text-align: center; } #hub .tile .ic { grid-row: auto; } #hub .tile span { display: none; } #hub .tile b { font-size: 14px; }
+  #hub .tiles { gap: 8px; } #hub .tile { flex-direction: column; gap: 6px; padding: 12px 6px; } #hub .tile b { max-width: 100%; font-size: 15px; }
   #hubdlg .mgrid { grid-template-columns: 1fr; } #hubdlg .or { grid-template-columns: 1fr; gap: 8px; } #hubdlg .db { padding: 4px 16px 16px; } #hubdlg .dh { padding: 8px 8px 8px 16px; } #hubdlg .seg { flex-wrap: wrap; }
 }
 @media (max-width: 360px) { #hub h1 { font-size: 28px; } #hub .logo b { display: none; } #hub .launch { padding: 6px 8px; min-height: 84px; } #hub .launch span { line-height: 1.2; } }
@@ -44,9 +43,9 @@
 @media (max-width: 420px) { #hub:has(.vrbtn:not([hidden])) .logo b { display: none; } }
 /* a phone on its side: drone left, buttons right */
 @media (orientation: landscape) and (max-height: 500px) {
-  #hub { padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); gap: 8px 20px; grid-template: "top top" auto "stage go" minmax(0, 1fr) "drone go" auto / minmax(0, 1fr) minmax(0, 1.05fr); background: linear-gradient(rgba(4,7,10,.75), transparent 90px), linear-gradient(270deg, rgba(4,7,10,.9), rgba(4,7,10,.6) 40%, transparent 75%), linear-gradient(0deg, rgba(4,7,10,.85), transparent 45%); }
-  #hub .go { align-self: end; gap: 8px; } #hub .drone { gap: 8px; } #hub h1 { font-size: 26px; } #hub .who p { display: none; } #hub .launch { min-height: 66px; } #hub .launch b { font-size: 24px; } #hub .launch span { font-size: 13px; } #hub .first { font-size: 14px; }
-  #hub .tiles { gap: 8px; } #hub .tile { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; padding: 8px 4px; text-align: center; } #hub .tile .ic { grid-row: auto; } #hub .tile span { display: none; } #hub .tile b { font-size: 14px; }
+  #hub { padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); gap: 8px 20px; grid-template: "top top" auto "stage go" minmax(0, 1fr) "drone go" auto / minmax(0, 1fr) minmax(0, 1.05fr); background: linear-gradient(rgba(4,9,14,.35), transparent 70px), linear-gradient(270deg, rgba(4,9,14,.6), rgba(4,9,14,.3) 40%, transparent 65%), linear-gradient(0deg, rgba(4,9,14,.7), transparent 40%); }
+  #hub .go { align-self: end; gap: 8px; } #hub .drone { gap: 8px; margin-bottom: 14px; } #hub h1 { font-size: 26px; } #hub .who p { display: none; } #hub .launch { min-height: 66px; } #hub .launch b { font-size: 24px; } #hub .launch span { font-size: 13px; } #hub .first { font-size: 14px; }
+  #hub .tiles { gap: 8px; } #hub .tile { flex-direction: column; gap: 4px; padding: 8px 4px; } #hub .tile b { max-width: 100%; font-size: 15px; }
 }
 /* motion */
 #hub button, #hub a { transition: background .18s, border-color .18s, transform .15s; } #hub button:active, #hub a:active { transform: scale(.98); }

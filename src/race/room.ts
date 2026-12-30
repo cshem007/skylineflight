@@ -1,12 +1,12 @@
 import qrcode from 'qrcode-generator';
 import { DRONES } from '../drones';
 import { esc, phraseButtons } from './chat';
-import { cleanCode, newCode, MAX, type Party, type Player } from './party';
+import { cleanCode, newCode, MAX, type Game, type Party, type Player } from './party';
 import { ago, forgetGroup, groups } from './groups';
 import { inApp, send } from '../app';
 import './room.css';
 
-export interface RoomHost { drone(): number; setDrone(i: number): void; cityName(): string; city(): void; own(): boolean; weather(): string; start(): void; /** Free flight, together with everybody who is flying. */ fly(): void; busy(): boolean }
+export interface RoomHost { drone(): number; setDrone(i: number): void; cityName(): string; city(): void; own(): boolean; weather(): string; start(game: Game): void; /** Free flight, together with everybody who is flying. */ fly(): void; busy(): boolean }
 const top = (d: (typeof DRONES)[number]) => Math.round(Math.max(...d.modes.map(m => m.vmax)) * 3.6), heavy = (d: (typeof DRONES)[number]) => d.mass >= 1 ? `${+d.mass.toFixed(1)} kg` : `${Math.round(d.mass * 1000)} g`;
 
 /** In the air right now (their place is only sent while they fly). */
@@ -32,7 +32,7 @@ export class RoomDialog {
     else if (a === 'join') { const c = cleanCode(this.$<HTMLInputElement>('[name=code]')?.value ?? ''); if (this.host.own()) this.say('You are in your own imported world. Pick one of the built-in cities first.'); else if (!c) this.say('A group code is 6 letters and numbers.'); else void p.enter(c, false); }
     else if (a === 'leave') void p.leave();
     else if (a === 'city') { this.dlg.close(); this.host.city(); }
-    else if (a === 'start') this.host.start(); else if (a === 'fly') this.host.fly();
+    else if (a === 'start' || a === 'tag') this.host.start(a === 'tag' ? 'tag' : 'race'); else if (a === 'fly') this.host.fly();
     else if (a === 'copy') { const b = this.$('[data-r=copy]'), url = p.link, done = () => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy link'; }, 1800); }; navigator.clipboard?.writeText(url).then(done, () => { prompt('Copy this link', url); }); }
     else if (a === 'share') void send(`Fly with me in Upsyfly. ${p.state.name ? `${p.state.name}, code` : 'Code'} ${p.code}\n${p.link}`);
   }
@@ -51,8 +51,8 @@ export class RoomDialog {
     this.drones(); const log = this.$('.log'); log.innerHTML = p.chat.slice(-6).map(l => `<li><b style="color:${l.color}">${esc(l.name)}</b> ${esc(l.text)}${p.open(l) ? `<button type="button" data-swap="${p.chat.indexOf(l)}">Swap</button>` : ''}</li>`).join('') || '<li class="none">Tap a line to say it to everybody.</li>';
     const f = this.$<HTMLInputElement>('[name=fair]'); f.checked = p.state.fair; f.disabled = !p.isHost || p.state.phase === 'race';
     const b = this.$<HTMLInputElement>('[name=bump]'); b.checked = p.state.bump; b.disabled = !p.isHost; this.$('[data-r=city]').hidden = !p.isHost;
-    const s = this.$<HTMLButtonElement>('[data-r=start]'); s.hidden = !p.isHost; s.disabled = !p.canStart; this.$('[data-r=fly]').hidden = !p.players.get(p.me)?.here;
-    this.$('.hint').textContent = !p.players.get(p.me)?.here ? 'Close this window and press Enter VR. Then press Fly.' : p.state.phase === 'race' ? 'A race is running. Fly around until the next one.' : p.isHost ? p.players.size < 2 ? 'Send the link to a friend. You can fly already.' : '' : '';
+    const s = this.$<HTMLButtonElement>('[data-r=start]'); s.hidden = !p.isHost; s.disabled = !p.canStart; const g = this.$<HTMLButtonElement>('[data-r=tag]'); g.hidden = !p.isHost; g.disabled = !p.canStart; this.$('[data-r=fly]').hidden = !p.players.get(p.me)?.here;
+    this.$('.hint').textContent = !p.players.get(p.me)?.here ? 'Close this window and press Enter VR. Then press Fly.' : p.state.phase === 'race' ? p.state.game === 'tag' ? 'They are playing tag. Fly around until the next round.' : 'A race is running. Fly around until the next one.' : p.isHost ? p.players.size < 2 ? 'Send the link to a friend. Tag and race need two of you.' : '' : '';
   }
   /** Every drone once: yours is lit, the ones others fly carry their name. */
   private drones() {
@@ -62,7 +62,7 @@ export class RoomDialog {
   private name() { return `<label>Your name<input name="name" maxlength="14" autocomplete="off" value="${esc(this.party.name)}"></label>`; }
   private outside() {
     const g = groups(), mine = g.length ? `<h3>Your groups</h3><ul class="mine">${g.map(x => `<li><button type="button" data-g="${x.code}"><b>${esc(x.name || `Group ${x.code}`)}</b><span>${x.who.length ? `with ${esc(x.who.slice(0, 3).join(', '))}${x.who.length > 3 ? ` and ${x.who.length - 3} more` : ''}, ` : ''}${ago(x.at)}</span></button><button type="button" data-f="${x.code}" aria-label="Remove ${esc(x.name || x.code)} from this device">✕</button></li>`).join('')}</ul>` : '';
-    return `<p class="lead">Up to ${MAX} friends in the same city. Look around together, or race. In Paris there are 10 places to find.</p>${mine}${this.name()}
+    return `<p class="lead">Up to ${MAX} friends in the same city. Fly around together, play tag, or race.</p>${mine}${this.name()}
 <div class="two"><div><h3>Make a group</h3><label>Group name<input name="group" maxlength="20" autocomplete="off" placeholder="Friday pilots"></label><button type="button" class="go" data-r="create">Make group</button></div>
 <form><h3>Join a friend</h3><label>Group code<input name="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"></label><button type="submit" class="go">Join</button></form></div>
 <p class="note" role="status" hidden></p><p class="small">Only people with the code can come in. Your devices connect directly to each other where the network allows it, so people in the group can technically see your internet address. Play with people you know.</p>`;
@@ -74,7 +74,7 @@ export class RoomDialog {
 <h3>Your drone</h3><p>One of each. If somebody has the one you want, tap it to offer a swap.</p><div class="dgrid">${DRONES.map((d, i) => `<button type="button" data-d="${i}"><img src="./drones/${d.id}.webp" alt="" width="240" height="150" loading="lazy"><b>${d.name}</b><small></small></button>`).join('')}</div>
 <label class="chk"><input type="checkbox" name="fair"> Even speeds: every drone is about as fast, so the pilot decides</label>
 <div class="set">${this.name()}<span></span></div><div class="set"><div>City <b class="where"></b> <button type="button" data-r="city">Change city</button></div><label class="chk"><input type="checkbox" name="bump"> Drones can bump each other</label></div>
-<div class="end"><button type="button" data-r="leave">Leave</button><p class="hint"></p><button type="button" data-r="start">Start race</button><button type="button" class="go" data-r="fly">Fly together</button></div>`;
+<div class="end"><button type="button" data-r="leave">Leave</button><p class="hint"></p><button type="button" data-r="start">Race</button><button type="button" data-r="tag">Play tag</button><button type="button" class="go" data-r="fly">Fly together</button></div>`;
   }
   private qr(text: string) {
     const box = this.$('.qr'); box.textContent = '';
