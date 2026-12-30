@@ -1,0 +1,41 @@
+/* The academy on a phone. src/touch.css has the sticks and the sheets; here they get the school's look: ink, paper, and one hot colour for what to do now. */
+[data-page=academy].touch #touch button { font: 600 15px Rubik, system-ui, sans-serif; background: rgba(20, 22, 27, .88); border-color: rgba(255, 255, 255, .22); border-radius: 12px; }
+[data-page=academy].touch #touch button.down { background: #3a414e; border-color: #fff; }
+[data-page=academy].touch #touch :is([data-b=fly], [data-b=arm]) { background: #ff4a1c; border-color: #ff4a1c; color: #14161b; font-size: 16px; }
+[data-page=academy].touch #touch :is([data-b=fly], [data-b=arm]).down { background: #ff7a57; }
+[data-page=academy].touch #touch.air [data-b=arm] { background: rgba(20, 22, 27, .88); border-color: rgba(255, 255, 255, .22); color: #fff; }      /* landing is not what you want most in the air */
+[data-page=academy].touch #touch .ring span { font-family: Rubik, system-ui, sans-serif; } [data-page=academy].touch #touch .on .ring { border-color: #ff4a1c; } [data-page=academy].touch #touch .on .knob { background: rgba(255, 74, 28, .7); }
+#touch.academy.walk .zone.right .ring, #touch.academy.walk .pause { display: none; }
+#touch.academy.walk .mids { flex-direction: column; align-items: center; }
+#touch.academy.walk .mids button { max-width: min(320px, 44vw); overflow: hidden; text-overflow: ellipsis; }
+@media (orientation: portrait) { #touch.academy.walk .mids button { max-width: 86vw; } }
+
+/* pause, crash, result */
+[data-page=academy] #sheet { background: rgba(12, 14, 18, .6); color: #14161b; font-family: Rubik, system-ui, sans-serif; }
+[data-page=academy] #sheet .card { background: #fff; border: 0; padding: 20px; } [data-page=academy] #sheet h2 { font-size: 26px; font-weight: 700; letter-spacing: -.01em; } [data-page=academy] #sheet .bad { color: #14161b; }
+[data-page=academy] #sheet p { color: #5b6470; font-size: 15px; } [data-page=academy] #sheet dl div { border-color: #e3e7ec; } [data-page=academy] #sheet dt { color: #5b6470; } [data-page=academy] #sheet dd { font: 600 15px Rubik, system-ui, sans-serif; color: #14161b; }
+[data-page=academy] #sheet button { background: #eceff3; border: 0; color: #14161b; font: 600 16px Rubik, system-ui, sans-serif; padding: 0 14px; } [data-page=academy] #sheet button.first { background: #ff4a1c; color: #14161b; } [data-page=academy] #sheet button.sel { outline-color: #1746c4; }
+[data-page=academy] #sheet .info img { display: block; width: 100%; max-height: 34vh; object-fit: cover; border-radius: 10px; margin-bottom: 12px; }
+
+/* the start page */
+#part { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(20, 22, 27, .12); font-size: 16px; line-height: 1.4; } #part b { font-weight: 700; }
+[data-page=academy].touch .thumbs .row { grid-template-columns: 112px minmax(0, 1fr); font-size: 16px; } .thumbs b { font-weight: 600; }
+[data-page=academy].touch #menu { padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+[data-page=academy].touch summary { min-height: 44px; } [data-page=academy].touch .note a { display: inline-block; padding: 10px 0; }
+
+/* the missions */
+#missions { position: fixed; inset: 0; z-index: 7; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; background: #fff; color: #14161b; font: 500 15px/1.35 Rubik, system-ui, sans-serif; }
+#missions .page { max-width: 1100px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+#missions header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: max(10px, env(safe-area-inset-top)) 0 10px; background: #fff; }
+#missions h2 { margin: 0; font-size: 28px; line-height: 1.1; letter-spacing: -.02em; } #missions h3 { margin: 0 0 12px; font-size: 19px; }
+#missions button { font: 600 15px Rubik, system-ui, sans-serif; color: #14161b; border: 0; border-radius: 12px; background: #eceff3; min-height: 46px; padding: 0 16px; }
+#missions button:active { background: #cfd5dd; } #missions button:focus-visible { outline: 3px solid #1746c4; outline-offset: 2px; }
+#missions .part { margin: 0 0 16px; color: #3f4753; } #missions .part b { color: #14161b; }
+#missions .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; }
+#missions .m { border-radius: 16px; background: #eceff3; overflow: hidden; } #missions .m.next { background: #ff4a1c; }
+#missions .m > button { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 0; width: 100%; min-height: 104px; padding: 0; border-radius: 0; text-align: left; background: none; } #missions .m > button:active { background: rgba(20, 22, 27, .1); }
+#missions .m img { width: 116px; height: 100%; min-height: 104px; object-fit: cover; display: block; } #missions .m span { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 10px 14px; }
+#missions .m b { font-size: 18px; font-weight: 700; line-height: 1.15; } #missions i { font-style: normal; font-weight: 500; font-size: 14px; line-height: 1.3; } #missions em { font-style: normal; font-weight: 600; font-size: 14px; }
+#missions .rooms { display: flex; gap: 8px; overflow-x: auto; padding: 10px 12px 12px; scrollbar-width: none; touch-action: pan-x pan-y; } #missions .rooms::-webkit-scrollbar { display: none; } #missions .rooms button { flex: none; min-height: 44px; padding: 0 14px; background: #fff; }
+#missions .full { margin-top: 28px; padding: 18px; border-radius: 16px; background: #14161b; color: #fff; } #missions .full ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+#missions .full li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; } #missions .full img { width: 64px; height: 52px; object-fit: cover; border-radius: 8px; filter: grayscale(1); opacity: .75; } #missions .full span { display: grid; gap: 2px; } #missions .full i { color: #c9cfd8; } #missions .full p { margin: 16px 0 12px; } #missions .full button { background: #fff; }

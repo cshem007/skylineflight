@@ -1,12 +1,17 @@
 import * as THREE from 'three';
+import { isTouch } from '../touch';
 
 // The Quest 3 and the Quest 3S run the same school as a PC with a phone's memory. What is lighter for them is decided here:
 // smaller pictures, no lamp reflections, smaller screens, and no hidden page behind the headset picture.
 // It also writes down how far the game got. A crash takes the whole page away, so the next start tells where the last one stopped.
 
 export const headset = /OculusBrowser|Quest/i.test(navigator.userAgent) || new URLSearchParams(location.search).has('lite');
+/** A phone or a tablet: thumb sticks and some of the missions (src/academy/phone). */
+export const phone = isTouch && !headset;
+/** Runs the lighter school. */
+export const lite = headset || phone;
 /** Canvas pixels of a screen in the school, as a part of what a PC gets. */
-export const screenScale = headset ? 0.75 : 1;
+export const screenScale = lite ? 0.75 : 1;
 /** The longest side of a picture on a wall or a floor. */
 const LONGEST = 1280;
 
@@ -38,8 +43,8 @@ export async function warm(r: THREE.WebGLRenderer, scene: THREE.Object3D, on: (k
 /* ---------- how far it got ---------- */
 interface Trace { step: string; since: number; at: number; seen: string; open: boolean }
 const KEY = 'academy:trace', read = (): Trace | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') as Trace | null; } catch { return null; } };
-const before = headset ? read() : null; let failed = false, now: Trace = { step: 'opening the page', since: Date.now(), at: Date.now(), seen: '', open: true };
-const save = () => { if (headset) try { now.at = Date.now(); localStorage.setItem(KEY, JSON.stringify(now)); } catch { /* storage is full or off: the game does not need it */ } };
+const before = lite ? read() : null; let failed = false, now: Trace = { step: 'opening the page', since: Date.now(), at: Date.now(), seen: '', open: true };
+const save = () => { if (lite) try { now.at = Date.now(); localStorage.setItem(KEY, JSON.stringify(now)); } catch { /* storage is full or off: the game does not need it */ } };
 export const trace = {
   /** Where the last visit stopped by itself, or null when it was closed the normal way. */
   crashed: before?.open ? `${before.step}${before.seen ? `, ${before.seen}` : ''}, after ${Math.max(0, Math.round((before.at - before.since) / 1000))} s` : null,
@@ -51,4 +56,6 @@ export const trace = {
   /** The page is closed or put aside on purpose. */
   close() { now.open = failed; save(); }
 };
-if (headset) { save(); addEventListener('pagehide', () => trace.close()); }
+if (lite) { save(); addEventListener('pagehide', () => trace.close()); }
+// a phone throws away pages in the background without a word: that is not a crash
+if (phone) document.addEventListener('visibilitychange', () => { if (document.hidden) trace.close(); else { now.open = true; save(); } });

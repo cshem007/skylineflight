@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Kind } from '../missions/room';
 import { dark } from '../building/dark';
-import { headset } from '../headset';
+import { lite } from '../headset';
 
 // The whiteboard of a room, written with markers: what you do here, a sketch of it, how to win, your best result.
 // Only the ink is drawn (the board itself is part of the school), so it catches the same light and reflections.
@@ -15,7 +15,7 @@ const HOW: Record<Kind, [string, string, string]> = {
   build: ['Two posts first', 'Then the long block on top', 'Let go only when it is still'], code: ['Put the blocks in order', 'Run it and watch the drone', 'Change one thing, try again'],
   bench: ['Motors go on the arms', 'Two props turn left, two right', 'The battery goes in last']
 };
-const W = 1408, K = headset ? 0.625 : 1;
+const W = 1408, K = lite ? 0.625 : 1;
 export class RoomBoard {
   mesh: THREE.Mesh; private c = document.createElement('canvas'); private tex: THREE.CanvasTexture; private last = ''; private H: number;
   /** at: the middle of the board, yaw: the way it looks, w and h in metres. */
