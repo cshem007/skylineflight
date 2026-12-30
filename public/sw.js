@@ -12,7 +12,7 @@ async function keep(u, r) {
 self.addEventListener('fetch', e => {
   const q = e.request, u = new URL(q.url); if (q.method !== 'GET' || q.headers.has('range') || (u.origin !== location.origin && !font(u)) || u.pathname.endsWith('.apk')) return;
   e.respondWith((async () => {
-    const old = () => caches.open(BOX).then(b => b.match(bare(u)));
+    const old = () => caches.open(BOX).then(async b => await b.match(bare(u)) || b.match(bare(u).replace(/(index)?\.html$/, '')));      // Cloudflare serves plane.html as /plane
     if (named(u) || font(u)) { const o = await old(); if (o) return o; }
     try { const r = await fetch(q); const c = r.clone(); e.waitUntil(keep(u, c).catch(() => {})); return r; }
     catch (err) { const o = await old(); if (o) return o; throw err; }

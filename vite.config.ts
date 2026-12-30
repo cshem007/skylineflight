@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
-// Relative base so the build works on GitHub Pages under /<repo>/
+const move = readFileSync(new URL('./src/move.js', import.meta.url), 'utf8');
+
+// Relative base so the same build works on upsyfly.pages.dev and on the old address, GitHub Pages under /<repo>/
 export default defineConfig({
   base: './',
+  plugins: [{ name: 'move', transformIndexHtml: (_, c) => /^\/(index|plane|vr|stories)\.html$/.test(c.path) ? [{ tag: 'script', children: move, injectTo: 'head-prepend' }] : [] }],
   build: {
     target: 'es2022', chunkSizeWarningLimit: 4000,
     // the pages: the city sim (index.html), the VR flight desk (vr.html), the Drone Academy (academy.html), its school version on trial with its teacher's page (pilot/), the airplane (plane.html) and the flight stories (stories.html)

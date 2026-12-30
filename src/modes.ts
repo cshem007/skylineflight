@@ -1,7 +1,7 @@
 // Three ways to use the simulator. One small card row, the same on every page.
 export type Mode = 'screen' | 'quest' | 'main';
 export const asked = new URLSearchParams(location.search).get('mode');
-const onQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), PLANE = /plane\.html$/.test(location.pathname);
+const onQuest = /OculusBrowser|Quest/i.test(navigator.userAgent), PLANE = /plane(\.html)?$/.test(location.pathname);
 export const mode: Mode = asked === 'screen' ? 'screen' : asked === 'quest' || onQuest || document.body.dataset.page === 'desk' ? (PLANE ? 'main' : 'quest') : 'screen';
 const LIST: { id: Mode; name: string; text: string; url: string }[] = [
   { id: 'screen', name: 'Regular', text: 'Drones and the airplane on this screen', url: PLANE ? './plane.html?mode=screen' : './?mode=screen' },

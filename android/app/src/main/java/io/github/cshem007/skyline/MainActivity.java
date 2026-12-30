@@ -34,7 +34,7 @@ import java.io.OutputStream;
 
 /** The simulator, full screen, from our own site (so it is always the newest one), plus the USB port a web page cannot open. */
 public class MainActivity extends Activity {
-    static final String HOST = "cshem007.github.io", HOME = "https://" + HOST + "/skylineflight/";
+    static final String HOST = "upsyfly.pages.dev", HOME = "https://" + HOST + "/", OLD_HOST = "cshem007.github.io", OLD = "https://" + OLD_HOST + "/skylineflight/";
     private WebView web;
     private View lost;
     private Remote remote;
@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
     private final Runnable again = this::load;      // no internet: try again by itself, the message stays until a page really arrives
 
     /** Only our own pages run inside the app, because they can use the USB port. Everything else opens in the browser. */
-    static boolean ours(Uri u) { return "https".equals(u.getScheme()) && HOST.equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith("/skylineflight"); }
+    static boolean ours(Uri u) { return "https".equals(u.getScheme()) && (HOST.equals(u.getHost()) || OLD_HOST.equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith("/skylineflight/")); }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -69,7 +69,11 @@ public class MainActivity extends Activity {
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) { failed = true; lost.setVisibility(View.VISIBLE); web.removeCallbacks(again); web.postDelayed(again, 4000); } }
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { failed = false; remote.stop(); }      // the old page is gone, so is its line
-            @Override public void onPageFinished(WebView v, String url) { if (!failed) lost.setVisibility(View.GONE); }
+            @Override public void onPageFinished(WebView v, String url) {
+                if (failed) return;
+                lost.setVisibility(View.GONE);
+                if (url.startsWith(HOME)) getPreferences(MODE_PRIVATE).edit().putBoolean("moved", true).apply();
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {      // "your own world"
@@ -88,7 +92,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         immersive();
         if (tooOld(s.getUserAgentString())) { ((TextView) lost.findViewWithTag("text")).setText(R.string.old); lost.setVisibility(View.VISIBLE); return; }
-        if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+        if (state == null || web.restoreState(state) == null) web.loadUrl(start());
     }
 
     /** The simulator is written for browsers from 2021 on; an older one would show the loading bar forever. */
@@ -120,7 +124,13 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private void load() { web.removeCallbacks(again); if (web.getUrl() == null) web.loadUrl(HOME); else web.reload(); }
+    private void load() { web.removeCallbacks(again); if (web.getUrl() == null) web.loadUrl(start()); else web.reload(); }
+
+    /** Until 1.5 the app lived on the old address. After the update it starts there once: that page brings the saved progress to the new one. */
+    private String start() {
+        if (getPreferences(MODE_PRIVATE).getBoolean("moved", false)) return HOME;
+        try { android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0); return p.firstInstallTime == p.lastUpdateTime ? HOME : OLD; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return HOME; }
+    }
 
     private void outside(Uri u) {
         if (!"https".equals(u.getScheme())) return;
@@ -158,6 +168,8 @@ public class MainActivity extends Activity {
 
     /** Small things a page inside an app cannot do by itself. */
     class Phone {
+        /** Tells the old address that this app also works on the new one (src/move.js). */
+        @JavascriptInterface public boolean moves() { return true; }
         /** A photo from the drone's camera, into the phone's own gallery (Pictures/Upsyfly). Android 10 and up need no permission for it. */
         @JavascriptInterface public boolean save(String name, String b64) {
             if (Build.VERSION.SDK_INT < 29 || !name.matches("[a-z0-9-]{1,60}\\.jpg") || b64.length() > 20_000_000) return false;

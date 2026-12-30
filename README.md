@@ -13,7 +13,7 @@ Paris, London, Rome, Berlin, Washington, Tokyo, Cairo, Nairobi, Brasília and Th
 
 ## Fly it
 
-Open the GitHub Pages link in the Quest browser or on a PC. The app detects the device:
+Open **https://upsyfly.pages.dev** in the Quest browser, on a phone or on a PC. The app detects the device:
 
 - **Quest:** pick a drone, press **Enter VR**. You get a fixed FPV goggles screen in front of you. Squeeze both grips to recenter it.
 - **Laptop / PC:** the hangar screen opens by itself: drone in the middle, missions on the left, route map and flight options on the right, **Enter** to launch. Plug in a gamepad any time; it switches automatically.
@@ -223,7 +223,7 @@ npm install
 npm run dev
 ```
 
-Pushing to `main` builds and deploys to GitHub Pages (`.github/workflows/deploy.yml`).
+Pushing to `main` builds and deploys to Cloudflare Pages (https://upsyfly.pages.dev, project `upsyfly`) and to the old address on GitHub Pages (`.github/workflows/deploy.yml`). The old address sends people to the new one with their progress (`src/move.js`); the school pages (`academy.html`, `pilot/`) still work on both.
 
 ## Assets
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Used by .github/workflows/app-test.yml, on a running emulator. It uses the live site, so first wait until this very app is published there.
 P=io.github.cshem007.skyline
-for i in $(seq 1 30); do curl -fsS https://cshem007.github.io/skylineflight/app/skyline.apk -o /tmp/live.apk && cmp -s /tmp/live.apk public/app/skyline.apk && break; sleep 10; done
+for i in $(seq 1 40); do curl -fsS https://upsyfly.pages.dev/app/skyline.apk -o /tmp/live.apk && cmp -s /tmp/live.apk public/app/skyline.apk && break; sleep 10; done
 cmp /tmp/live.apk public/app/skyline.apk || exit 1
 adb install public/app/skyline.apk || exit 1
 # first without internet: the app must say so, and go on by itself when the internet is back
@@ -22,4 +22,12 @@ adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -n $P/.MainAc
 if adb logcat -d -s AndroidRuntime:E | grep -q "$P"; then echo CRASHED; exit 1; fi
 echo "$seen" | grep -qE "First flight|too old" || { echo "NO HOME SCREEN"; exit 1; }
 echo "$seen" | grep -q "too old" || adb logcat -d -s SkylineUsb:I | grep -q "ways" || { echo "NO USB BRIDGE"; exit 1; }
+echo "$seen" | grep -q "too old" && { echo "APP OK"; exit 0; }
+# the update from 1.5, which lived on the old address: the new app must end up on the new address by itself
+adb uninstall $P; curl -fsSL https://raw.githubusercontent.com/cshem007/skylineflight/5ff82ad33d6201c6a223c65a2ef632bb7d97e45a/public/app/skyline.apk -o /tmp/v15.apk || exit 1
+adb install /tmp/v15.apk && adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 40; adb shell am force-stop $P; sleep 2
+adb logcat -c; adb install -r public/app/skyline.apk || exit 1
+adb shell am start -W -n $P/.MainActivity >/dev/null
+for i in $(seq 1 15); do sleep 6; moved=$(adb logcat -d -s SkylineWeb:I | grep -o "moved here with .*"); [ -n "$moved" ] && break; done
+echo "--- after the update: ${moved:-NOT MOVED}"; [ -n "$moved" ] || exit 1
 echo "APP OK"
