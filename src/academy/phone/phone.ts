@@ -55,7 +55,7 @@ export class Phone {
 <div class="ctitle">Flying</div><div class="row"><b>Left thumb</b><span>up, down, turn</span></div><div class="row"><b>Right thumb</b><span>forward, back, sideways</span></div></div>`;
   }
   /** From the tap on Start: browsers allow full screen only then. */
-  begin() { goFullscreen(); this.open(); }
+  begin() { goFullscreen(); }
 
   get listOpen() { return !this.list.hidden; }
   close() { this.list.hidden = true; }

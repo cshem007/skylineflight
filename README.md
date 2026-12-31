@@ -185,6 +185,7 @@ A second page, `academy.html`, next to the city sim: an indoor FPV school you wa
 What works now (Stage 1 groundwork, on a placeholder building until the real model arrives):
 
 - **Walking:** WASD + mouse (click to capture), Shift to run, stairs, collisions. Quest: point a stick forward to aim a teleport arc, release to jump; right stick left/right turns 30°.
+- **Start:** you stand in the home room (room 6), facing its whiteboard, on every device. No list opens by itself.
 - **Whiteboard** in the home room, and the same screen as a **tablet** anywhere (M, or Y on Quest): time and date, building map with floor tabs (click a room to go to its door), profile (missions, current task, drone in your bag, start mode, notes).
 - **Phone, computer or Quest** (`src/device.ts`): every page recognises the device by itself, also phones that claim to have a mouse or ask for the desktop site. The Academy's start page says which version you got; a tablet or a laptop with a touch screen can switch (`?device=phone`, `computer` or `auto`). Test: `node tools/academy/test/device.mjs`.
 - **On a phone** (`src/academy/phone/`): 7 of the 11 missions, the ones two thumbs can fly: learn to fly, rings, trivia, the impressive shot, delivery, rescue, lasers. The start page and the missions list say that it is not the whole version, and name what is missing (`missions.ts` decides). Uses the light version made for the Quest. Test with fingers: `node tools/academy/test/rooms.mjs --touch learn fly trivia lasers rescue shot delivery phone`. Not tested on a real phone yet.

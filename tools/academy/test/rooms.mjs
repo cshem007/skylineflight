@@ -1,5 +1,5 @@
 // Goes into every room of the school the way a player does, and flies there. Needs playwright and a running dev server.
-//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|next|choose|code|codebad|bench ...] [url]        default: all, a few at a time
+//   node tools/academy/test/rooms.mjs [walk|fly|enter|shut|lasers|trivia|rescue|shot|delivery|sort|build|learn|next|choose|start|code|codebad|bench ...] [url]        default: all, a few at a time
 // walk   on foot from the home room, W held down, doors in their starting state, along the floor arrows, through the stairs
 // fly    every room's ring course, by an autopilot on the sticks (Normal mode, the ring size of a new player)
 // enter  the drone flies from the hall through each room's door
@@ -12,6 +12,7 @@
 // --touch  the same missions on an emulated phone, flown with two fingers on the glass by a pilot who sees late and is not exact:
 //          node tools/academy/test/rooms.mjs --touch learn fly trivia lasers rescue shot delivery phone
 // phone  (needs --touch) the start page, the list, every button and sheet of the phone version, and walking with the thumbs
+// start  you begin in room 6, in front of its whiteboard, with no list or menu open (also with --touch, both ways up)
 // shut   doors that were not scanned: they stay shut, carry a sign, and pressing E says why; the elevator goes both ways
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -24,9 +25,9 @@ async function open(width = 160, height = 90) {
   await p.goto(url); await p.waitForFunction(() => !document.getElementById('start').hidden, null, { timeout: 90000 }); await p.focus('#enter'); await p.keyboard.press('Enter'); await p.waitForFunction(() => __academy.state === 'walk'); return p;
 }
 /** A small phone held sideways. The picture is drawn small, so the test keeps up with real time. */
-async function openPhone(size = { width: 568, height: 320 }, list = false) {
+async function openPhone(size = { width: 568, height: 320 }) {
   const c = await browser.newContext({ ...devices['Pixel 7'], viewport: size, screen: size, deviceScaleFactor: 1 }), p = await c.newPage(); p.on('pageerror', e => check('page error', false, e.message)); p.cdp = await c.newCDPSession(p);
-  await p.goto(url); await p.waitForFunction(() => !document.getElementById('start').hidden, null, { timeout: 90000 }); await p.tap('#enter'); await p.waitForTimeout(500); if (!list) { await p.tap('[data-x]'); await p.waitForFunction(() => __academy.state === 'walk'); } return p;
+  await p.goto(url); await p.waitForFunction(() => !document.getElementById('start').hidden, null, { timeout: 90000 }); await p.tap('#enter'); await p.waitForFunction(() => __academy.state === 'walk'); await p.waitForTimeout(500); return p;
 }
 /** Two thumbs that do what window.thumbs says, as real touches: they land, slide and lift. */
 function fingers(p) {
@@ -191,8 +192,19 @@ const tests = {
     await off('battery'); await off('top'); await click("b.parts.find(q=>q.t==='fc')"); for (let i = 0; i < 4 && await p.evaluate(() => __academy.bench.held?.turn); i++) { await p.keyboard.press('KeyR'); await p.waitForTimeout(80); } await click("b.spotsOf('fc')[0]"); await fits('top', 0); await fits('battery', 0, 4); await test('fly', /It flies, after 5/);
     const c = await p.evaluate(() => __academy.profile().courses['room2:bench']); check('bench: it is saved', c?.completed === 1 && /\d:\d\d/.test(c.text), JSON.stringify(c)); await p.keyboard.press('Escape'); await p.waitForTimeout(100); check('bench: Esc goes back to walking', await p.evaluate(() => __academy.state === 'walk' && !__academy.bench.active));
   }
+  ,async start() {
+    for (const [n, open1] of touch ? [['phone, sideways', () => openPhone()], ['phone, upright', () => openPhone({ width: 412, height: 839 })]] : [['computer', () => open(640, 360)]]) {
+      const p = await open1(), r = await p.evaluate(() => {
+        const a = __academy, V = a.THREE.Vector3, w = a.manifest.spaces.find(s => s.id === 'room6').whiteboard, c = a.cam, eye = c.getWorldPosition(new V()), mid = new V(w.x, 3.57 + w.y, w.z), to = mid.clone().sub(eye), far = to.length();
+        const side = [-1, 1].map(k => new V(w.x, mid.y, w.z + k * w.width / 2).project(c)).map(q => q.z < 1 ? +Math.abs(q.x).toFixed(2) : 9), list = document.getElementById('missions');
+        return { room: a.space(), state: a.state, off: +(c.getWorldDirection(new V()).angleTo(to) * 180 / Math.PI).toFixed(1), side, clear: a.phys.ray(eye, to.normalize(), far) > far - 0.15, list: !!list && !list.hidden };
+      });
+      check(`start: ${n}: room 6, facing the whiteboard, all of it in the picture`, r.room === 'room6' && r.off < 5 && r.side.every(q => q <= 1) && r.clear, JSON.stringify(r)); check(`start: ${n}: no list or menu is open`, r.state === 'walk' && !r.list); await p.close();
+    }
+  }
   ,async phone() {
-    if (!touch) return; const p = await openPhone(undefined, true), st = () => p.evaluate(() => __academy.state), hold = async (x, y, dx, dy, ms) => { const send = (type, touchPoints) => p.cdp.send('Input.dispatchTouchEvent', { type, touchPoints }); await send('touchStart', [{ x, y, id: 0 }]); await send('touchMove', [{ x: x + dx / 2, y: y + dy / 2, id: 0 }]); await send('touchMove', [{ x: x + dx, y: y + dy, id: 0 }]); await p.waitForTimeout(ms); await send('touchEnd', []); };
+    if (!touch) return; const p = await openPhone(), st = () => p.evaluate(() => __academy.state), hold = async (x, y, dx, dy, ms) => { const send = (type, touchPoints) => p.cdp.send('Input.dispatchTouchEvent', { type, touchPoints }); await send('touchStart', [{ x, y, id: 0 }]); await send('touchMove', [{ x: x + dx / 2, y: y + dy / 2, id: 0 }]); await send('touchMove', [{ x: x + dx, y: y + dy, id: 0 }]); await p.waitForTimeout(ms); await send('touchEnd', []); };
+    await p.tap('[data-b=list]'); await p.waitForSelector('#missions:visible'); await p.waitForTimeout(400);
     const note = await p.evaluate(() => [document.querySelector('#part').textContent, document.querySelector('#missions .part').textContent, document.querySelector('#missions .full').textContent]); check('phone: it says that this is a part, twice, and what is missing', note.slice(0, 2).every(t => /7 of the 11 missions/.test(t)) && ['Pick and place', 'Build with the drone', 'Code a drone', 'Build a drone'].every(t => note[2].includes(t)), JSON.stringify(note.slice(0, 1)));
     const cards = await p.$$eval('#missions .mc > button', l => l.map(b => b.dataset.k)); check('phone: seven missions to tap', cards.length === 7, cards.join(' ')); check('phone: every mission has its picture', await p.evaluate(async () => { const l = [...document.querySelectorAll('#missions img')]; for (const i of l) { i.loading = 'eager'; await i.decode().catch(() => {}); } return l.every(i => i.naturalWidth > 0); }));
     check('phone: nothing wider than the screen', await p.evaluate(() => document.getElementById('missions').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
