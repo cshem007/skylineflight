@@ -40,20 +40,26 @@ export const OPTIONS: Option<unknown>[] = [
 class Settings {
   v: SettingsValues = { ...DEFAULTS };
   private subs: (() => void)[] = [];
+  private own: { weather?: string } = {};
   constructor() {
-    try { const raw = localStorage.getItem('skyline.settings'); if (raw) this.v = { ...DEFAULTS, ...JSON.parse(raw) }; else this.v.easy = !localStorage.getItem('skyline.logbook'); } catch { /* no storage: defaults */ }
+    try { const raw = localStorage.getItem('skyline.settings'); if (raw) this.v = { ...DEFAULTS, ...JSON.parse(raw) }; else { this.v.easy = !localStorage.getItem('skyline.logbook'); this.save('easy'); } }      // written down at once: on the second visit there is a logbook, and Easy must not switch itself off
+    catch { /* no storage: defaults */ }
   }
+  /** Only this one value: another open tab may have changed the others. */
+  private save(key: keyof SettingsValues) { if (key === 'weather') this.own = {}; try { localStorage.setItem('skyline.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('skyline.settings') ?? '{}'), [key]: this.v[key] })); } catch { /* no storage */ } }
+  /** The weather of a friend's room, for as long as you are in it. Yours stays saved. */
+  borrowWeather(w: string | null) { const was = this.v.weather; if (w) { this.own.weather ??= was; this.v.weather = w; } else if (this.own.weather) { this.v.weather = this.own.weather; this.own = {}; } if (this.v.weather !== was) this.subs.forEach(f => f()); }
   name(o: Option<unknown>) { const i = o.choices.indexOf(this.v[o.key] as never); return o.names[Math.max(0, i)]; }
   step(o: Option<unknown>, dir: 1 | -1) {
     const i = Math.max(0, o.choices.indexOf(this.v[o.key] as never)), n = o.choices.length;
     (this.v as unknown as Record<string, unknown>)[o.key] = o.choices[(i + dir + n) % n];
-    try { localStorage.setItem('skyline.settings', JSON.stringify(this.v)); } catch { /* ignore */ }
+    this.save(o.key);
     this.subs.forEach(f => f());
   }
   /** Set a value directly (used by the home screens). */
   set<K extends keyof SettingsValues>(key: K, value: SettingsValues[K]) {
     this.v[key] = value;
-    try { localStorage.setItem('skyline.settings', JSON.stringify(this.v)); } catch { /* ignore */ }
+    this.save(key);
     this.subs.forEach(f => f());
   }
   onChange(f: () => void) { this.subs.push(f); }

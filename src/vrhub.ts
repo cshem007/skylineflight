@@ -24,7 +24,7 @@ export interface VrHost {
 export interface Brief { mission: string; objectives: string[]; ready: boolean }
 type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief' | 'room';
 /** Where Back goes. */
-const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu', options: 'menu', map: 'menu' };
+const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu', map: 'menu' };
 interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
 
 const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;
@@ -178,7 +178,7 @@ export class VrHub {
     this.T(d.name, C, 616, 78, INK, 'center', 700, SANS, 780); this.T(d.line ?? d.cls, C, 668, 32, SOFT, 'center', 400, SANS, 780);
     for (const [k, x, n] of [[-1, X, 'left'], [1, X + RW - 120, 'right']] as const) { this.btn('', x, 546, 120, 120, () => this.turn(k)); this.pic(icon(n, 96), x + 26, 572, 68, INK); }
     if (isNew()) { const w = (RW - 20) / 2, two = (x: number, a: string, b: string, go: boolean, on: () => void) => { this.btn('', x, 704, w, 176, on, { go }); this.T(a, x + w / 2, 792, 56, go ? '#1A1000' : INK, 'center', 700, SANS, w - 30); this.T(b, x + w / 2, 846, 32, go ? '#1A1000' : SOFT, 'center', 500, SANS, w - 30); }; two(X, 'First flight', 'Learn it in one minute', true, () => this.fly()); two(X + w + 20, 'Just explore', 'Easy, no lesson', false, () => { settings.set('easy', true); learned(); this.play(0); }); }
-    else { this.btn('', X, 704, RW, 176, () => this.fly(), { go: true }); this.T('Fly', C, 792, 72, '#1A1000', 'center', 700); this.T(flyLine(s.droneIdx), C, 846, 32, '#1A1000', 'center', 500, SANS, RW - 60); }
+    else { const fw = RW - 240, fc = X + fw / 2; this.btn('', X, 704, fw, 176, () => this.fly(), { go: true }); this.T('Fly', fc, 792, 72, '#1A1000', 'center', 700); this.T(flyLine(s.droneIdx), fc, 846, 32, '#1A1000', 'center', 500, SANS, fw - 50); this.btn('', X + RW - 220, 704, 220, 176, () => this.go('options')); this.pic(icon('options', 96), X + RW - 142, 728, 64, INK); this.T('Options', X + RW - 110, 846, 34, INK, 'center'); }
     const w = (RW - 40) / 3, tile = (i: number, ic: string, name: string, on: () => void, lit = false) => { const x = X + i * (w + 20); this.btn('', x, 904, w, 130, on, { on: lit }); this.g.font = `700 40px ${SANS}`; const tw = Math.min(w - 120, this.g.measureText(name).width), a = x + (w - tw - 80) / 2; this.pic(icon(ic, 96), a, 939, 60); this.T(name, a + 80, 983, 40, INK, 'left', 700, SANS, w - 120); };
     tile(0, 'drone', 'Learn', () => this.learn()); if (rc) tile(1, 'race', rc.name, () => this.go('room'), !!rc.start); else tile(1, 'tag', 'Tag', () => this.host.tag()); tile(2, 'missions', 'Missions', () => this.missions());
   }
@@ -218,9 +218,9 @@ export class VrHub {
   private menu_() {
     const w = 942, h = 214, r = rank();
     const at = (i: number, ic: string, a: string, b: string, on: () => void) => this.card(ic, a, b, i % 2 ? 1050 : 56, 180 + Math.floor(i / 2) * 240, w, h, on);
-    at(0, 'options', 'Flight options', 'View, flight mode, weather', () => this.go('options')); at(1, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
-    at(2, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(3, 'route', 'Plan a route', 'Points on the map', () => this.map());
-    at(4, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(5, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
+    at(0, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
+    at(1, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(2, 'route', 'Plan a route', 'Points on the map', () => this.map());
+    at(3, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(4, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
     this.T('Cities, controller and rooms with friends are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);
   }
   private settings_() {

@@ -127,9 +127,17 @@ export class World {
   /** Real cities: tree crowns are solid too. Added after the ground map, so streets under trees still count as open. */
   /** You never start with your head in a tree. */
   private clearHome(c: BuiltCity) { const done = new Set<THREE.BufferAttribute>(); c.group.traverse(o => { const m = o as THREE.InstancedMesh; if (o.name !== 'trees' || !m.isInstancedMesh || done.has(m.instanceMatrix)) return; done.add(m.instanceMatrix); const a = m.instanceMatrix.array; for (let i = 0; i < a.length; i += 16) if (Math.hypot(a[i + 12] - this.home.x, a[i + 14] - this.home.z) < CLEAR) for (let k = 0; k < 11; k++) a[i + k] = 0; m.instanceMatrix.needsUpdate = true; }); }
+  private woods: RAPIER.Collider | null = null;
+  /** Was it a tree that the drone just flew into? */
+  isTree(from: THREE.Vector3, vel: THREE.Vector3, r: number) { const l = vel.length(); if (!this.woods || l < 0.1) return false; const h = this.physics.castShape(from, { x: 0, y: 0, z: 0, w: 1 }, { x: vel.x / l, y: vel.y / l, z: vel.z / l }, new RAPIER.Ball(r), 0.05, 0.6, true, undefined, undefined, undefined, this.body); return h?.collider.handle === this.woods.handle; }
   private treeBlobs(c: BuiltCity) {
-    const v: number[] = [], ix: number[] = [], t = c.trees; for (let i = 0; i < t.length; i += 2) { const x = t[i] / 10, z = t[i + 1] / 10; if (Math.max(Math.abs(x), Math.abs(z)) > c.half || Math.hypot(x - this.home.x, z - this.home.z) < CLEAR) continue; const y = c.base(x, z), o = v.length / 3; v.push(x, y + 2.6, z, x + 2, y + 5.5, z, x, y + 5.5, z + 2, x - 2, y + 5.5, z, x, y + 5.5, z - 2, x, y + 8.4, z); for (const [a, b] of [[1, 2], [2, 3], [3, 4], [4, 1]]) ix.push(o, o + a, o + b, o + 5, o + b, o + a); }
-    if (ix.length) this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(ix)).setFriction(0.8).setRestitution(0.05));
+    // exactly the trees on the screen, as big as they look: Quest and phones draw fewer of them, and a tree nobody sees must not stop a drone
+    const v: number[] = [], ix: number[] = [], t = c.crowns;
+    for (let i = 0; i < t.length; i += 5) {
+      const x = t[i], z = t[i + 2], w = 2.2 * t[i + 3], y = t[i + 1] + 5.6 * t[i + 4], h = 2.8 * t[i + 4], o = v.length / 3; if (Math.max(Math.abs(x), Math.abs(z)) > c.half || Math.hypot(x - this.home.x, z - this.home.z) < CLEAR) continue;
+      v.push(x, y - h, z, x + w, y, z, x, y, z + w, x - w, y, z, x, y, z - w, x, y + h, z); for (const [a, b] of [[1, 2], [2, 3], [3, 4], [4, 1]]) ix.push(o, o + a, o + b, o + 5, o + b, o + a);
+    }
+    if (ix.length) this.woods = this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(ix)).setFriction(0.8).setRestitution(0.05));
   }
   /** The skyline beyond the playable city: a ring of distant towers so the world does not end in a black void. Visual only. */
   private buildFarCity() {

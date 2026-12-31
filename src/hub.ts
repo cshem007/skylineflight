@@ -71,7 +71,7 @@ export const startModeOf = (droneIdx: number) => { const d = DRONES[droneIdx]; i
 export const startModes = (droneIdx: number) => [EASY, ...DRONES[droneIdx].modes.filter(m => m.id !== 'C')];
 export function setStartMode(id: string) { settings.set('easy', id === 'E'); if (id !== 'E') settings.set('startMode', id as 'N'); }
 /** What the big button will do, in small print. */
-export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `${startModeOf(droneIdx).name} mode, ${w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()} sky`; };
+export const flyLine = (droneIdx: number) => { const w = OPTIONS.find(o => o.key === 'weather')!; return `${startModeOf(droneIdx).name} mode, ${settings.v.weather === 'clear' ? 'clear sky' : w.names[(w.choices as unknown[]).indexOf(settings.v.weather)].toLowerCase()}`; };
 
 export class Hub {
   el = document.createElement('div');
@@ -88,7 +88,7 @@ export class Hub {
 <header><div class="logo">${mark(34)}<b>Upsyfly</b></div><nav><button type="button" class="vrbtn" data-a="vr" hidden>${icon('headset', 20)}Enter VR</button><button type="button" class="citychip" data-a="city">${icon('pin', 20)}<span></span></button><button type="button" data-a="menu" aria-label="Menu">${icon('menu', 20)}<span>Menu</span></button></nav></header>
 <div class="stage" title="Drag to turn the drone"></div>
 <section class="drone"><button type="button" data-a="prev" aria-label="Previous drone">${icon('left', 26)}</button><div class="who" aria-live="polite"></div><button type="button" data-a="next" aria-label="Next drone">${icon('right', 26)}</button></section>
-<section class="go"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><p class="first"></p>
+<section class="go"><button type="button" class="launch" data-a="launch"><b>Fly</b><span></span></button><button type="button" class="optline" data-a="options" aria-label="Flight options">${icon('options', 20)}<span></span><b>Change</b></button><p class="first"></p>
 <div class="tiles">${tile('learn-page', 'drone', 'Learn')}${host.race ? tile('race', 'race', 'Friends') : ''}${tile('missions', 'missions', 'Missions')}</div></section>`;
     document.body.append(this.el, this.dlg); this.dlg.id = 'hubdlg';
     this.dlg.innerHTML = '<div class="dh"><h2></h2><button type="button" data-a="close" aria-label="Close">' + icon('close', 20) + '</button></div><div class="db"></div>';
@@ -178,7 +178,7 @@ export class Hub {
   }
   private menu(b: HTMLElement) {
     const row = (a: string, ic: string, name: string, sub: string) => `<button type="button" data-a="${a}">${icon(ic)}<b>${name}</b><span>${sub}</span></button>`;
-    b.innerHTML = `<div class="mlist">${row('options', 'options', 'Flight options', flyLine(this.host.state.droneIdx))}<a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}">${icon('plane')}<b>Fly a plane</b><span>A small airplane with a real cockpit</span></a>${row('settings', 'gear', 'Settings', 'Graphics, sound, controls, your own world')}${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${appRow() ? row('app', 'phone', 'Get the app', appRow()!.sub) : ''}${this.vr || mode !== 'screen' ? row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`) : ''}${row('log', 'log', 'Pilot logbook', `${rank().name}, ${log.xp} XP`)}${document.fullscreenEnabled && !inApp ? row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game') : ''}</div>`;
+    b.innerHTML = `<div class="mlist"><a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}">${icon('plane')}<b>Fly a plane</b><span>A small airplane with a real cockpit</span></a>${row('settings', 'gear', 'Settings', 'Graphics, sound, controls, your own world')}${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${appRow() ? row('app', 'phone', 'Get the app', appRow()!.sub) : ''}${this.vr || mode !== 'screen' ? row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`) : ''}${row('log', 'log', 'Pilot logbook', `${rank().name}, ${log.xp} XP`)}${document.fullscreenEnabled && !inApp ? row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game') : ''}</div>`;
   }
   private options() {
     const skip = ['view', 'startMode', 'screen', 'remote'];       // goggles sizes only matter in VR
@@ -198,7 +198,7 @@ export class Hub {
     this.$('.first').innerHTML = this.fresh ? '<button type="button" data-a="easy">Skip the lesson, just fly</button>' : '';
     this.sub(); if (this.dlg.open && this.page === 'learn') this.learnPage(this.dlg.querySelector('.db')!); if (this.listing) this.missions(this.dlg.querySelector('.db')!);
   }
-  private sub() { this.$('.launch span').textContent = this.fresh ? 'Learn it in one minute' : flyLine(this.host.state.droneIdx); this.$('.launch b').textContent = this.fresh ? 'First flight' : 'Fly'; }
+  private sub() { this.$('.launch span').textContent = this.fresh ? 'Learn it in one minute' : ''; this.$('.optline').hidden = this.fresh; this.$('.optline span').textContent = `${flyLine(this.host.state.droneIdx)}${settings.v.view === 'los' ? ', from the ground' : ''}`; this.$('.launch b').textContent = this.fresh ? 'First flight' : 'Fly'; }
   private setup() {
     const view = settings.v.view === 'los' ? 'los' : 'fpv', start = startModeOf(this.host.state.droneIdx), w = OPTIONS.find(o => o.key === 'weather')!;
     const row = (name: string, help: string, s: string) => `<div class="or"><div><b>${name}</b><p>${help}</p></div>${s}</div>`;

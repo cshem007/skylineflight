@@ -214,7 +214,7 @@ Plan: `docs/academy-plan.md` (PR #1).
 
 ## Settings
 
-On the home screen: **Menu → Settings**. View, flight mode and weather are under **Menu → Flight options**. Saved in this browser.
+On the home screen: **Menu → Settings**. View, flight mode and weather are under the line under **Fly** (in the headset: **Options**, next to **Fly**). Saved in this browser.
 
 Stick mode (1 / 2) · stick expo · acro rates · FPV uptilt · wind strength · goggles screen size · volume · graphics (Auto / Low / Medium / High) · FPS counter.
 
