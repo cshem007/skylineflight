@@ -221,7 +221,7 @@ export class VrHub {
     at(0, 'options', 'Flight options', 'View, flight mode, weather', () => this.go('options')); at(1, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
     at(2, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(3, 'route', 'Plan a route', 'Points on the map', () => this.map());
     at(4, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(5, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
-    this.T('Cities, controller and groups are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);
+    this.T('Cities, controller and rooms with friends are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);
   }
   private settings_() {
     OPTIONS.filter(o => !['view', 'startMode', 'weather'].includes(o.key)).forEach((o, i) => {

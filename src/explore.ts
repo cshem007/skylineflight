@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { settings } from './settings';
 import { FreeRide, type MissionEnv, type Objective } from './missions';
 
-// Explore: real places to find while you fly around. No clock, no points. You get a stamp and one fact, and a group finds them together.
+// Explore: real places to find while you fly around. No clock, no points. You get a stamp and one fact, and a room finds them together.
 // Every place must look like itself from the air and lie inside the flying area; facts are checked and short enough to read while flying.
 export interface Place { id: string; name: string; x: number; z: number; /** metres above the ground there */ y: number; /** how close counts */ r: number; fact: string }
 export interface Card { title: string; text: string; foot: string }
@@ -41,7 +41,7 @@ export const progress = (city = here) => `${stamps(city).length} of ${places(cit
 export class Explore extends FreeRide {
   card: Card | null = null; private cardT = 0; private at: Place | null = null;
   private beam: THREE.Mesh | null = null; private said = new Set<string>(); private spot = new THREE.Vector3();
-  /** You reached a place yourself: the group hears about it. */ onReach = (_id: string) => { };
+  /** You reached a place yourself: the room hears about it. */ onReach = (_id: string) => { };
   constructor(private city: string, friends: boolean) { super(true, friends); this.name = `Explore ${city}`; this.objectives = ['Fly to the amber light.', friends ? 'What one of you finds, all of you get.' : `${places().length} places to find. Take your time.`]; }
   setup(env: MissionEnv) {
     super.setup(env); const H = 90, g = new THREE.CylinderGeometry(1.6, 1.6, H, 20, 1, true).translate(0, H / 2, 0), p = g.getAttribute('position'), c = new Float32Array(p.count * 4);

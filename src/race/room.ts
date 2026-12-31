@@ -2,7 +2,7 @@ import qrcode from 'qrcode-generator';
 import { DRONES } from '../drones';
 import { esc, phraseButtons } from './chat';
 import { cleanCode, newCode, MAX, type Game, type Party, type Player } from './party';
-import { ago, forgetGroup, groups } from './groups';
+import { ago, forgetRoom, recent } from './recent';
 import { inApp, send } from '../app';
 import './room.css';
 
@@ -11,13 +11,13 @@ const top = (d: (typeof DRONES)[number]) => Math.round(Math.max(...d.modes.map(m
 
 /** In the air right now (their place is only sent while they fly). */
 const flying = (p: Player) => !!p.pose && p.pose.p.length > 0 && performance.now() - p.pose.at < 4000;
-/** "Fly with friends": your groups, make or join one, see who is in, fly together or race. */
+/** "Fly with friends": join a room or create one, see who is in, fly together or race. */
 export class RoomDialog {
   private dlg = document.createElement('dialog'); private view = ''; private listKey = '';
   private $ = <T extends HTMLElement>(s: string) => this.dlg.querySelector(s) as T;
   constructor(private party: Party, private host: RoomHost) {
     this.dlg.id = 'roomdlg'; this.dlg.innerHTML = '<div class="dh"><h2 tabindex="-1" autofocus>Fly with friends</h2><button type="button" data-r="close" aria-label="Close">✕</button></div><div class="rb"></div>'; document.body.append(this.dlg);
-    this.dlg.addEventListener('click', e => { if (e.target === this.dlg) { this.dlg.close(); return; } const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.r) this.act(b.dataset.r); else if (b?.dataset.say) party.say(+b.dataset.say); else if (b?.dataset.swap) { const l = party.chat[+b.dataset.swap]; if (l) party.accept(l); } else if (b?.dataset.g) { if (host.own()) this.say('You are in your own imported world. Pick one of the built-in cities first.'); else void party.enter(b.dataset.g, false); } else if (b?.dataset.f) { if (b.dataset.sure) { forgetGroup(b.dataset.f); this.view = ''; this.render(); } else { b.dataset.sure = '1'; b.textContent = 'Remove?'; } } else if (b?.dataset.d) { const i = +b.dataset.d; if (party.holder(i)) party.ask(i); else { host.setDrone(i); party.hello(); } } });
+    this.dlg.addEventListener('click', e => { if (e.target === this.dlg) { this.dlg.close(); return; } const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.r) this.act(b.dataset.r); else if (b?.dataset.say) party.say(+b.dataset.say); else if (b?.dataset.swap) { const l = party.chat[+b.dataset.swap]; if (l) party.accept(l); } else if (b?.dataset.g) { if (host.own()) this.say('You are in your own imported world. Pick one of the built-in cities first.'); else void party.enter(b.dataset.g, false); } else if (b?.dataset.f) { if (b.dataset.sure) { forgetRoom(b.dataset.f); this.view = ''; this.render(); } else { b.dataset.sure = '1'; b.textContent = 'Remove?'; } } else if (b?.dataset.d) { const i = +b.dataset.d; if (party.holder(i)) party.ask(i); else { host.setDrone(i); party.hello(); } } });
     this.dlg.addEventListener('submit', e => { e.preventDefault(); this.act('join'); });
     this.dlg.addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.name === 'name') party.setName(t.value); else if (t.name === 'bump') party.setBump(t.checked); else if (t.name === 'fair') party.setFair(t.checked); });
     this.dlg.addEventListener('keydown', e => e.stopPropagation());      // typing a code must not fly the drone
@@ -28,19 +28,19 @@ export class RoomDialog {
   private act(a: string) {
     const p = this.party, n = this.$<HTMLInputElement>('[name=name]'); if (n) p.setName(n.value);
     if (a === 'close') this.dlg.close();
-    else if (a === 'create') { if (this.host.own()) this.say('Your own imported world is only on this device. Pick one of the built-in cities first.'); else void p.enter(newCode(), true, false, this.$<HTMLInputElement>('[name=group]')?.value ?? ''); }
-    else if (a === 'join') { const c = cleanCode(this.$<HTMLInputElement>('[name=code]')?.value ?? ''); if (this.host.own()) this.say('You are in your own imported world. Pick one of the built-in cities first.'); else if (!c) this.say('A group code is 6 letters and numbers.'); else void p.enter(c, false); }
+    else if (a === 'create') { if (this.host.own()) this.say('Your own imported world is only on this device. Pick one of the built-in cities first.'); else void p.enter(newCode(), true); }
+    else if (a === 'join') { const c = cleanCode(this.$<HTMLInputElement>('[name=code]')?.value ?? ''); if (this.host.own()) this.say('You are in your own imported world. Pick one of the built-in cities first.'); else if (!c) this.say('A room code is 6 letters and numbers.'); else void p.enter(c, false); }
     else if (a === 'leave') void p.leave();
     else if (a === 'city') { this.dlg.close(); this.host.city(); }
     else if (a === 'start' || a === 'tag') this.host.start(a === 'tag' ? 'tag' : 'race'); else if (a === 'fly') this.host.fly();
     else if (a === 'copy') { const b = this.$('[data-r=copy]'), url = p.link, done = () => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy link'; }, 1800); }; navigator.clipboard?.writeText(url).then(done, () => { prompt('Copy this link', url); }); }
-    else if (a === 'share') void send(`Fly with me in Upsyfly. ${p.state.name ? `${p.state.name}, code` : 'Code'} ${p.code}\n${p.link}`);
+    else if (a === 'share') void send(`Fly with me in Upsyfly. Code ${p.code}\n${p.link}`);
   }
   private head(t: string) { const h = this.$('h2'); if (h.textContent !== t) h.textContent = t; }
   private say(t: string) { const e = this.$('.note'); if (e) { e.textContent = t; e.hidden = !t; } }
   render() {
     const p = this.party, view = p.status === 'in' ? 'in' : p.status === 'joining' ? 'joining' : 'off'; if (!this.dlg.open && this.view) this.view = '';
-    if (view !== this.view) { this.view = view; this.listKey = ''; this.$('.rb').innerHTML = view === 'in' ? this.inside() : view === 'joining' ? '<p class="wait">Opening the group…</p>' : this.outside(); }
+    if (view !== this.view) { this.view = view; this.listKey = ''; this.$('.rb').innerHTML = view === 'in' ? this.inside() : view === 'joining' ? '<p class="wait">Opening the room…</p>' : this.outside(); }
     if (view !== 'in') { if (view === 'off') this.say(p.note); this.head('Fly with friends'); return; }
     this.head(p.title);
     this.say(p.note);
@@ -60,15 +60,16 @@ export class RoomDialog {
     DRONES.forEach((d, i) => { const b = this.$<HTMLButtonElement>(`[data-d="${i}"]`), h = p.holder(i); b.setAttribute('aria-pressed', String(i === me)); b.classList.toggle('taken', !!h); b.style.setProperty('--c', h ? p.color(h.id) : 'transparent'); b.querySelector('small')!.textContent = h ? `${h.name} has it. Ask to swap` : i === me ? 'You fly this one' : `${heavy(d)}, ${top(d)} km/h`; b.title = d.line ?? d.cls; });
   }
   private name() { return `<label>Your name<input name="name" maxlength="14" autocomplete="off" value="${esc(this.party.name)}"></label>`; }
+  /** Joining and creating come first, always on the first screen. Rooms you were in are only a shortcut below. */
   private outside() {
-    const g = groups(), mine = g.length ? `<h3>Your groups</h3><ul class="mine">${g.map(x => `<li><button type="button" data-g="${x.code}"><b>${esc(x.name || `Group ${x.code}`)}</b><span>${x.who.length ? `with ${esc(x.who.slice(0, 3).join(', '))}${x.who.length > 3 ? ` and ${x.who.length - 3} more` : ''}, ` : ''}${ago(x.at)}</span></button><button type="button" data-f="${x.code}" aria-label="Remove ${esc(x.name || x.code)} from this device">✕</button></li>`).join('')}</ul>` : '';
-    return `<p class="lead">Up to ${MAX} friends in the same city. Fly around together, play tag, or race.</p>${mine}${this.name()}
-<div class="two"><div><h3>Make a group</h3><label>Group name<input name="group" maxlength="20" autocomplete="off" placeholder="Friday pilots"></label><button type="button" class="go" data-r="create">Make group</button></div>
-<form><h3>Join a friend</h3><label>Group code<input name="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"></label><button type="submit" class="go">Join</button></form></div>
-<p class="note" role="status" hidden></p><p class="small">Only people with the code can come in. Your devices connect directly to each other where the network allows it, so people in the group can technically see your internet address. Play with people you know.</p>`;
+    const same = (x: { code: string; who: string[] }) => x.who.length ? [...x.who].sort().join('\n') : x.code, l = recent().filter((x, i, all) => all.findIndex(y => same(y) === same(x)) === i).slice(0, 3), again = l.length ? `<h3 class="again">Play again</h3><ul class="mine">${l.map(x => { const t = x.who.length ? `${x.who.slice(0, 3).join(', ')}${x.who.length > 3 ? ` and ${x.who.length - 3} more` : ''}` : `Room ${x.code}`; return `<li><button type="button" data-g="${x.code}"><b>${esc(t)}</b><span>${ago(x.at)}</span></button><button type="button" data-f="${x.code}" aria-label="Remove ${esc(t)} from this device">✕</button></li>`; }).join('')}</ul>` : '';
+    return `<form class="join"><label>Got a code from a friend?<input name="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"></label><button type="submit" class="go">Join room</button></form>
+<p class="note" role="status" hidden></p>
+<div class="or"><span>or</span></div><button type="button" class="wide" data-r="create">Create a room</button>
+${again}<div class="you">${this.name()}</div><p class="small">Up to ${MAX} friends. Only people with the code can come in. Your devices connect directly where the network allows it, so people in the room can technically see your internet address. Play with people you know.</p>`;
   }
   private inside() {
-    return `<div class="top"><div class="code"><span>Group code</span><strong>${esc(this.party.code)}</strong><div class="row"><button type="button" data-r="copy">Copy link</button>${'share' in navigator || inApp ? '<button type="button" data-r="share">Share</button>' : ''}</div></div><div class="qr" aria-label="QR code of the group link"></div></div>
+    return `<div class="top"><div class="code"><span>Room code</span><strong>${esc(this.party.code)}</strong><div class="row"><button type="button" data-r="copy">Copy link</button>${'share' in navigator || inApp ? '<button type="button" data-r="share">Share</button>' : ''}</div></div><div class="qr" aria-label="QR code of the room link"></div></div>
 <h3 class="cnt"></h3><ul class="who" aria-live="polite"></ul><p class="note" role="status" hidden></p>
 <h3>Quick chat</h3><ul class="log" aria-live="polite"></ul><div class="phr">${phraseButtons()}</div>
 <h3>Your drone</h3><p>One of each. If somebody has the one you want, tap it to offer a swap.</p><div class="dgrid">${DRONES.map((d, i) => `<button type="button" data-d="${i}"><img src="./drones/${d.id}.webp" alt="" width="240" height="150" loading="lazy"><b>${d.name}</b><small></small></button>`).join('')}</div>

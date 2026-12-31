@@ -345,7 +345,7 @@ rig.add(remote);
     tag: DESK_PAGE ? undefined : playTag,
     findPlaces: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ ...pickState, missionIdx: 0, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: [], places: true }); },
     openMap: () => { hub!.hide(); flat!.show(); }, drawMap: cv => flat!.thumb(cv, route), enterVR: () => void enterVR(),
-    race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `${party.title} · ${party.players.size}` : 'Friends' },
+    race: DESK_PAGE ? undefined : { open: () => { sound.start(); roomUi!.show(); }, label: () => party?.inRoom ? `Friends · ${party.players.size}` : 'Friends' },
     mountWorlds: el => mountWorldImport(el, customW, cap?.name), controller: () => ctlUi.open(), city: () => picker.open(), cityName: () => customW?.name ?? cap?.name ?? 'Meridian'
   });
   hub.vr = vrSupported; setExploreCity(customW ? '' : WORLD_ID);
@@ -396,7 +396,7 @@ const tagging = () => mission instanceof TagRun || mission instanceof TagSolo;
 const racing = () => mission instanceof RaceRun ? mission : null;
 const newMission = () => cfg.race !== undefined && party ? party.state.game === 'tag' ? new TagRun(party, cfg.race, rivals!) : new RaceRun(party, cfg.race) : cfg.tag ? new TagSolo(sound) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.places && places().length ? exploring() : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
 function exploring() { const m = new Explore(CAPITALS.find(c => c.id === WORLD_ID)?.name ?? '', !!party?.inRoom); m.onReach = id => party?.spot(id); return m; }
-/** Flying around while in a group: you see each other. */
+/** Flying around while in a room: you see each other. */
 const roaming = () => !racing() && mission?.id === 'free' && !!party?.inRoom;
 /* ---------- today's drill ---------- */
 let daily: DailyPanel | null = null, drillSeen: DailyDrill | null = null;
@@ -410,7 +410,7 @@ function setupDaily(open: boolean) {
   hub!.render(); let go = open; try { go ||= !!sessionStorage.getItem(GO_DRILL); sessionStorage.removeItem(GO_DRILL); } catch { /* private window */ } if (go) daily.open();
   try { if (sessionStorage.getItem(GO_EXPLORE)) { sessionStorage.removeItem(GO_EXPLORE); if (places().length) hub!.act('explore'); } } catch { /* private window */ }
 }
-/** Tag with the group you are in, or against the computer. */
+/** Tag with the room you are in, or against the computer. */
 function playTag() {
   if (party?.inRoom && party.players.size > 1) { if (!party.start('tag')) { if (renderer.xr.isPresenting) say('The host starts the game'); else roomUi!.show(); } return; }
   sound.start(); goFullscreen(); setDuel(null); onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: settings.v.view === 'los' || settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view, waypoints: [], tag: true });
@@ -421,7 +421,7 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   roomUi = new RoomDialog(P, { drone: () => pickState.droneIdx, setDrone: i => { pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } }, cityName: () => cityName, city, own: () => own, weather: () => settings.v.weather, start: g => { party?.start(g); }, fly: () => { sound.start(); goFullscreen(); setDuel(null); onLaunch({ droneIdx: pickState.droneIdx, missionIdx: 0, view: settings.v.view === 'los' ? 'los' : 'fpv', waypoints: [] }); }, busy: () => state === 'flight' });
   P.onDrone = (i, holder, swapped) => { const mid = state === 'flight' || state === 'briefing'; if (holder) P.note = swapped ? `Swapped with ${holder.name}. You fly the ${DRONES[i].name} now.` : `${holder.name} has the ${DRONES[pickState.droneIdx].name}. You fly the ${DRONES[i].name}.`; pickState.droneIdx = i; savePick(); if (state === 'hub') { swapHero(); hub!.render(); } else if (!mid) vr?.reload(); };
   qchat = new QuickChat(P); P.onChat = l => { if (l.from !== P.me) sound.chat(); if (!roomUi!.open) qchat!.add(l); if (renderer.xr.isPresenting && state === 'flight') say(`${l.name}: ${l.text}`, 3.5); };
-  P.onChange = () => { if (roomUi!.open) roomUi!.render(); const l = `${P.status}${P.code}${P.players.size}${P.canStart}${P.state.drones}${P.chat.length}${P.state.name}`; if (l !== label) { label = l; if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); } if (P.inRoom && !P.isHost && P.state.order.length && settings.v.weather !== P.state.weather) settings.set('weather', P.state.weather as 'clear'); };
+  P.onChange = () => { if (roomUi!.open) roomUi!.render(); const l = `${P.status}${P.code}${P.players.size}${P.canStart}${P.state.drones}${P.chat.length}`; if (l !== label) { label = l; if (state === 'hub') hub!.render(); else if (state === 'lobby') vr?.redraw(); } if (P.inRoom && !P.isHost && P.state.order.length && settings.v.weather !== P.state.weather) settings.set('weather', P.state.weather as 'clear'); };
   P.onGrid = slot => { const old = racing(); if (old) old.done = true; $('menu').hidden = true; onLaunch({ ...pickState, view: settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view === 'los' ? 'fpv' : settings.v.view, waypoints: [], race: slot }); launchQueued = true; };
   P.onSpot = (id, name, old) => { if (mission instanceof Explore && state === 'flight' && !old) mission.reach(id, name); else stamp(id); };
   P.onTag = (from, to) => { if (!(mission instanceof TagRun) || mission.done) return; if (to === P.me) { sound.bump(0.6); input.buzz(1, 260); } else { sound.chime(); if (from === P.me) input.buzz(0.6, 90); } };
@@ -430,13 +430,13 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   P.onBump = (v, who) => { const r = racing(); if (state !== 'flight' || !(r ? r.live && !r.done : roaming()) || menuOpen || !fm.armed) return; const h = rivals!.told(v, who, fm); if (h) shoved(h); };
   P.onKnockout = who => { if (performance.now() - (lastShove.get(who.id) ?? -1e9) < 3000) say(`You knocked out ${who.name}`); };
   P.onCity = id => {      // the host is in another city: go there and come back into the same room
-    if (own) { void P.leave(); alert('That group is in one of the built-in cities, and you are in your own imported world. Leave your world in Settings, then join again.'); return; }
+    if (own) { void P.leave(); alert('That room is in one of the built-in cities, and you are in your own imported world. Leave your world in Settings, then join again.'); return; }
     let again = false; try { again = sessionStorage.getItem(RELOADED) === `${P.code}:${id}`; sessionStorage.setItem(RELOADED, `${P.code}:${id}`); } catch { again = true; }
     if (again) { P.note = `The host flies in ${CAPITALS.find(c => c.id === id)?.name ?? 'Meridian'}. Pick that city, then join again.`; roomUi!.render(); return; }
     setCapital(id === 'meridian' ? '' : id); location.reload();
   };
   settings.onChange(() => { if (P.inRoom && P.isHost) P.setWeather(settings.v.weather); });
-  joinRoom = c => { if (own) { P.status = 'error'; P.note = 'That link is for a group in one of the built-in cities. You are in your own imported world: leave it in Settings first.'; return; } void P.enter(cleanCode(c), false); if (state === 'hub' || isQuest) roomUi!.show(); };
+  joinRoom = c => { if (own) { P.status = 'error'; P.note = 'That link is for a room in one of the built-in cities. You are in your own imported world: leave it in Settings first.'; return; } void P.enter(cleanCode(c), false); if (state === 'hub' || isQuest) roomUi!.show(); };
   const back = Party.remembered(); if (linked && linked !== back?.code) joinRoom(linked); else if (back && !own) void P.enter(back.code, back.host, true);
 }
 const STILL = new THREE.Vector3();

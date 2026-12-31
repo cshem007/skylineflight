@@ -16,7 +16,7 @@ export interface HubState { droneIdx: number; missionIdx: number }
 export interface HubHost {
   state: HubState;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
-  /** Tag: against the computer, or with your group. */ tag?(): void;
+  /** Tag: against the computer, or with your room. */ tag?(): void;
   /** Fly to the places of this city. */ findPlaces?(): void;
   /** To the city with places to find: true = you are there, false = on the way (the page loads again). */ explore?(): boolean;
   onChange(): void;                 // drone or mission changed (swap the 3D model, save)

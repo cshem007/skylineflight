@@ -51,7 +51,7 @@ class Arena {
 }
 const setSpeed = (f: FlightModel, it: boolean) => { f.mode.vmax = it ? FASTER : SPEED; f.battery = 1; };
 
-/** With your group. It runs on the same rails as a race: one start for everybody, results at the end. */
+/** With your room. It runs on the same rails as a race: one start for everybody, results at the end. */
 export class TagRun extends RaceRun {
   id = 'race'; name = 'Tag'; objectives = ['One of you is it. Get within 3 metres to pass it on.', 'Three minutes. Whoever was it the shortest wins.'];
   private arena!: Arena; private near: { id: string; pos: THREE.Vector3; d: number } | null = null; private itAt: THREE.Vector3 | null = null; private gap = 0; private paused = false;
