@@ -15,6 +15,7 @@ import { goFullscreen, isTouch, keepAwake, TouchControls } from './touch';
 import { Goggles } from './goggles';
 import { FlatPlanner, ACTIONS } from './planner2d';
 import { Hub, setStartMode } from './hub';
+import { sharp } from './sharp';
 import { icon } from './icons';
 import { onBack, send, keepPhoto } from './app';
 import { duelFromLink, duelLink, keepName, myName, type Duel } from './duel';
@@ -38,7 +39,7 @@ import { settings, qualityPreset, guard } from './settings';
 import { Life } from './life';
 import { Deck } from './deck';
 import { Post } from './post';
-import { asked, openModes } from './modes';
+import { asked, openModes, vrHere } from './modes';
 import { PHRASES, cleanCode, codeFromLink, Party, PH, type Player } from './race/party';
 import { gridSpot, RaceRun, Rivals, type Hit } from './race/race';
 import { RoomDialog } from './race/room';
@@ -84,7 +85,7 @@ const imm = { headQ: new THREE.Quaternion(), headP: new THREE.Vector3(), neutral
 const VISOR_R = 1.4, VISOR_A = THREE.MathUtils.degToRad(76), VISOR_H = VISOR_R * VISOR_A * 9 / 16;
 const visorGeo = new THREE.CylinderGeometry(VISOR_R, VISOR_R, VISOR_H, 64, 1, true, Math.PI - VISOR_A / 2, VISOR_A);
 { const uv = visorGeo.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, 1 - uv.getX(k)); }   // seen from inside
-const immHud = new THREE.Mesh(visorGeo, new THREE.MeshBasicMaterial({ map: goggles.hudTex, transparent: true, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false }));
+const immHud = new THREE.Mesh(visorGeo, sharp(new THREE.MeshBasicMaterial({ map: goggles.hudTex, transparent: true, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false })));
 immHud.renderOrder = 999; immHud.visible = false; xrCam.add(immHud);
 
 const world = new World();
@@ -126,6 +127,8 @@ const startKey = () => onDji() && input.source === 'gamepad' ? dji.keys ? 'Shutt
 const padLike = () => isQuest || input.source === 'quest' || input.source === 'gamepad';
 const exitKey = () => onDji() && input.source === 'gamepad' ? dji.keys ? 'Pause' : 'the dial left' : padLike() ? 'B' : 'Esc';
 
+/** The headset draws the edges of the view softer to save power. In the city yes, but not over a page or a screen with text. */
+let edgeBlur = -1; const edges = (k: number) => { if (k !== edgeBlur) { edgeBlur = k; renderer.xr.setFoveation(k); } };
 /* ---------- graphics preset (Settings › Graphics) ---------- */
 function applyQuality() {
   const q = qualityPreset(isQuest, isQuest3S);
@@ -133,7 +136,7 @@ function applyQuality() {
   goggles.setQuality(q.feed[0], q.feed[1], q.samples);
   renderer.shadowMap.enabled = q.shadows;
   if (world.city) world.setRich(q.name === 'high');
-  renderer.xr.setFoveation(q.foveation);
+  edgeBlur = -1;
   goggles.setScale(settings.v.screen); applyRemoteScale();
   const session = renderer.xr.getSession() as (XRSession & { supportedFrameRates?: Float32Array; updateTargetFrameRate?: (r: number) => Promise<void> }) | null;
   if (session?.supportedFrameRates && session.updateTargetFrameRate) {
@@ -273,7 +276,7 @@ function deskFlight() { sound.start(); $('menu').hidden = true; onLaunch({ drone
 async function enterVR(quiet = false) {
   try {
     const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
-    const qn = qualityPreset(isQuest, isQuest3S).name; renderer.xr.setFramebufferScaleFactor(qn === 'low' ? 0.8 : qn === 'medium' ? 0.9 : 1);
+    renderer.xr.setFramebufferScaleFactor(qualityPreset(isQuest, isQuest3S).eye);
     await renderer.xr.setSession(session); sound.start(); applyQuality();
     goHome(); if (DESK_PAGE) deskFlight();
     session.addEventListener('end', () => { input.xrGamepads = {}; remote.visible = false; if (isQuest) { goHome(); showBoot(); } else goHome(); });
@@ -298,7 +301,7 @@ rig.add(remote);
 /* ---------- boot ---------- */
 (async () => {
   const linkedDuel = duelFromLink(), linkedRoom = codeFromLink(), linkedDrill = /[#&]daily\b/.test(location.hash);      // read before the address is tidied
-  try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
+  vrSupported = await vrHere();
   $('vr').hidden = !vrSupported; if (!isQuest) $('novr').hidden = vrSupported; if (isQuest) { document.body.classList.add('quest'); }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
   const cover = document.getElementById('cover');
@@ -866,30 +869,30 @@ function frame(at?: number) {
       rig.position.copy(rp).sub(tmpV.copy(imm.neutralP).applyQuaternion(rig.quaternion));
       rig.updateMatrixWorld(true); remote.visible = false; if (droneMesh) droneMesh.visible = false;
       immHud.scale.setScalar(settings.v.screen);
-      if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; }
-      renderer.render(world.scene, xrCam);
+      if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState(), true); goggles.hudTex.needsUpdate = true; }
+      edges(qualityPreset(isQuest, isQuest3S).foveation); renderer.render(world.scene, xrCam);
     } else if (view === 'desk') {
       rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); remote.visible = false; const D = getDeck();
       if (needRecenter && imm.has) { tmpE.setFromQuaternion(imm.headQ, 'YXZ'); D.recenter(imm.headP.x, imm.headP.y, imm.headP.z, tmpE.y); needRecenter = false; }
-      renderFeed(goggles.rt); if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; } D.update(dt, deskInfo());
-      renderer.render(D.scene, xrCam);
+      renderFeed(goggles.rt); if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState(), true); goggles.hudTex.needsUpdate = true; } D.update(dt, deskInfo());
+      edges(Math.min(0.3, qualityPreset(isQuest, isQuest3S).foveation)); renderer.render(D.scene, xrCam);
     } else if (view === 'fpv') {
       rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); remote.visible = false;
       if (needRecenter) { goggles.recenter(renderer.xr.getCamera()); needRecenter = false; }
       renderFeed(goggles.rt);
-      if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; }
-      renderer.render(goggles.scene, xrCam);
+      if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState(), true); goggles.hudTex.needsUpdate = true; }
+      edges(0); renderer.render(goggles.scene, xrCam);
     } else {
       rig.position.copy(pilot); rig.rotation.set(0, pilotYaw, 0); rig.updateMatrixWorld(true); updateRemote();
       renderFeed(rcRt);
       if (hudOn) { drawRemoteHud(rcCtx, 960, 540, hudState()); rcTex.needsUpdate = true; }
-      renderer.render(world.scene, xrCam);
+      edges(qualityPreset(isQuest, isQuest3S).foveation); renderer.render(world.scene, xrCam);
     }
   } else {
     const W = innerWidth, H = innerHeight;
     if (view === 'desk') {
       const D = getDeck(); if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); } if (needRecenter) { D.recenter(0, 1.5, 0, 0); needRecenter = false; }
-      renderFeed(goggles.rt); if (++hudTick % 2 === 0) { drawHud(gogglesCtx, 1920, 1080, hudState()); goggles.hudTex.needsUpdate = true; } D.update(dt, deskInfo()); hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+      renderFeed(goggles.rt); if (++hudTick % 2 === 0) { drawHud(gogglesCtx, 1920, 1080, hudState(), true); goggles.hudTex.needsUpdate = true; } D.update(dt, deskInfo()); hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
       D.cam.aspect = W / H; D.cam.fov = W / H < 1 ? 84 : 58; D.cam.updateProjectionMatrix(); renderer.render(D.scene, D.cam);
     } else if (view !== 'los') {
       if (droneCam.aspect !== W / H) { droneCam.aspect = W / H; droneCam.updateProjectionMatrix(); }
@@ -975,6 +978,7 @@ function watchFps(raw: number, xr: boolean) {
 }
 /** VR home and pre-flight: standing at the launch point in the city, panel in front. */
 function vrHome(dt: number) {
+  edges(0.25);
   const h = world.home, g = world.groundAt(h.x, h.z); rig.position.set(h.x, Number.isNaN(g) ? h.y : g, h.z); rig.rotation.set(0, world.homeYaw, 0); rig.updateMatrixWorld(true); remote.visible = false;
   if (input.justPressed('recenter')) vr!.recenter();
   const s = input.sticks; vr!.update(dt, { p: imm.headP, q: imm.headQ, has: imm.has }); vr!.keys({ nav: input.nav, side: Math.abs(s.yaw) > Math.abs(s.roll) ? s.yaw : s.roll, a: input.justPressed('arm'), b: input.justPressed('rth') });

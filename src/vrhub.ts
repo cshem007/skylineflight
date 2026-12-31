@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sharp } from './sharp';
 import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
@@ -30,7 +31,7 @@ interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind
 const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;
 const SANS = '"Space Grotesk", system-ui, sans-serif', MONO = '"JetBrains Mono", ui-monospace, monospace';
 const HOME = 1168;   // the home panel is narrower than the other pages
-const MIN = 31;   // px on the panel = 1 degree of view, Meta's minimum for readable text in a headset
+const MIN = 35;   // 31 px on the panel = 1 degree of view, Meta's minimum for readable text in a headset. A bit more, to be easy
 const INK = '#F2F7FB', SOFT = '#BCCBD8', CYAN = '#3FD0FF', AMBER = '#FFB020', LINEC = '#24404F';
 
 /** Piece of the curved screen covering canvas pixels x..x+w, y..y+h, at radius r, seen from the inside. */
@@ -53,7 +54,7 @@ export class VrHub {
     this.cv.width = W; this.cv.height = H; this.g = this.cv.getContext('2d')!;
     this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
     const flat = { transparent: true, toneMapped: false, fog: false, depthWrite: false } as const;
-    const panel = new THREE.Mesh(patch(0, 0, W, H, R), new THREE.MeshBasicMaterial({ map: this.tex, ...flat })); panel.renderOrder = 5; panel.frustumCulled = false;
+    const panel = new THREE.Mesh(patch(0, 0, W, H, R), sharp(new THREE.MeshBasicMaterial({ map: this.tex, ...flat }))); panel.renderOrder = 5; panel.frustumCulled = false;
     this.hl = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x9fe6ff, opacity: 0.16, ...flat })); this.hl.renderOrder = 6; this.hl.frustumCulled = false; this.hl.visible = false;
     this.body.add(panel, this.hl); this.group.add(this.body); this.group.visible = false; rig.add(this.group);
     const beam = new THREE.CylinderGeometry(0.0018, 0.0008, 1, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.5), grip = new THREE.CylinderGeometry(0.017, 0.014, 0.12, 16).rotateX(-Math.PI / 2).translate(0, 0, 0.05);

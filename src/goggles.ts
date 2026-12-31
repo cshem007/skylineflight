@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sharp } from './sharp';
 
 /** VR "fixed goggles screen": the drone camera is rendered to a texture and shown
  *  on a large screen floating in a dark room, the way real FPV goggles feel.
@@ -18,7 +19,7 @@ export class Goggles {
     this.scene.background = new THREE.Color(0x020305);
 
     this.vid = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ map: this.rt.texture, toneMapped: false }));
-    this.hud = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ map: this.hudTex, transparent: true, toneMapped: false, depthWrite: false }));
+    this.hud = new THREE.Mesh(undefined, sharp(new THREE.MeshBasicMaterial({ map: this.hudTex, transparent: true, toneMapped: false, depthWrite: false })));
     this.hud.renderOrder = 1;
     this.frame = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ color: 0x0b1620, side: THREE.BackSide }));
     this.screen.add(this.frame, this.vid, this.hud);

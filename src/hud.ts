@@ -41,15 +41,16 @@ export function drawMenu(g: CanvasRenderingContext2D, w: number, h: number, m: M
 const MONO = '"JetBrains Mono", ui-monospace, monospace', SANS = '"Space Grotesk", system-ui, sans-serif';
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: HudState) {
+/** big = the screen in the headset: 31 px is 1 degree of view there, Meta's minimum for text. So no small letters, and less of them. */
+export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: HudState, big = false) {
   const u = H / 1080; // design units: 1920x1080
   g.clearRect(0, 0, W, H);
   g.save(); g.scale(u, u); const w = W / u, h = 1080;
   g.lineJoin = 'round'; g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 6;
   const T = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => {
-    g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y);
+    g.font = `${weight} ${big ? Math.max(34, size) : size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y);
   };
-  const cx = w / 2, cy = h / 2;
+  const cx = w / 2, cy = h / 2, dy = (n: number, b: number) => big ? b : n;
 
   // compass tape
   g.save(); g.beginPath(); g.rect(cx - 330, 20, 660, 60); g.clip();
@@ -62,7 +63,7 @@ export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: Hu
   }
   g.restore();
   g.fillStyle = '#3FD0FF'; g.beginPath(); g.moveTo(cx - 9, 92); g.lineTo(cx + 9, 92); g.lineTo(cx, 80); g.fill();
-  T(`${Math.round(s.heading).toString().padStart(3, '0')}°`, cx, 124, 24, '#fff', 'center');
+  T(`${Math.round(s.heading).toString().padStart(3, '0')}°`, cx, dy(124, 132), 24, '#fff', 'center');
 
   // attitude: horizon bar relative to the camera, plus centre reticle
   g.save(); g.translate(cx, cy); g.rotate(s.roll); g.translate(0, s.pitch * 600);
@@ -75,30 +76,30 @@ export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: Hu
   // left: speed
   T('H.S', 300, cy - 70, 22, 'rgba(255,255,255,.8)', 'left', 500);
   T(s.hs.toFixed(1), 300, cy - 10, 64);
-  T(`m/s · ${Math.round(s.hs * 3.6)} km/h`, 300, cy + 22, 20, 'rgba(255,255,255,.8)', 'left', 500);
-  T('V.S', 300, cy + 78, 22, 'rgba(255,255,255,.8)', 'left', 500);
-  T(`${s.vs >= 0 ? '+' : ''}${s.vs.toFixed(1)}`, 300, cy + 118, 38);
+  T(big ? `${Math.round(s.hs * 3.6)} km/h` : `m/s · ${Math.round(s.hs * 3.6)} km/h`, 300, cy + dy(22, 36), 20, 'rgba(255,255,255,.8)', 'left', 500);
+  T('V.S', 300, cy + dy(78, 98), 22, 'rgba(255,255,255,.8)', 'left', 500);
+  T(`${s.vs >= 0 ? '+' : ''}${s.vs.toFixed(1)}`, 300, cy + dy(118, 144), 38);
 
   // right: altitude + home
   T('ALT', w - 300, cy - 70, 22, 'rgba(255,255,255,.8)', 'right', 500);
   T(s.alt.toFixed(1), w - 300, cy - 10, 64, s.warnings.includes('ALTITUDE LIMIT') ? '#FFB020' : '#fff', 'right');
-  T(`m · AGL ${s.agl.toFixed(1)}`, w - 300, cy + 22, 20, 'rgba(255,255,255,.8)', 'right', 500);
-  T('HOME', w - 300, cy + 78, 22, 'rgba(255,255,255,.8)', 'right', 500);
-  T(`${Math.round(s.home)} m`, w - 300, cy + 118, 38, '#fff', 'right');
+  T(`m · AGL ${s.agl.toFixed(1)}`, w - 300, cy + dy(22, 36), 20, 'rgba(255,255,255,.8)', 'right', 500);
+  T('HOME', w - 300, cy + dy(78, 98), 22, 'rgba(255,255,255,.8)', 'right', 500);
+  T(`${Math.round(s.home)} m`, w - 300, cy + dy(118, 144), 38, '#fff', 'right');
 
   // top-left status
   g.shadowBlur = 0; g.fillStyle = s.manual ? '#FF5A4E' : '#FFB020'; g.beginPath(); g.roundRect(40, 30, 54, 40, 6); g.fill();
   T(s.mode, 67, 60, 26, '#05080C', 'center'); g.shadowBlur = 6;
-  T(s.modeName.toUpperCase(), 108, 58, 20, '#fff', 'left', 600);
+  T(s.modeName.toUpperCase(), 108, dy(58, 62), 20, '#fff', 'left', 600);
   const bars = Math.round(s.signal * 5); for (let i = 0; i < 5; i++) { g.fillStyle = i < bars ? '#fff' : 'rgba(255,255,255,.25)'; g.fillRect(260 + i * 10, 62 - i * 6 - 8, 6, i * 6 + 8); }
-  T('GPS 18', 330, 60, 20, '#fff', 'left', 600);
-  T(`WIND ${s.wind.toFixed(1)}`, 440, 60, 20, s.wind > 8 ? '#FFB020' : '#fff', 'left', 600);
-  T(`${s.drone} · ${s.input}`, 40, 100, 18, 'rgba(255,255,255,.75)', 'left', 500);
+  if (!big) T('GPS 18', 330, 60, 20, '#fff', 'left', 600);
+  T(`WIND ${s.wind.toFixed(1)}`, dy(440, 336), dy(60, 62), 20, s.wind > 8 ? '#FFB020' : '#fff', 'left', 600);
+  if (!big) T(`${s.drone} · ${s.input}`, 40, 100, 18, 'rgba(255,255,255,.75)', 'left', 500);
 
   // top-right clock (every screen shows real time/date)
   const now = new Date();
-  T(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), w - 40, 62, 30, '#fff', 'right');
-  T(now.toLocaleDateString([], { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }), w - 40, 92, 18, 'rgba(255,255,255,.8)', 'right', 500);
+  T(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: big ? undefined : '2-digit' }), w - 40, 62, 30, '#fff', 'right');
+  T(now.toLocaleDateString([], { weekday: 'short', day: '2-digit', month: 'short', year: big ? undefined : 'numeric' }), w - 40, dy(92, 104), 18, 'rgba(255,255,255,.8)', 'right', 500);
 
   // bottom-left battery + time
   const bc = s.battery > 0.3 ? '#5BE38C' : s.battery > 0.15 ? '#FFB020' : '#FF5A4E';
@@ -106,48 +107,49 @@ export function drawHud(g: CanvasRenderingContext2D, W: number, H: number, s: Hu
   g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(40, h - 96, 160, 26); g.fillStyle = '#fff'; g.fillRect(200, h - 89, 6, 12);
   g.fillStyle = bc; g.fillRect(44, h - 92, 152 * s.battery, 18);
   T(`${Math.round(s.battery * 100)}%`, 220, h - 74, 30, bc);
-  if (s.voltage !== undefined) T(`${s.voltage.toFixed(1)} V · ${(s.cellV ?? 0).toFixed(2)} V/cell`, 318, h - 74, 20, (s.cellV ?? 4) < 3.5 ? '#FFB020' : 'rgba(255,255,255,.85)', 'left', 600);
-  if (s.fps) T(`${Math.round(s.fps)} FPS`, w - 40, 124, 18, s.fps < 60 ? '#FFB020' : '#5BE38C', 'right', 600);
+  if (s.voltage !== undefined) T(big ? `${s.voltage.toFixed(1)} V` : `${s.voltage.toFixed(1)} V · ${(s.cellV ?? 0).toFixed(2)} V/cell`, dy(318, 330), h - 74, 20, (s.cellV ?? 4) < 3.5 ? '#FFB020' : 'rgba(255,255,255,.85)', 'left', 600);
+  if (s.fps) T(`${Math.round(s.fps)} FPS`, w - 40, dy(124, 146), 18, s.fps < 60 ? '#FFB020' : '#5BE38C', 'right', 600);
   T(`FLIGHT ${fmt(s.flightTime)}`, 40, h - 36, 22, '#fff', 'left', 600);
-  T(`CAM ${s.camTilt >= 0 ? '+' : ''}${Math.round(s.camTilt)}°`, 250, h - 36, 22, 'rgba(255,255,255,.8)', 'left', 600);
+  T(`CAM ${s.camTilt >= 0 ? '+' : ''}${Math.round(s.camTilt)}°`, dy(250, 330), h - 36, 22, 'rgba(255,255,255,.8)', 'left', 600);
 
   // warnings + banner
   s.warnings.forEach((wn, i) => {
-    g.shadowBlur = 0; g.font = `700 24px ${MONO}`; const tw = g.measureText(wn).width + 40;
+    g.shadowBlur = 0; g.font = `700 ${dy(24, 34)}px ${MONO}`; const tw = g.measureText(wn).width + 40, st = dy(48, 64);
     g.fillStyle = wn === 'LOW BATTERY' || wn === 'CRASHED' || wn.startsWith('HIT A') ? 'rgba(255,90,78,.9)' : 'rgba(255,176,32,.92)';
-    g.beginPath(); g.roundRect(cx - tw / 2, 150 + i * 48, tw, 38, 8); g.fill(); T(wn, cx, 178 + i * 48, 24, '#05080C', 'center');
+    g.beginPath(); g.roundRect(cx - tw / 2, 150 + i * st, tw, dy(38, 52), 8); g.fill(); T(wn, cx, dy(178, 188) + i * st, 24, '#05080C', 'center');
   });
   g.shadowBlur = 6;
   if (s.banner) {
-    g.shadowBlur = 0; g.fillStyle = 'rgba(4,8,12,.72)'; g.font = `600 28px ${SANS}`; const tw = Math.max(520, g.measureText(s.banner).width + 60);
+    g.shadowBlur = 0; g.fillStyle = 'rgba(4,8,12,.72)'; g.font = `600 ${dy(28, 34)}px ${SANS}`; const tw = Math.max(520, g.measureText(s.banner).width + 60);
     g.beginPath(); g.roundRect(cx - tw / 2, h - 170, tw, 64, 12); g.fill(); g.strokeStyle = 'rgba(63,208,255,.6)'; g.lineWidth = 2; g.stroke();
     T(s.banner, cx, h - 128, 28, '#fff', 'center', 600, SANS);
   }
-  if (s.extras) drawExtras(g, w, h, s.extras, 40, 132);
-  if (s.menu) drawMenu(g, w, h, s.menu);
+  if (s.extras) drawExtras(g, w, h, s.extras, 40, 132, big);
+  if (s.menu) drawMenu(g, w, h, s.menu, big ? Math.min(1.4, 1040 / (190 + s.menu.items.length * 108)) : 1);
   g.restore();
 }
 
 /** Mission objective box, target pointer, camera flash and results card. Coordinates in 1080p design units. */
-function drawExtras(g: CanvasRenderingContext2D, w: number, h: number, e: Extras, ox: number, oy: number) {
+function drawExtras(g: CanvasRenderingContext2D, w: number, h: number, e: Extras, ox: number, oy: number, big = false) {
   const T = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
   g.save(); g.shadowBlur = 0;
   if (e.objective && !e.result) {
-    const o = e.objective; g.font = `600 22px ${SANS}`; const bw = Math.max(320, g.measureText(o.detail).width + 40);
+    const o = e.objective; g.font = `600 22px ${SANS}`; const bw = Math.max(320, g.measureText(o.detail).width + 40), q = big ? Math.min(1.55, 700 / bw) : 1; g.save(); g.translate(ox, oy); g.scale(q, q); ox = oy = 0;
     g.fillStyle = 'rgba(4,8,12,.62)'; g.beginPath(); g.roundRect(ox, oy, bw, o.progress !== undefined ? 92 : 78, 10); g.fill();
     g.fillStyle = '#FFB020'; g.fillRect(ox, oy + 10, 4, 58);
     T(o.title, ox + 18, oy + 34, 22, '#FFB020'); T(o.detail, ox + 18, oy + 64, 22, '#fff', 'left', 600, SANS);
     if (o.progress !== undefined) { g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(ox + 18, oy + 76, bw - 36, 6); g.fillStyle = '#3FD0FF'; g.fillRect(ox + 18, oy + 76, (bw - 36) * Math.min(1, Math.max(0, o.progress)), 6); }
+    g.restore();
   }
   if (e.target && !e.result) {
     const t = e.target, x = t.x * w, y = t.y * h;
     g.strokeStyle = '#FFB020'; g.lineWidth = 3; g.fillStyle = '#FFB020';
-    if (t.on) { g.beginPath(); g.moveTo(x, y - 18); g.lineTo(x + 18, y); g.lineTo(x, y + 18); g.lineTo(x - 18, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + 44, 20, '#FFB020', 'center'); }
+    if (t.on) { g.beginPath(); g.moveTo(x, y - 18); g.lineTo(x + 18, y); g.lineTo(x, y + 18); g.lineTo(x - 18, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + (big ? 56 : 44), big ? 34 : 20, '#FFB020', 'center'); }
     else { const ex = Math.min(w - 70, Math.max(70, x)), ey = Math.min(h - 70, Math.max(150, y)), a = Math.atan2(y - h / 2, x - w / 2); g.save(); g.translate(ex, ey); g.rotate(a); g.beginPath(); g.moveTo(22, 0); g.lineTo(-12, -15); g.lineTo(-12, 15); g.fill(); g.restore(); }
   }
   if (e.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * e.flash})`; g.fillRect(0, 0, w, h); }
-  if (e.card && !e.result) drawCard(g, w, 170, 780, 1, e.card);
-  if (e.result) drawResult(g, w, h, e.result, e.resultKey ?? 'Enter');
+  if (e.card && !e.result) drawCard(g, w, 170, big ? 1120 : 780, big ? 1.45 : 1, e.card);
+  if (e.result) drawResult(g, w, h, e.result, e.resultKey ?? 'Enter', big);
   g.restore();
 }
 
@@ -168,10 +170,11 @@ function drawMedal(g: CanvasRenderingContext2D, x: number, y: number, r: number,
 
 /** The coach's sentence, in lines that fit. */
 function tipLines(g: CanvasRenderingContext2D, t: string | undefined, w: number, font: string) { const l: string[] = []; if (!t) return l; g.font = font; for (const q of t.split(' ')) { const n = l.length ? `${l[l.length - 1]} ${q}` : q; if (l.length && g.measureText(n).width <= w) l[l.length - 1] = n; else l.push(q); } return l; }
-function drawResult(g: CanvasRenderingContext2D, w: number, h: number, r: Result, key: string) {
-  const T = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
+function drawResult(g: CanvasRenderingContext2D, w: number, h: number, r: Result, key: string, big = false) {
+  const T = (t: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'left', weight = 700, font = MONO) => { g.font = `${weight} ${big ? Math.max(24, size) : size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
   g.fillStyle = 'rgba(2,4,6,.55)'; g.fillRect(0, 0, w, h);
   const cw = 760, tip = tipLines(g, r.tip, cw - 80, `500 25px ${SANS}`), ty = 160 + r.rows.length * 48, ch = 220 + r.rows.length * 48 + (tip.length ? tip.length * 34 + 14 : 0), x = (w - cw) / 2, y = (h - ch) / 2;
+  if (big) { const q = Math.min(1.42, 1020 / ch); g.translate(w / 2 * (1 - q), h / 2 * (1 - q)); g.scale(q, q); }
   g.fillStyle = 'rgba(8,16,24,.96)'; g.beginPath(); g.roundRect(x, y, cw, ch, 20); g.fill();
   g.strokeStyle = r.success ? 'rgba(91,227,140,.7)' : 'rgba(255,90,78,.7)'; g.lineWidth = 3; g.stroke();
   T(r.head ?? (r.success ? 'MISSION COMPLETE' : 'MISSION OVER'), x + 40, y + 52, 20, r.success ? '#5BE38C' : '#FF7A70');

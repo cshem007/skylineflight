@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sharp } from './sharp';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Goggles } from './goggles';
 import { onBar, PilotArm, UPRIGHT, type Hold } from './hands';
@@ -42,7 +43,7 @@ export class Deck {
     this.room();
     /* the big screen: curved, 100 degrees wide, the same picture and instruments as the goggles */
     const R = 2.25, arc = THREE.MathUtils.degToRad(98), h = R * arc * 9 / 16, curve = (r: number, a: number, H: number) => new THREE.CylinderGeometry(r, r, H, 72, 1, true, Math.PI - a / 2, a), geo = curve(R, arc, h).scale(-1, 1, 1);
-    this.vid = new THREE.Mesh(geo as THREE.BufferGeometry, new THREE.MeshBasicMaterial({ map: gog.rt.texture, toneMapped: false, fog: false })); const hud = new THREE.Mesh(geo.clone().scale(0.995, 1, 0.995), new THREE.MeshBasicMaterial({ map: gog.hudTex, transparent: true, toneMapped: false, depthWrite: false, fog: false })); hud.renderOrder = 1; const scr = new THREE.Group(); scr.position.y = EYE + 0.2; scr.add(this.vid, hud);
+    this.vid = new THREE.Mesh(geo as THREE.BufferGeometry, new THREE.MeshBasicMaterial({ map: gog.rt.texture, toneMapped: false, fog: false })); const hud = new THREE.Mesh(geo.clone().scale(0.995, 1, 0.995), sharp(new THREE.MeshBasicMaterial({ map: gog.hudTex, transparent: true, toneMapped: false, depthWrite: false, fog: false }))); hud.renderOrder = 1; const scr = new THREE.Group(); scr.position.y = EYE + 0.2; scr.add(this.vid, hud);
     const shell = new THREE.Mesh(curve(R + 0.06, arc + 0.05, h + 0.12), std(0x0c1116, 0.5, 0.4, { side: THREE.DoubleSide })); scr.add(shell); for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.TorusGeometry(R + 0.005, 0.012, 8, 72, arc + 0.03).rotateX(Math.PI / 2).rotateY(Math.PI / 2 + (arc + 0.03) / 2), s > 0 ? std(0x161d24, 0.4, 0.6) : this.strip); e.position.y = s * (h / 2 + 0.02); scr.add(e); } B.add(scr);
     this.desk(); this.makeLever(); this.makeStick(); this.makeButtons(); this.line = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 1, 6).translate(0, 0.5, 0), glow(0xffa51f, 1.3)); this.homeDot = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0016, 6, 20).rotateX(Math.PI / 2), glow(0x5be38c, 1.4)); this.goal = new THREE.Mesh(new THREE.OctahedronGeometry(0.007), glow(0xff5a4a, 1.6)); this.makeHolo();
     for (const side of ['left', 'right'] as const) this.hands.push(this.makeHand(side));

@@ -15,6 +15,7 @@ import { GearSound } from './look/sound';
 import { smooth } from './look/theme';
 import { portrait } from './look/portrait';
 import { settings, guard, qualityPreset } from '../settings';
+import { vrHere } from '../modes';
 import { inspectGlb } from '../worldimport';
 import { loadManifest, floorAt, spaceAt, entrance, floorY, space as spaceById, type Manifest, type Space } from './building/manifest';
 import { loadBuilding, type Building } from './building/loader';
@@ -146,7 +147,7 @@ let vrSupported = false;
 trPage($('menu')); { const b = $('lang'); b.textContent = HE ? 'English' : 'עברית'; b.lang = HE ? 'en' : 'he'; b.onclick = () => setLang(HE ? 'en' : 'he'); }
 
 (async () => {
-  try { vrSupported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { vrSupported = false; }
+  vrSupported = await vrHere();
   try {
     // ?building=<name> loads academy/building-<name>.json (another model to try); the default is the scanned school, ?building=placeholder is building.json
     const pick = (new URLSearchParams(location.search).get('building') ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');

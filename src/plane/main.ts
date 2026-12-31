@@ -8,7 +8,7 @@ import { JetFly } from './jetfly';
 import { buildJet, type JetShip } from './jetmodel';
 import { JET_STARTS, Mission, type JetStart } from './emergency';
 import { onBar, PilotArm, UPRIGHT, type Hold, type Side } from '../hands';
-import { mode, modeName, openModes } from '../modes';
+import { mode, modeName, openModes, vrHere } from '../modes';
 import { icon, mark } from '../icons';
 import { inApp, onBack } from '../app';
 import { chosenCapital, setCapital } from '../capital';
@@ -224,7 +224,7 @@ function vrInput(dt: number) {
   } navHeld = !!nav;
 }
 function center() { const f = renderer.xr.getFrame(), r = renderer.xr.getReferenceSpace(), p = f && r ? f.getViewerPose(r) : null; if (!p) return; const o = p.transform.orientation, y = new THREE.Euler().setFromQuaternion(qz.set(o.x, o.y, o.z, o.w), 'YXZ').y; rig.rotation.set(0, -y, 0); v1.set(p.transform.position.x, p.transform.position.y, p.transform.position.z).applyEuler(rig.rotation); rig.position.copy(ship.eye).sub(v1); needCenter = false; }
-async function enterVR(quiet = false) { try { const s = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); renderer.xr.setFramebufferScaleFactor(Q.name === 'low' ? 0.85 : 1); await renderer.xr.setSession(s); renderer.xr.setFoveation(Q.foveation); begin(opt.start); s.addEventListener('end', () => { hands.forEach(h => { h.pad = null; h.hold = null; }); vrMenu = -1; vrStick = vrYoke = null; if (state === 'end') { view = 1; look.x = 0.9; look.y = 0.02; intro = true; drawMenu(false); } else pause(); }); } catch (e) { console.warn(e); if (quiet) return; const b = document.querySelector('.vrbtn') ?? document.querySelector('.launch b'); if (b) b.textContent = 'VR could not start'; } }
+async function enterVR(quiet = false) { try { const s = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); renderer.xr.setFramebufferScaleFactor(Q.eye); await renderer.xr.setSession(s); renderer.xr.setFoveation(Q.foveation); begin(opt.start); s.addEventListener('end', () => { hands.forEach(h => { h.pad = null; h.hold = null; }); vrMenu = -1; vrStick = vrYoke = null; if (state === 'end') { view = 1; look.x = 0.9; look.y = 0.02; intro = true; drawMenu(false); } else pause(); }); } catch (e) { console.warn(e); if (quiet) return; const b = document.querySelector('.vrbtn') ?? document.querySelector('.launch b'); if (b) b.textContent = 'VR could not start'; } }
 
 /* ---------- menu ---------- */
 const tilt = new Tilt(); let tiltNote = '', coachAge = 0, coachWas = '';
@@ -296,7 +296,7 @@ function drawScreen() {
   const lab = (s: string, x: number, z: number) => { const dx = (x - a.pos.x) * k, dz = (z - a.pos.z) * k, c = Math.cos(-e.hdg), n = Math.sin(-e.hdg), px = W / 2 + dx * c - dz * n, py = H * 0.62 + dx * n + dz * c; if (px < 60 || px > W - 60 || py < 30 || py > H - 16) return; g.font = `700 30px ${F}`; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(s, px, py); g.fillStyle = '#fff'; g.fillText(s, px, py); }; if (Math.hypot(a.pos.x, a.pos.z) > 900) lab('Airfield', 0, 900); lab(CNAME, CITY.x, CITY.z);
   g.fillStyle = '#ffb020'; g.strokeStyle = '#1a1000'; g.lineWidth = 4; g.beginPath(); g.moveTo(320, 320); g.lineTo(342, 374); g.lineTo(320, 362); g.lineTo(298, 374); g.closePath(); g.fill(); g.stroke();
   const d = Math.hypot(a.pos.x, a.pos.z), br = (Math.atan2(-a.pos.x, a.pos.z) * R2D + 360) % 360, gs = Math.hypot(a.vel.x, a.vel.z) / KT, rows: [string, string][] = [['GROUND SPEED', `${gs.toFixed(0)} kt`], ['WIND', opt.wind ? `${opt.wind} kt` : 'calm'], ['AIRFIELD', `${(d / 1852).toFixed(1)} nm`], ['BEARING', `${br.toFixed(0).padStart(3, '0')}°`], ['HEIGHT', `${Math.max(0, (a.pos.y - REST - landAt(a.pos.x, a.pos.z)) / FT).toFixed(0)} ft`], ['FUEL', `${a.fuel.toFixed(0)} ${JET ? 'kg' : 'l'}`]];
-  g.fillStyle = '#0a1016'; g.fillRect(0, H, 640, 280); rows.forEach(([n, v], i) => { const x = 24 + (i % 2) * 316, y = H + 38 + Math.floor(i / 2) * 90; g.textAlign = 'left'; g.font = `600 24px ${F}`; g.fillStyle = '#9fb4c4'; g.fillText(n, x, y); g.font = `700 44px ${M}`; g.fillStyle = '#fff'; g.fillText(v, x, y + 44); }); tex.needsUpdate = true;
+  g.fillStyle = '#0a1016'; g.fillRect(0, H, 640, 280); rows.forEach(([n, v], i) => { const x = 24 + (i % 2) * 316, y = H + 38 + Math.floor(i / 2) * 90; g.textAlign = 'left'; g.font = `600 30px ${F}`; g.fillStyle = '#9fb4c4'; g.fillText(n, x, y); g.font = `700 44px ${M}`; g.fillStyle = '#fff'; g.fillText(v, x, y + 44); }); tex.needsUpdate = true;
 }
 function drawCoach(html: string) {
   const vr = renderer.xr.isPresenting, el = $('coach'); el.hidden = vr || !html || state !== 'fly'; if (!vr) { if (html !== coachMsg) { const same = html.replace(/[\d.,]+/g, '') === coachMsg.replace(/[\d.,]+/g, ''); el.innerHTML = coachMsg = html; if (!same) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); } } ship.coach.mesh.visible = false; return; }
@@ -331,7 +331,7 @@ const size = () => { if (renderer.xr.isPresenting) return; renderer.setSize(inne
 
 async function boot() {
   const p = (k: number, s: string) => { $('bar').style.width = k * 100 + '%'; $('loadmsg').textContent = s; }; await Promise.race([document.fonts.load('600 20px "Space Grotesk"'), new Promise(r => setTimeout(r, 2500))]).catch(() => null);
-  await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); setCapital(''); alert(`${CNAME} could not be loaded. Back to Meridian.`); location.reload(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = JET ? buildJet(lite) : buildSkylark(); if (JET) S.big();  S.scene.add(ship.root); light(); vrOk = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false) ?? false;
+  await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); setCapital(''); alert(`${CNAME} could not be loaded. Back to Meridian.`); location.reload(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = JET ? buildJet(lite) : buildSkylark(); if (JET) S.big();  S.scene.add(ship.root); light(); vrOk = await vrHere();
   title(opt.start); $('load').hidden = true; renderer.setAnimationLoop(frame); snd.volume = settings.v.volume;
   if (vrOk && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the drones, still wearing the headset
 }

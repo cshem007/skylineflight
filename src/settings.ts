@@ -78,6 +78,8 @@ export function qualityPreset(isQuest: boolean, quest3s: boolean) {
     feed: q === 'low' ? [1280, 720] : q === 'medium' ? [1600, 900] : [1920, 1080],
     samples: q === 'low' ? 0 : q === 'medium' ? 2 : 4,
     pixelRatio: q === 'low' ? 1 : q === 'medium' ? 1.5 : 2,
+    /** Sharpness of the picture in the headset (1 = the browser's normal). Letters need it more than anything else. */
+    eye: q === 'low' ? 0.9 : q === 'medium' ? 1 : 1.2,
     foveation: q === 'low' ? 1 : q === 'medium' ? 0.7 : 0.4,
     shadows: q !== 'low',
     frameRate: q === 'low' ? 72 : 90
