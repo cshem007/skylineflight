@@ -1,3 +1,4 @@
+import { floats, ints, small } from './nums';
 import * as THREE from 'three';
 import { leafMaterial, treeGeometry } from './foliage';
 import { landmarks } from './landmarks';
@@ -56,10 +57,11 @@ function readRing(s: Int16Array, o: { i: number }): P2 { const n = s[o.i++], p: 
 
 /** Collects triangles of one material. */
 export class Bag {
-  pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; idx: number[] = [];
+  pos = floats(); nor = floats(); uv = floats(); col = floats(); idx = ints();
   v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, w: number, c: THREE.Color, k = 1) { this.pos.push(x, y, z); this.nor.push(nx, ny, nz); this.uv.push(u, w); this.col.push(c.r * k, c.g * k, c.b * k); return this.pos.length / 3 - 1; }
   tri(a: number[], b: number[], c: number[], col: THREE.Color, u = 0.002) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; const i = this.v(a[0], a[1], a[2], nx, ny, nz, u, u, col); this.v(b[0], b[1], b[2], nx, ny, nz, u, u, col); this.v(c[0], c[1], c[2], nx, ny, nz, u, u, col); this.idx.push(i, i + 1, i + 2); }
-  geometry() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nor), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.uv), 2)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3)); g.setIndex(this.idx); return g; }
+  /** Once: the bag is empty afterwards. */
+  geometry() { const g = new THREE.BufferGeometry(), n = this.pos.length / 3; g.setAttribute('position', new THREE.BufferAttribute(this.pos.take(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.nor.take(), 3)); g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2)); g.setAttribute('color', new THREE.BufferAttribute(this.col.take(), 3)); g.setIndex(new THREE.BufferAttribute(small(this.idx.take(), n), 1)); return g; }
 }
 const V2 = (p: P2) => { const o: THREE.Vector2[] = []; for (let i = 0; i < p.length; i += 2) o.push(new THREE.Vector2(p[i], p[i + 1])); return o; };
 /** Horizontal lid, facing up. */
@@ -183,7 +185,7 @@ export async function buildCapital(d: CityData, lite: boolean, tick: (p: number)
         let per = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; per += Math.hypot(o[j * 2] - o[i * 2], o[j * 2 + 1] - o[i * 2 + 1]); } const want = Math.min(rs === 4 ? 99 : info.id === 'paris' ? 1.3 : rh * 1.5, A / per * 0.8); inn = inset(o, i => b.fl[i] ? 0 : want, want * 1.9);
         for (let i = 0; i < n; i++) { const j = (i + 1) % n; rf.tri([o[i * 2], ye, o[i * 2 + 1]], [inn[j * 2], H, inn[j * 2 + 1]], [o[j * 2], ye, o[j * 2 + 1]], roof); rf.tri([o[i * 2], ye, o[i * 2 + 1]], [inn[i * 2], H, inn[i * 2 + 1]], [inn[j * 2], H, inn[j * 2 + 1]], roof); } lid(rf, [inn], H, roof);
       } else if (rs !== 3) lid(rf, rings, H, roof);
-      if (b.mn > 2 && fine) { const t = rf.idx.length; lid(rf, rings, y0, wall); for (let i = t; i < rf.idx.length; i += 3) { const k = rf.idx[i]; rf.idx[i] = rf.idx[i + 1]; rf.idx[i + 1] = k; } }   // underside
+      if (b.mn > 2 && fine) { const t = rf.idx.length; lid(rf, rings, y0, wall); for (let i = t; i < rf.idx.length; i += 3) { const k = rf.idx.a[i]; rf.idx.a[i] = rf.idx.a[i + 1]; rf.idx.a[i + 1] = k; } }   // underside
       if (near1) bits({ st: ST3, o: ring === o ? o : ring, free, inset, wall, roof, parts: partBag(cx, cz), solid: w, roofs: rf, hard, lite, kind, ye, yg, H, floors, rs, rh, inn, area: A, cx, cz, tall, low, shop: st0[gfRow] === 'shop' || st0[gfRow] === 'garage', street: lo, id: info.id, ground: b.mn < 0.5, R });
       solid(o, H);
     });
@@ -222,8 +224,8 @@ export async function buildCapital(d: CityData, lite: boolean, tick: (p: number)
     Object.defineProperty(m, 'emissiveIntensity', { get: () => m.opacity, set: (v: number) => { m.opacity = Math.min(1, Math.max(0, v - 0.2)); o.visible = m.opacity > 0.02; } }); lit.push(m); }      // follows the lit windows
   for (const m of landmarks(info.id, base)) { if (m.userData.soft) { group.add(m); continue; } m.castShadow = m.receiveShadow = true; group.add(m); near.push(m); m.geometry.computeBoundingBox(); const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) { const a = Math.floor((p.getX(i) + FR) / cell), b = Math.floor((p.getZ(i) + FR) / cell); if (a >= 0 && b >= 0 && a < topN && b < topN) tops[b * topN + a] = Math.max(tops[b * topN + a], p.getY(i)); } }
   /* --- where is water? one byte per 4 m --- */
-  const wn = Math.ceil(FR * 2 / 4), wc = document.createElement('canvas'); wc.width = wc.height = wn; const wg = wc.getContext('2d', { willReadFrequently: true })!; wg.setTransform(0.25, 0, 0, 0.25, wn / 2, wn / 2); wg.fillStyle = '#fff'; for (const w of water) { wg.beginPath(); for (const p of w.r) { for (let i = 0; i < p.length; i += 2) wg[i ? 'lineTo' : 'moveTo'](p[i], p[i + 1]); wg.closePath(); } wg.fill('evenodd'); } const wd = wg.getImageData(0, 0, wn, wn).data;
-  const wet = (x: number, z: number) => { const i = Math.floor(x / 4 + wn / 2), j = Math.floor(z / 4 + wn / 2); return i >= 0 && j >= 0 && i < wn && j < wn && wd[(j * wn + i) * 4 + 3] > 100; };
+  const wn = Math.ceil(FR * 2 / 4), wc = document.createElement('canvas'); wc.width = wc.height = wn; const wg = wc.getContext('2d', { willReadFrequently: true })!; wg.setTransform(0.25, 0, 0, 0.25, wn / 2, wn / 2); wg.fillStyle = '#fff'; for (const w of water) { wg.beginPath(); for (const p of w.r) { for (let i = 0; i < p.length; i += 2) wg[i ? 'lineTo' : 'moveTo'](p[i], p[i + 1]); wg.closePath(); } wg.fill('evenodd'); } const px = wg.getImageData(0, 0, wn, wn).data, wd = new Uint8Array(wn * wn); for (let i = 0; i < wd.length; i++) wd[i] = px[i * 4 + 3];
+  const wet = (x: number, z: number) => { const i = Math.floor(x / 4 + wn / 2), j = Math.floor(z / 4 + wn / 2); return i >= 0 && j >= 0 && i < wn && j < wn && wd[j * wn + i] > 100; };
   const waterAt = (x: number, z: number) => water.some(w => { let c = false; for (const p of w.r) for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if (p[a + 1] > z !== p[b + 1] > z && x < (p[b] - p[a]) * (z - p[a + 1]) / (p[b + 1] - p[a + 1]) + p[a]) c = !c; return c; });      // exact, slow, also outside the inner square
   const level = (x: number, z: number) => { const w = water.find(q => { let c = false; for (const p of q.r) for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if (p[a + 1] > z !== p[b + 1] > z && x < (p[b] - p[a]) * (z - p[a + 1]) / (p[b + 1] - p[a + 1]) + p[a]) c = !c; return c; }); return w ? w.y + 0.12 : NaN; };
   await tick(1); return { group, near, base, wet, water: waterAt, level, lit, crowns, data: d, half: NR, tops, topN, hard };

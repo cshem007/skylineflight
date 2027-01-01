@@ -24,6 +24,9 @@ export function loadSurfaces(lite: boolean) {
   })();
 }
 
+/** Forget the photos here once they are on the graphics chip (phones and Quest, see slim.ts). */
+export function freeSurfaces() { for (const t of [C, R]) if (t) t.onUpdate = () => { (t.image as { data: unknown }).data = null; }; }
+
 export interface Surface {
   /** GLSL that may change `sfL` (layer), `sfS` (size of the photo in metres) and `sfK` (strength). vColor is the wall colour. */
   pick?: string; layer?: number; size?: number; strength?: number; bump?: number;

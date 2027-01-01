@@ -1,3 +1,4 @@
+import { slim } from '../slim';
 import * as THREE from 'three';
 import { leafMaterial, treeGeometry } from '../foliage';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -5,7 +6,7 @@ import { buildCity } from '../citygen';
 import { Sky } from '../sky';
 import { FIELD, RWY } from './field';
 import { van } from '../cars';
-import { loadSurfaces } from '../surface';
+import { freeSurfaces, loadSurfaces } from '../surface';
 import { buildCapital, loadCapital, type BuiltCity, type CapitalInfo } from '../capital';
 
 // 40 x 40 km of country: an airfield in the middle, Meridian to the north, the sea to the west, mountains to the east.
@@ -50,7 +51,7 @@ export class Scenery {
   async build(p: (k: number, s: string) => void, info: CapitalInfo | null = null) {
     if (info?.id === 'thimphu') CITY.x = 4500;                                                       // its mountains would stand right in the take-off path
     if (info) { p(0.03, `Downloading ${info.name}`); const [d] = await Promise.all([loadCapital(info), loadSurfaces(this.lite)]); cap = await buildCapital(d, this.lite, async k => { p(0.05 + k * 0.1, `Building ${info.name}`); await new Promise(r => setTimeout(r, 0)); }); }
-    const wait = () => new Promise(r => setTimeout(r, 20)); p(0.15, 'Shaping the land'); await wait(); this.land(); p(0.35, 'Laying the runway'); await wait(); this.airfield(); p(0.5, info ? `Placing ${info.name}` : 'Building Meridian'); await wait(); if (cap) this.capital(cap); else this.city(); p(0.75, 'Planting trees'); await wait(); this.plants(); this.cumulus();
+    const wait = () => new Promise(r => setTimeout(r, 20)); p(0.15, 'Shaping the land'); await wait(); this.land(); p(0.35, 'Laying the runway'); await wait(); this.airfield(); p(0.5, info ? `Placing ${info.name}` : 'Building Meridian'); await wait(); const had = new Set(this.scene.children); if (cap) this.capital(cap); else this.city(); if (this.lite) { for (const o of this.scene.children) if (!had.has(o)) slim(o, this.scene); freeSurfaces(); } p(0.75, 'Planting trees'); await wait(); this.plants(); this.cumulus();
   }
   private land() {
     const col = (x: number, z: number, h: number, slope: number, out: THREE.Color) => { const n = fbm(x / 900 + 3, z / 900 + 8, 3), w = this.wood(x, z); if (h <= 0.01) return out.setRGB(0.012, 0.05, 0.085); out.setRGB(0.115 + n * 0.10, 0.17 + n * 0.09, 0.045 + n * 0.03); if (w > 0) out.lerp(new THREE.Color(0.03, 0.065, 0.02), Math.min(1, w)); if (h < 5) out.lerp(new THREE.Color(0.45, 0.38, 0.25), 1 - h / 5); const tw = 1 - sm(Math.hypot(x - CITY.x, z - CITY.z) + (n - 0.5) * 500, 1250, 1750); out.lerp(new THREE.Color(0.10, 0.105, 0.085), tw * 0.85); const rk = Math.max(sm(slope, 0.32, 0.6), sm(h, 700, 1000)); out.lerp(new THREE.Color(0.17, 0.155, 0.14), rk); if (h > 900) out.lerp(new THREE.Color(0.75, 0.79, 0.85), sm(h + n * 200, 1080, 1250)); return out; };

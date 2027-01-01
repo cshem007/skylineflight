@@ -1,3 +1,4 @@
+import { floats, ints, small, type Nums } from './nums';
 import * as THREE from 'three';
 import { crown, leafMaterial } from './foliage';
 import { hatch, sedan, suv, van } from './cars';
@@ -72,9 +73,9 @@ function materials() {
 
 /* ---------- geometry collector: one merged mesh per material and 3 x 3 city sector ---------- */
 type RGB = [number, number, number]; const W: RGB = [1, 1, 1]; const hex = (h: number): RGB => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
-interface Bin { p: number[]; n: number[]; u: number[]; c: number[]; i: number[] }
+interface Bin { p: Nums; n: Nums; u: Nums; c: Nums; i: Nums<Uint32Array> }
 const bins = new Map<string, Bin>();
-function bin(mat: string, x: number, z: number) { const s = (v: number) => Math.min(2, Math.max(0, Math.floor((v + 364) / 243))); const k = `${mat}|${s(x)}${s(z)}`; let b = bins.get(k); if (!b) bins.set(k, b = { p: [], n: [], u: [], c: [], i: [] }); return b; }
+function bin(mat: string, x: number, z: number) { const s = (v: number) => Math.min(2, Math.max(0, Math.floor((v + 364) / 243))); const k = `${mat}|${s(x)}${s(z)}`; let b = bins.get(k); if (!b) bins.set(k, b = { p: floats(), n: floats(), u: floats(), c: floats(), i: ints() }); return b; }
 type V = [number, number, number]; let ao = 1;      // < 1: walls get darker towards the street, like real street canyons
 /** What the moving city (src/life.ts) needs to know about the streets. steam = x, y, z, size. */
 export const streetGrid = { lines: Array.from({ length: N + 1 }, (_, a) => (a - N / 2) * P), curb: CURB, viaduct: { x: -1.5 * P, y: 10.24, half: 360 }, steam: [] as number[][] };
@@ -113,10 +114,19 @@ const DARK = hex(0x11161a);
 const LEAF = [0x4f7a35, 0x5d8a3c, 0x3f6b33, 0x7a8f3a, 0xa8762e].map(hex), BARK = hex(0x5a4634);
 function tree(x: number, z: number, y = CURB, s = rr(0.8, 1.3)) { const h = 2.6 * s, c = LEAF[rnd() < 0.9 ? ri(0, 3) : 4]; cyl('bark', x, y, z, 0.3 * s, 0.19 * s, 0.5 * s, BARK, 9, false); cyl('bark', x, y + 0.5 * s, z, 0.19 * s, 0.13 * s, h - 0.5 * s, BARK, 9, false); blob(x, y + h + 1.5 * s, z, 2.1 * s, 2.0 * s, c); blob(x + rr(-1, 1) * s, y + h + 0.6 * s, z + rr(-1, 1) * s, 1.4 * s, 1.1 * s, c, 1); }
 const CAR = [0xb8bec4, 0x1c1f23, 0x7c1f1c, 0x24466e, 0xd8d6cf, 0x5c6066, 0x2f4d3a, 0xc4882a].map(hex);
+/** Where the parked cars of Meridian stand: x, y, z, direction x, direction z, model. */
+const cars: number[][] = [];
+/** What you bump into: two boxes per car, body and cabin. All their curves as well would take more memory than the whole city. */
+export function carHulls() {
+  const v: number[] = [], ix: number[] = [], box = parked.map(({ p }) => { let H = 0; for (let i = 1; i < p.length; i += 3) H = Math.max(H, p[i]); return [0, 1].map(up => { const b = [1e9, up ? H * 0.5 : 1e9, 1e9, -1e9, -1e9, -1e9]; for (let i = 0; i < p.length; i += 3) if (up ? p[i + 1] > H * 0.68 : p[i + 1] < H * 0.62) for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], p[i + k]); b[k + 3] = Math.max(b[k + 3], p[i + k]); } return b; }); });
+  for (const [x, y, z, fx, fz, m] of cars) for (const b of box[m]) { const o = v.length / 3; for (let i = 0; i < 8; i++) { const a = b[i & 1 ? 3 : 0], h = b[i & 2 ? 4 : 1], c = b[i & 4 ? 5 : 2]; v.push(x + a * fz + c * fx, y + h, z - a * fx + c * fz); } for (const [p, q, r, s] of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]) ix.push(o + p, o + q, o + r, o + p, o + r, o + s); }
+  return { verts: new Float32Array(v), ind: new Uint32Array(ix) };
+}
 const parked: { p: ArrayLike<number>; n: ArrayLike<number>; c: ArrayLike<number>; t: ArrayLike<number> }[] = [];
 function car(x: number, z: number, alongX: boolean, y = 0) {
   if (!parked.length) for (const g of [sedan, hatch, suv, van].map(f => f(thin ? 7 : 14).geo)) parked.push({ p: g.getAttribute('position').array, n: g.getAttribute('normal').array, c: g.getAttribute('color').array, t: g.getAttribute('aTint').array });
-  const col = pick(CAR), f = rnd() < 0.5 ? 1 : -1, fx = alongX ? f : 0, fz = alongX ? 0 : f, q = parked[[0, 1, 2, 0, 1, 3, 1][Math.abs(Math.round(x * 3 + z * 7)) % 7]], k = bin('car', x, z), o = k.p.length / 3;
+  const col = pick(CAR), f = rnd() < 0.5 ? 1 : -1, fx = alongX ? f : 0, fz = alongX ? 0 : f, w = [0, 1, 2, 0, 1, 3, 1][Math.abs(Math.round(x * 3 + z * 7)) % 7], q = parked[w], k = bin('car', x, z), o = k.p.length / 3;
+  cars.push([x, y, z, fx, fz, w]);
   for (let i = 0; i < q.t.length; i++) { const a = i * 3, t = q.t[i]; k.p.push(x + q.p[a] * fz + q.p[a + 2] * fx, y + q.p[a + 1], z - q.p[a] * fx + q.p[a + 2] * fz); k.n.push(q.n[a] * fz + q.n[a + 2] * fx, q.n[a + 1], -q.n[a] * fx + q.n[a + 2] * fz); for (let e = 0; e < 3; e++) k.c.push(q.c[a + e] * (t ? col[e] : 1)); k.u.push(0, 0); k.i.push(o + i); }
 }
 function lamp(x: number, z: number, dx: number, dz: number) { const g = hex(0x3a4046); cyl('metal', x, CURB, z, 0.1, 0.06, 7, g, 6, false); rod('metal', [x, CURB + 6.9, z], [x + dx * 2, CURB + 7.2, z + dz * 2], 0.05, g); box('lamp', x + dx * 2, CURB + 7.08, z + dz * 2, 0.9, 0.12, 0.9, W, { under: true }); const px = x + dx * 2, pz = z + dz * 2, r = 9, y = CURB + 0.03; quad('pool', [px - r, y, pz + r], [px + r, y, pz + r], [px + r, y, pz - r], [px - r, y, pz - r], [0, 0, 1, 0, 1, 1, 0, 1], W, [px, pz]); }
@@ -210,7 +220,7 @@ const BLOCK: Record<string, (x: number, z: number, i: number, j: number) => void
   },
   S(x, z) { // stadium: open bowl with two tunnels
     slab(x, z, 'walk'); const K = 44, at: [number, number] = [x, z], pt = (r: number, a: number, y: number): V => [x + Math.cos(a) * r * 0.8, y, z - Math.sin(a) * r]; flat('court', x - 17, z - 25, x + 17, z + 25, CURB + 0.04, 34);
-    { const k = bin('court', x, z), n = k.u.length; k.u.splice(n - 8, 8, 0, 0, 1, 0, 1, 1, 0, 1); }
+    { const k = bin('court', x, z), n = k.u.length; k.u.a.set([0, 0, 1, 0, 1, 1, 0, 1], n - 8); }
     for (let i = 0; i < K; i++) { const a = i / K * 6.28319, b = (i + 1) / K * 6.28319, mid = (a + b) / 2, tun = Math.abs(Math.cos(mid)) < 0.1, y0 = tun ? 6.5 : CURB + 1; for (let r = tun ? 3 : 0; r < 8; r++) { const r0 = 31 + r * 1.55, y = CURB + 1 + r * 1.75, col = (i % 6 < 3 ? hex(0x2f6fa8) : hex(0xd8dde0)); quad('paint', pt(r0, b, y), pt(r0, a, y), pt(r0, a, y + 1.75), pt(r0, b, y + 1.75), [0, 0, 1, 0, 1, 1, 0, 1], hex(0x9a9a96), at); void col; quad('paint', pt(r0, a, y + 1.75), pt(r0 + 1.55, a, y + 1.75), pt(r0 + 1.55, b, y + 1.75), pt(r0, b, y + 1.75), [0, 0, 1, 0, 1, 1, 0, 1], col, at); }
       quad('cement', pt(43.4, a, tun ? 6.5 : CURB), pt(43.4, b, tun ? 6.5 : CURB), pt(43.4, b, 17), pt(43.4, a, 17), [i, 0, i + 1, 0, i + 1, 4, i, 4], W, at); quad('cement', pt(43.4, b, 14), pt(43.4, a, 14), pt(43.4, a, 17), pt(43.4, b, 17), [i, 0, i + 1, 0, i + 1, 1, i, 1], W, at); if (tun) quad('cement', pt(43.4, a, y0), pt(35.6, a, y0), pt(35.6, b, y0), pt(43.4, b, y0), [0, 0, 1, 0, 1, 1, 0, 1], W, at); }
     for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { cyl('metal', x + a * 36, CURB, z + b * 38, 0.6, 0.35, 28, hex(0x8a9298), 8); box('lamp', x + a * 36, 28, z + b * 38, 5, 3, 0.6, W, { under: true }); }
@@ -245,7 +255,7 @@ function decor(lite: boolean) {
 let thin = false;      // Quest: fewer leaves
 /** `far`: nobody comes near the parked cars (the airplane), so they can be simple. */
 export function buildCity(lite = false, far = lite): THREE.Group {
-  thin = far; parked.length = 0;
+  thin = far; parked.length = cars.length = 0;
   seed = 20261; bins.clear(); built.length = 0; streetGrid.steam.length = 0; const M = materials(), g = new THREE.Group(); g.name = CITY_NAME;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (C0 + i) * P, z = (C0 + j) * P; BLOCK[MAP[j][i]](x, z, i, j); }
   // streets: road pieces between crossings, one texture tile = 18 m
@@ -258,6 +268,6 @@ export function buildCity(lite = false, far = lite): THREE.Group {
   for (const [x, z, w, d, y] of [[-52, 124, 44, 5, 24], [52, 84, 44, 5, 32], [84, -52, 5, 44, 28], [-124, -52, 5, 44, 20]] as number[][]) { box('panel', x, y, z, w, 4, d, W, { t: TILE, top: 'roof' }); box('metal', x, y - 0.5, z, w, 0.5, d + 0.6, hex(0x6a7278), { under: true }); }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (MAP[j][i] === 'I') streetGrid.steam.push([(C0 + i) * P + 28, CURB + 58, (C0 + j) * P - 26, 1.7]);
   decor(lite); { const t = adTexture(), m = new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0, vertexColors: true, roughness: 0.4 }); m.name = 'ads'; M.ads = m; }
-  for (const [k, b] of bins) { const mat = k.split('|')[0], geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); geo.setIndex(b.i); const m = new THREE.Mesh(geo, M[mat]); m.name = k; g.add(m); }
+  for (const [k, b] of bins) { const mat = k.split('|')[0], geo = new THREE.BufferGeometry(), n = b.p.length / 3; geo.setAttribute('position', new THREE.BufferAttribute(b.p.take(), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(b.n.take(), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(b.u.take(), 2)); geo.setAttribute('color', new THREE.BufferAttribute(b.c.take(), 3)); geo.setIndex(new THREE.BufferAttribute(small(b.i.take(), n), 1)); const m = new THREE.Mesh(geo, M[mat]); m.name = k; g.add(m); }
   bins.clear(); return g;
 }

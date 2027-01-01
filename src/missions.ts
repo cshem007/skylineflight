@@ -1,3 +1,4 @@
+import MERIDIAN from './gaterun.json';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { World } from './world';
@@ -117,6 +118,8 @@ export class GateRun extends Mission {
     // Greedy flowing course: each gate 22-48 m on, clear line from the last one, keeps the direction smooth.
     // Randomised, so build a few and keep the longest.
     let bestCourse: Gate[] = []; const rnd = seeded(4107);
+    // Meridian: written down, so that best runs and their ghosts stay right when a small thing on the street changes. Phones and Quest have their own, with fewer trees around
+    if (w.original) { this.gates = []; for (const r of MERIDIAN[w.lite ? 'lite' : 'full']) this.gates.push(this.build(w, new THREE.Vector3(r[0], r[1], r[2]), new THREE.Vector3(r[3], r[4], r[5]).normalize(), r[6])); bestCourse = this.gates; }
     for (let attempt = 0; attempt < 6 && bestCourse.length < 12; attempt++) {
     this.gates = []; this.group.clear();
     let prev = env.fm.home.clone().setY(env.fm.home.y + 4), heading = new THREE.Vector3(0, 0, -1);
