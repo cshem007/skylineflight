@@ -26,6 +26,7 @@ export interface Brief { mission: string; objectives: string[]; ready: boolean }
 type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief' | 'room';
 /** Where Back goes. */
 const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu', map: 'menu' };
+const GAME_ICON = { race: 'race', tag: 'tag', guns: 'missions', park: 'freestyle' } as const;
 interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
 
 const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;
@@ -48,6 +49,7 @@ export class VrHub {
   private hits: Hit[] = []; private info: Brief | null = null; private sel = -1; private placed = 0; private minute = -1;
   private drone: DroneModel | null = null; private spin = 0; private t = 0;
   private hands: { ray: THREE.Object3D; line: THREE.Mesh; dot: THREE.Mesh; stick: THREE.Mesh; hover: Hit | null; held: Hit | null; px: number; py: number; moved: boolean; pin: number; on: boolean }[] = [];
+  /** What the right half of the room page shows. */ private side: 'play' | 'drones' | 'say' = 'play';
   private flick = false; private cur = 1; private pics = new Map<string, HTMLImageElement>();
 
   constructor(renderer: THREE.WebGLRenderer, rig: THREE.Object3D, private host: VrHost) {
@@ -136,7 +138,7 @@ export class VrHub {
   }
 
   /* ---------- drawing ---------- */
-  private go(p: Page) { this.page = p; this.draw(); }
+  private go(p: Page) { this.page = p; this.side = 'play'; this.draw(); }
   private up_() { this.go(UP[this.page] ?? 'home'); }
   private missions() { this.cur = this.host.state.missionIdx || 1; this.go('missions'); }
   private turn(d: number) { this.pick('droneIdx', nextDrone(this.host.state.droneIdx, d, this.host.free)); }
@@ -205,16 +207,27 @@ export class VrHub {
     row(620, 'Weather', 'Rain brings more wind.', wx.names.map((nm, i) => [nm, settings.v.weather === wx.choices[i], false, set('weather', wx.choices[i] as string)]));
     this.btn('Fly', 850, 880, 1116, 140, () => this.play(0), { go: true, size: 54 });
   }
-  /** The race room: who flies what, quick chat, start. */
+  /** The room: who is here, and one thing on the right: the games, or the drones, or the quick lines. */
   private room_() {
-    const rc = this.host.race?.() ?? null; if (!rc) { this.page = 'home'; this.home_(); return; } const P = rc.party, me = P.players.get(P.me), X = 712, w = 308, g = this.g;
-    this.T('Pilots', 56, 178, 34, SOFT); P.list.forEach((p, i) => { const y = 200 + i * 62; g.fillStyle = P.color(p.id); g.beginPath(); g.arc(72, y + 26, 11, 0, 7); g.fill(); this.T(p.id === P.me ? `${p.name} (you)` : p.name, 98, y + 38, 33, INK, 'left', 700, SANS, 280); this.T(DRONES[p.drone].name, 660, y + 38, 31, SOFT, 'right', 500, SANS, 260); });
-    this.T('Drones: one of each. Point at a taken one to offer a swap.', X, 178, 31, SOFT, 'left', 500, SANS, 1280);
-    DRONES.forEach((d, i) => { const x = X + (i % 4) * (w + 14), y = 200 + Math.floor(i / 4) * 122, h = P.holder(i), mine = me?.drone === i; this.box(x, y, w, 110, 14, mine ? '#14506A' : 'rgba(20,34,46,.9)', mine ? CYAN : h ? P.color(h.id) : LINEC); this.T(d.name, x + 20, y + 48, 34, h ? SOFT : INK, 'left', 700, SANS, w - 40); this.T(h ? h.name : mine ? 'You' : 'Free', x + 20, y + 90, 31, h ? P.color(h.id) : SOFT, 'left', 500, SANS, w - 40); if (!mine) this.hits.push({ x, y, w, h: 110, on: () => h ? P.ask(i) : rc.take(i) }); });
-    PHRASES.forEach((t, i) => this.btn(t, X + (i % 4) * (w + 14), 578 + Math.floor(i / 4) * 102, w, 90, () => P.say(i), { size: 32 }));
-    this.T('Chat', 56, 742, 34, SOFT); let y = 764; if (!P.chat.length) this.T('Nobody said anything yet.', 56, 800, 31, SOFT, 'left', 500);
-    for (const l of P.chat.slice(-3)) { const can = P.open(l); this.T(l.name, 56, y + 34, 31, l.color, 'left', 700, SANS, 420); y = this.wrap(l.text, 56, y + 74, can ? 430 : 600, 31, INK) - 32; if (can) this.btn('Swap', 506, y - 96, 154, 92, () => P.accept(l), { go: true, size: 34 }); }
-    const why = P.state.phase === 'race' ? 'They are playing' : P.isHost ? 'Needs 2 pilots' : 'The host starts'; this.btn('Fly around', X, 836, 400, 184, () => this.play(0), { go: true, size: 46 }); GAMES.forEach((m, i) => this.btn(m.name, X + 414 + (i % 2) * 437, 836 + Math.floor(i / 2) * 98, 423, 86, () => rc.play?.(m.id), { off: !rc.play, size: 38 })); if (!rc.play) this.T(why, X + 844, 1062, 31, SOFT, 'center', 500);
+    const rc = this.host.race?.() ?? null; if (!rc) { this.page = 'home'; this.home_(); return; }
+    const P = rc.party, me = P.players.get(P.me), X = 760, RW = W - 56 - X, g = this.g, side = (s: typeof this.side) => () => { this.side = this.side === s ? 'play' : s; this.draw(); };
+    // left: you, your friends, what they said
+    P.list.forEach((p, i) => { const y = 168 + i * 66, mine = p.id === P.me; g.fillStyle = P.color(p.id); g.beginPath(); g.arc(74, y + 26, 12, 0, 7); g.fill(); this.T(mine ? `${p.name} (you)` : p.name, 104, y + 39, 37, INK, 'left', 700, SANS, 330); this.T(p.here ? DRONES[p.drone].name : 'not ready', 690, y + 39, 35, SOFT, 'right', 500, SANS, 230); });
+    if (P.list.length < 2) { this.wrap(`Nobody else yet. They join with the code ${P.code}.`, 56, 300, 600, 37, SOFT); }
+    const last = P.chat.slice(-2); let y = 732; for (const l of last.every(l => l.ask) ? last.slice(-1) : last) { const can = P.open(l), top = y; this.T(l.name, 56, y, 35, l.color, 'left', 700, SANS, 420); y = this.wrap(l.text, 56, y + 44, can ? 440 : 630, 35, INK) + 14; if (can) this.btn('Swap', 520, top - 32, 170, 96, () => P.accept(l), { go: true, size: 37 }); }
+    this.btn('Say something', 56, 952, 634, 104, side('say'), { on: this.side === 'say', size: 38 });
+    // right
+    this.T('Your drone', X, 212, 37, SOFT, 'left', 500); this.T(DRONES[me?.drone ?? 0].name, X + 230, 214, 46, INK, 'left', 700, SANS, 560); this.btn(this.side === 'drones' ? 'Done' : 'Change', W - 56 - 250, 152, 250, 96, side('drones'), { on: this.side === 'drones', size: 38 });
+    if (this.side === 'drones') {
+      const w = (RW - 40) / 3, h = 172;
+      DRONES.forEach((d, i) => { const x = X + (i % 3) * (w + 20), a = 284 + Math.floor(i / 3) * (h + 20), o = P.holder(i), mine = me?.drone === i; this.box(x, a, w, h, 18, mine ? '#14506A' : 'rgba(20,34,46,.9)', mine ? CYAN : LINEC); this.T(d.name, x + 26, a + 74, 40, INK, 'left', 700, SANS, w - 50); this.T(mine ? 'Yours' : o ? `Ask ${o.name} to swap` : 'Free', x + 26, a + 126, 35, o && !mine ? P.color(o.id) : SOFT, 'left', 500, SANS, w - 50); if (!mine) this.hits.push({ x, y: a, w, h, on: () => { if (o) P.ask(i); else rc.take(i); this.side = 'play'; this.draw(); } }); });
+      return;
+    }
+    if (this.side === 'say') { const w = (RW - 24) / 2, h = 172; PHRASES.forEach((t, i) => this.btn(t, X + (i % 2) * (w + 24), 284 + Math.floor(i / 2) * (h + 20), w, h, () => { P.say(i); this.side = 'play'; this.draw(); }, { size: 42 })); return; }
+    const w = (RW - 24) / 2, h = 250, off = !rc.play;
+    this.btn('Fly around', X, 284, RW, 150, () => this.play(0), { go: true, size: 52 });
+    GAMES.forEach((m, i) => { const x = X + (i % 2) * (w + 24), a = 470 + Math.floor(i / 2) * (h + 24); g.globalAlpha = off ? 0.4 : 1; this.card(GAME_ICON[m.id], m.name, m.text, x, a, w, h, off ? null : () => rc.play?.(m.id)); g.globalAlpha = 1; });
+    if (off) this.T(P.state.phase === 'race' ? 'They are playing. You can join the next one.' : P.isHost ? 'The games need at least two of you.' : 'The host starts the games.', X + RW / 2, 1054, 36, SOFT, 'center', 500);
   }
   private menu_() {
     const w = 942, h = 214, r = rank();
