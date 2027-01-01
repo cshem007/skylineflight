@@ -18,7 +18,7 @@
     <h1>Guns &amp; Rotors</h1>
     <p class="lead">Six drones, one container port. First to 12 wins.</p>
     <div class="levels" role="group" aria-label="How good the others are"><button type="button" data-l="easy">Easy</button><button type="button" data-l="normal">Normal</button><button type="button" data-l="hard">Hard</button></div>
-    <div class="go"><button type="button" id="play" disabled>Loading</button><button type="button" id="vr" hidden>Play in the headset</button></div>
+    <div class="go"><button type="button" id="play" disabled>Loading</button><button type="button" id="vr" hidden>Play in the headset</button><button type="button" id="friends">Play with friends</button></div>
     </div>
     <dl id="keys"></dl>
   </main>
@@ -31,10 +31,11 @@
     <label>Sound <input id="vol" type="range" min="0" max="1" step="0.05"></label>
   </section>
   <section id="end" hidden>
-    <h2></h2><p></p>
+    <h2></h2><p></p><p class="wait" aria-live="polite"></p>
     <table><thead><tr><th>Pilot</th><th>Got</th><th>Lost</th></tr></thead><tbody></tbody></table>
     <div class="next"><button type="button" class="main" data-a="again">Play again</button><button type="button" data-a="quit">Back to the menu</button></div>
   </section>
+  <dialog id="room"></dialog>
   <p id="turn">Turn your phone sideways.</p>
   <script type="module" src="./src/guns/main.ts"></script>
 </body>

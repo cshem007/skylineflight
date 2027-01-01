@@ -1,4 +1,5 @@
 import type { JsonValue, MessageAction, Room } from 'trystero';
+import { cleanCode, cleanName, codeFromLink, newCode } from './code';
 import { DRONES } from '../drones';
 import { CAPITALS } from '../capital';
 import { relays as turn } from './turn';
@@ -41,11 +42,8 @@ export const PHRASES = ["What's up?", 'Ready!', 'Wait for me', 'Catch me!', 'Oop
 /** One line of chat. An `ask` is a swap: the sender wants `want` and gives `give`. */
 export interface Line { from: string; name: string; color: string; text: string; at: number; ask?: { to: string; want: number; give: number } }
 
-const ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', KEY = 'skyline.room', NAME = 'skyline.name';
-export const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))].map(n => ABC[n % ABC.length]).join('');
-export const cleanCode = (s: string) => { const c = s.toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 6 && [...c].every(x => ABC.includes(x)) ? c : ''; };
-export const cleanName = (s: unknown, max = 14) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, max);
-export const codeFromLink = () => { const m = /[#&]room=([A-Za-z0-9]+)/.exec(location.hash); return m ? cleanCode(m[1]) : ''; };
+const KEY = 'skyline.room', NAME = 'skyline.name';
+export { cleanCode, cleanName, codeFromLink, newCode };
 const num = (v: unknown, lim: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim;
 const nums = (v: unknown, n: number, lim: number): v is number[] => Array.isArray(v) && v.length === n && v.every(x => num(x, lim));
 const read = (s: Storage | undefined, k: string) => { try { return s?.getItem(k) ?? null; } catch { return null; } };
