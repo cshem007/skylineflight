@@ -4,7 +4,7 @@ import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
-import { GAMES, PHRASES, type Game, type Party } from './race/party';
+import { PHRASES, PICKS, type Game, type Party } from './race/party';
 import { chooseMission, tripName, isNew, learned, nextDrone, flyLine, MISSIONS, MODE_HELP, setStartMode, startModeOf, startModes, type HubState } from './hub';
 import { icon, mark } from './icons';
 import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
@@ -226,7 +226,7 @@ export class VrHub {
     if (this.side === 'say') { const w = (RW - 24) / 2, h = 172; PHRASES.forEach((t, i) => this.btn(t, X + (i % 2) * (w + 24), 284 + Math.floor(i / 2) * (h + 20), w, h, () => { P.say(i); this.side = 'play'; this.draw(); }, { size: 42 })); return; }
     const w = (RW - 24) / 2, h = 250, off = !rc.play;
     this.btn('Fly around', X, 284, RW, 150, () => this.play(0), { go: true, size: 52 });
-    GAMES.forEach((m, i) => { const x = X + (i % 2) * (w + 24), a = 470 + Math.floor(i / 2) * (h + 24); g.globalAlpha = off ? 0.4 : 1; this.card(GAME_ICON[m.id], m.name, m.text, x, a, w, h, off ? null : () => rc.play?.(m.id)); g.globalAlpha = 1; });
+    PICKS.forEach((m, i) => { const last = i === PICKS.length - 1 && i % 2 === 0, x = X + (i % 2) * (w + 24), a = 470 + Math.floor(i / 2) * (h + 24); g.globalAlpha = off ? 0.4 : 1; this.card(GAME_ICON[m.id], m.name, m.text, x, a, last ? RW : w, h, off ? null : () => rc.play?.(m.id)); g.globalAlpha = 1; });
     if (off) this.T(P.state.phase === 'race' ? 'They are playing. You can join the next one.' : P.isHost ? 'The games need at least two of you.' : 'The host starts the games.', X + RW / 2, 1054, 36, SOFT, 'center', 500);
   }
   private menu_() {

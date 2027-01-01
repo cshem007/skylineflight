@@ -15,12 +15,14 @@ export const MAX = 8;
 export type Game = 'race' | 'tag' | 'guns' | 'park';
 const LENGTH: Partial<Record<Game, number>> = { tag: TAG_TIME, guns: GUN_TIME, park: PARK_TIME };
 /** What a room can play, in words. */
-export const GAMES: { id: Game; name: string; text: string }[] = [
+export const GAMES: { id: Game; name: string; text: string; /** Not offered anywhere, but still works when a friend with an older page starts it. */ hidden?: true }[] = [
   { id: 'race', name: 'Race', text: '12 rings. First one home wins.' },
   { id: 'tag', name: 'Tag', text: 'One is it. The circle closes.' },
-  { id: 'guns', name: 'Guns & Rotors', text: 'Five hits and they are out.' },
+  { id: 'guns', name: 'Guns & Rotors', text: 'Five hits and they are out.', hidden: true },
   { id: 'park', name: 'Skypark', text: 'Rings, dives and flips for points.' }
 ];
+/** What you can pick. */
+export const PICKS = GAMES.filter(g => !g.hidden);
 export const COLORS = ['#FFB020', '#3FD0FF', '#5BE38C', '#FF6B8B', '#B48CFF', '#FFE45C', '#FF8A4C', '#9FE6FF'];
 /** What a drone is doing: only `fly` can be bumped. `safe` = just back from a crash, or paused. */
 export const PH = { wait: 0, fly: 1, crash: 2, safe: 3, done: 4 } as const;

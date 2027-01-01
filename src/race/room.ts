@@ -2,7 +2,7 @@ import qrcode from 'qrcode-generator';
 import { DRONES } from '../drones';
 import { esc, phraseButtons } from './chat';
 import { icon } from '../icons';
-import { cleanCode, newCode, GAMES, MAX, type Game, type Party, type Player } from './party';
+import { cleanCode, newCode, GAMES, MAX, PICKS, type Game, type Party, type Player } from './party';
 import { ago, forgetRoom, recent } from './recent';
 import { send } from '../app';
 import './room.css';
@@ -80,7 +80,7 @@ ${again}<p class="small">Up to ${MAX} people. Play with people you know: your de
 <div class="cols"><section><h3 class="cnt"></h3><ul class="who" aria-live="polite"></ul>
 <div class="inv"><div><button type="button" class="alt" data-r="invite"><b>Invite friends</b></button><p>or code <strong>${esc(this.party.code)}</strong></p></div><div class="qr" aria-label="QR code of the room link"></div></div>
 <ul class="log" aria-live="polite" hidden></ul><button type="button" class="txt" data-r="phr" aria-expanded="false">${icon('chat', 20)}Say something</button><div class="phr" hidden>${phraseButtons()}</div></section>
-<section><h3>Play</h3><p class="hint"></p><div class="plays"><button type="button" class="go" data-r="fly">${icon('drone', 28)}<b>Fly around</b><span>Free flight together. Come and go.</span></button>${GAMES.map(g => `<button type="button" data-p="${g.id}">${icon({ race: 'race', tag: 'tag', guns: 'missions', park: 'freestyle' }[g.id], 28)}<b>${g.name}</b><span>${g.text}</span></button>`).join('')}</div></section></div>
+<section><h3>Play</h3><p class="hint"></p><div class="plays"><button type="button" class="go" data-r="fly">${icon('drone', 28)}<b>Fly around</b><span>Free flight together. Come and go.</span></button>${PICKS.map(g => `<button type="button" data-p="${g.id}">${icon({ race: 'race', tag: 'tag', guns: 'missions', park: 'freestyle' }[g.id], 28)}<b>${g.name}</b><span>${g.text}</span></button>`).join('')}</div></section></div>
 <div class="foot"><span>City: <b class="where"></b></span><button type="button" class="txt" data-r="city">Change city</button><button type="button" class="txt out" data-r="leave">Leave room</button></div>`;
   }
   private qr(text: string) {
