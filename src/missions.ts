@@ -393,6 +393,11 @@ export class Freestyle extends Mission {
   private flipAcc = 0; private rollAcc = 0; private trickT = 0; private diveT = -99; private msg = ''; private msgT = 0;
   private stats = { rings: 0, flips: 0, rolls: 0, close: 0, dives: 0, best: 0 };
   private readonly TIME = 150;
+  /** friends = flown in a room (race/park.ts): the room keeps the time, and a crash only costs the combo. */
+  constructor(private friends = false) { super(); }
+  get points() { return this.score; }
+  /** The last thing that scored, while it is fresh. */ get news() { return this.msgT > 0 ? this.msg : ''; }
+  dropCombo(at: THREE.Vector3) { this.chain = this.chainT = 0; this.flipAcc = this.rollAcc = 0; this.prev.copy(at); }
   setup(env: MissionEnv) {
     const w = env.world, f = env.fm; this.world = w; this.oldHome.copy(w.home); this.oldYaw = w.homeYaw;
     // find the lowest patch of city (by rooftop height) near home, big enough for the arena
@@ -490,7 +495,7 @@ export class Freestyle extends Mission {
     }
     this.stats.best = Math.max(this.stats.best, this.score);
     this.prev.copy(f.pos);
-    if (this.elapsed >= this.TIME) this.end(f, 'Time up');
+    if (this.elapsed >= this.TIME && !this.friends) this.end(f, 'Time up');
   }
   private end(f: FlightModel, title: string) {
     this.finish(true, this.score, [['Score', String(this.score)], ['Rings', String(this.stats.rings)], ['Flips · rolls', `${this.stats.flips} · ${this.stats.rolls}`], ['Close calls · dives', `${this.stats.close} · ${this.stats.dives}`], ['Mode', f.manual ? 'Manual ×1.5' : 'Assisted (no tricks)']], title, false, f.drone.id);

@@ -104,11 +104,12 @@ export const DRONES: Drone[] = [
   }
 ];
 
-/** Races with fair speeds: every drone gets nearly the same speed and push, so the pilot decides. Weight, size and turning stay its own. */
-export function fair(d: Drone): Drone {
-  const near = (own: number, all: number) => all + (own - all) * 0.12, all: Record<string, [number, number, number, number]> = { C: [6, 5, 5, 4], N: [11, 7, 6, 8], S: [20, 10, 9, 14] };
-  return { ...d, twr: near(d.twr, 6), modes: d.modes.map(m => { if (m.kind === 'manual') return { ...m, vmax: near(m.vmax, 30) }; const [v, u, w, a] = all[m.id] ?? all.N; return { ...m, vmax: near(m.vmax, v), vUp: near(m.vUp, u), vDown: near(m.vDown, w), accel: near(m.accel, a) }; }) };
-}
+/** Games with friends: exactly the same speed, push, turning, wind and battery for every drone, and no faster mode hidden behind a button. Only looks, sound, size and weight stay its own. */
+export const even = (d: Drone, modes: FlightMode[]): Drone => ({ ...d, avoidance: false, twr: 6, maxRate: 650, windResist: 12, camTilt: Math.max(18, d.camTilt), modes });
+const RACE: FlightMode = { id: 'S', name: 'Race', kind: 'assisted', vmax: 18, vUp: 10, vDown: 9, yawRate: 160, accel: 14, stabilisedCam: true };
+export const raceDrone = (d: Drone) => even(d, [{ ...RACE }]);
+/** The park with friends: every drone gets Manual, because only Manual can flip. */
+export const parkDrone = (d: Drone) => even(d, [{ ...RACE, name: 'Park', vmax: 15 }, M(30)]);
 
 /* Drones were renamed: carry saved best results over. */
 const WAS: Record<string, string> = { avata2: 'drift', mini4pro: 'wren', mavic3pro: 'magpie', neo: 'pebble' };

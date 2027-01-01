@@ -1,7 +1,8 @@
 import { MEDAL_COLOR, type Medal } from './logbook';
 import type { Objective, Result } from './missions';
 
-export interface Extras { objective?: Objective | null; target?: { x: number; y: number; on: boolean; dist: number } | null; flash?: number; result?: Result | null; resultKey?: string; /** a place you just found */ card?: { title: string; text: string; foot: string } | null }
+const LOCK = '#FF5A4D';
+export interface Extras { objective?: Objective | null; target?: { x: number; y: number; on: boolean; dist: number; /** your gun has them */ lock?: boolean } | null; flash?: number; result?: Result | null; resultKey?: string; /** a place you just found */ card?: { title: string; text: string; foot: string } | null }
 
 // One HUD renderer, drawn into a 2D canvas. On PC that canvas sits over the
 // 3D view; in VR it is a texture on the goggles screen.
@@ -143,8 +144,9 @@ function drawExtras(g: CanvasRenderingContext2D, w: number, h: number, e: Extras
   }
   if (e.target && !e.result) {
     const t = e.target, x = t.x * w, y = t.y * h;
-    g.strokeStyle = '#FFB020'; g.lineWidth = 3; g.fillStyle = '#FFB020';
-    if (t.on) { g.beginPath(); g.moveTo(x, y - 18); g.lineTo(x + 18, y); g.lineTo(x, y + 18); g.lineTo(x - 18, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + (big ? 56 : 44), big ? 34 : 20, '#FFB020', 'center'); }
+    const C = t.lock ? LOCK : '#FFB020'; g.strokeStyle = C; g.lineWidth = t.lock ? 5 : 3; g.fillStyle = C;
+    if (t.lock) g.strokeRect(x - 30, y - 30, 60, 60);
+    if (t.on) { g.beginPath(); g.moveTo(x, y - 18); g.lineTo(x + 18, y); g.lineTo(x, y + 18); g.lineTo(x - 18, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + (big ? 56 : 44), big ? 34 : 20, C, 'center'); }
     else { const ex = Math.min(w - 70, Math.max(70, x)), ey = Math.min(h - 70, Math.max(150, y)), a = Math.atan2(y - h / 2, x - w / 2); g.save(); g.translate(ex, ey); g.rotate(a); g.beginPath(); g.moveTo(22, 0); g.lineTo(-12, -15); g.lineTo(-12, 15); g.fill(); g.restore(); }
   }
   if (e.flash) { g.fillStyle = `rgba(255,255,255,${0.7 * e.flash})`; g.fillRect(0, 0, w, h); }
@@ -298,8 +300,8 @@ export function drawRemoteHud(g: CanvasRenderingContext2D, W: number, H: number,
   // centre: reticle, and the next target
   g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 3; g.beginPath(); g.arc(cx, h / 2 - 30, 14, 0, Math.PI * 2); g.stroke();
   if (e?.target && !e.result) {
-    const t = e.target, x = t.x * w, y = t.y * h; g.strokeStyle = '#FFB020'; g.fillStyle = '#FFB020'; g.lineWidth = 4;
-    if (t.on) { g.beginPath(); g.moveTo(x, y - 24); g.lineTo(x + 24, y); g.lineTo(x, y + 24); g.lineTo(x - 24, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + 56, 28, '#FFB020', 'center'); }
+    const t = e.target, x = t.x * w, y = t.y * h; const C = t.lock ? LOCK : '#FFB020'; g.strokeStyle = C; g.fillStyle = C; g.lineWidth = t.lock ? 6 : 4; if (t.lock) g.strokeRect(x - 38, y - 38, 76, 76);
+    if (t.on) { g.beginPath(); g.moveTo(x, y - 24); g.lineTo(x + 24, y); g.lineTo(x, y + 24); g.lineTo(x - 24, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + (t.lock ? 72 : 56), 28, C, 'center'); }
     else { const ex = Math.min(w - 50, Math.max(50, x)), ey = Math.min(380, Math.max(190, y)), a = Math.atan2(y - h / 2, x - w / 2); g.save(); g.translate(ex, ey); g.rotate(a); g.beginPath(); g.moveTo(26, 0); g.lineTo(-14, -18); g.lineTo(-14, 18); g.fill(); g.restore(); }
   }
 
@@ -348,8 +350,8 @@ function phoneTop(g: CanvasRenderingContext2D, w: number, h: number, n: [string,
   if (banner) { phonePill(g, banner, cx, y, 'rgba(4,8,12,.8)', '#fff', w); y += 31; } if (e?.card && !e.result) drawCard(g, w, y, Math.min(w - 32, tall ? 420 : 380), 0.56, e.card); return y;
 }
 function phoneTarget(g: CanvasRenderingContext2D, w: number, h: number, e: Extras | undefined) {
-  const t = e?.target; if (!t || e?.result) return; const T = phoneText(g), x = t.x * w, y = t.y * h; g.strokeStyle = g.fillStyle = '#FFB020'; g.lineWidth = 2.5;
-  if (t.on) { g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 12, y); g.lineTo(x, y + 12); g.lineTo(x - 12, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + 30, 13, '#FFB020', 'center'); }
+  const t = e?.target; if (!t || e?.result) return; const T = phoneText(g), x = t.x * w, y = t.y * h; const C = t.lock ? LOCK : '#FFB020'; g.strokeStyle = g.fillStyle = C; g.lineWidth = t.lock ? 3.5 : 2.5; if (t.lock) g.strokeRect(x - 20, y - 20, 40, 40);
+  if (t.on) { g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 12, y); g.lineTo(x, y + 12); g.lineTo(x - 12, y); g.closePath(); g.stroke(); T(`${Math.round(t.dist)} m`, x, y + (t.lock ? 38 : 30), 13, C, 'center'); }
   else { const ex = Math.min(w - 34, Math.max(34, x)), ey = Math.min(h * (h > w ? 0.6 : 0.5), Math.max(h > w ? 190 : 110, y)), a = Math.atan2(y - h / 2, x - w / 2); g.save(); g.translate(ex, ey); g.rotate(a); g.shadowColor = OUT; g.shadowBlur = 5; g.beginPath(); g.moveTo(16, 0); g.lineTo(-9, -11); g.lineTo(-9, 11); g.fill(); g.restore(); T(`${Math.round(t.dist)} m`, ex, ey + 30, 13, '#FFB020', 'center'); }
 }
 export function drawTouchHud(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, s: HudState) {

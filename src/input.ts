@@ -39,6 +39,7 @@ export class Input {
   xrGamepads: { left?: Gamepad; right?: Gamepad } = {};
   nav = 0;                                // menu navigation this frame: -1 up, +1 down
   private navHeld = false;
+  /** The trigger: right trigger of a controller, Space or the mouse button. Only the shooting game reads it. */ fire = false; private click = false;
   manualMode = false;                     // set by the game: the drone is in manual (acro) mode
   private pad: Gamepad | null = null;
 
@@ -56,7 +57,8 @@ export class Input {
   constructor() {
     addEventListener('keydown', e => { this.keys.add(e.code); if (!e.repeat) this.taps.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); });
     addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.keys.clear(); this.click = false; });
+    addEventListener('mousedown', e => { if (!e.button && (e.target as HTMLElement).tagName === 'CANVAS') this.click = true; }); addEventListener('mouseup', () => { this.click = false; });
   }
 
   /** true only on the frame the button went down */
@@ -115,6 +117,7 @@ export class Input {
       const now = performance.now(), q = 1 - Math.exp(-Math.min(0.1, (now - this.at) / 1000) * 12); this.at = now; const sm = (o: number, n: number) => Math.abs(n - o) < 0.004 ? n : o + (n - o) * q;      // the same feel at 60 and at 144 frames
       s = { throttle: sm(this.raw.throttle, s.throttle), yaw: sm(this.raw.yaw, s.yaw), pitch: sm(this.raw.pitch, s.pitch), roll: sm(this.raw.roll, s.roll) };
     }
+    this.fire = this.source === 'quest' ? !!R?.buttons[0]?.pressed && !this.desk?.mute.right : this.source === 'gamepad' ? b.arm || pad?.mapping === 'standard' && !!pad.buttons[7]?.pressed : this.source === 'keyboard' && (b.arm || this.click);
     this.raw = s; if (this.desk) { s = { ...s, ...this.desk.sticks }; for (const p of this.desk.press) b[p as keyof Buttons] = true; } this.sticks = s;
     // a fresh key-down always counts as a press, even if no frame saw the previous release
     const t = (c: string) => this.taps.has(c);

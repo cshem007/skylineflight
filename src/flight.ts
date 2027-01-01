@@ -52,7 +52,7 @@ export class FlightModel {
   }
   cycleMode() { this.toMode((this.modeIdx + 1) % this.drone.modes.length); }
   /** By letter. A drone without Cine stays in Normal. */
-  setMode(id: string) { const at = (x: string) => this.drone.modes.findIndex(m => m.id === x), i = at(id) >= 0 ? at(id) : at('N'); if (i >= 0 && i !== this.modeIdx) this.toMode(i); }
+  setMode(id: string) { const at = (x: string) => this.drone.modes.findIndex(m => m.id === x), i = at(id) >= 0 ? at(id) : Math.max(0, at('N')); if (i >= 0 && i !== this.modeIdx) this.toMode(i); }
   private toMode(i: number) {
     const was = this.manual; this.modeIdx = i;
     if (was && !this.manual) { // leaving manual: capture heading from attitude

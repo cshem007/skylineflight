@@ -24,7 +24,7 @@ export function gridSpot(world: World, home: THREE.Vector3, homeYaw: number, rad
 
 /** Gate run against friends: one shared start, crashes cost time but do not end it. */
 export class RaceRun extends GateRun {
-  id = 'race'; name = 'Race'; objectives = ['Same 12 rings for everybody. First through the last one wins.', 'Crash and you are back at your last ring in a moment.', 'You can bump each other: heavy drones push harder.'];
+  id = 'race'; name = 'Race'; objectives = ['Same 12 rings for everybody. First through the last one wins.', 'Crash and you are back at your last ring in a moment.', 'Every drone is equally fast. You can bump each other.'];
   /** Take-off has been pressed for you at GO. */ launched = false;
   protected ghosts = false;
   protected get scoreId() { return 'race'; }
@@ -36,7 +36,7 @@ export class RaceRun extends GateRun {
   get live() { const c = this.party.clock(); return c !== null && c >= 0; }
   update(dt: number, env: MissionEnv) {
     const c = this.party.clock(); if (c === null || c < 0) { this.prev.copy(env.fm.pos); return; }
-    this.elapsed = c; this.pass(dt, env.fm);
+    this.elapsed = c; env.fm.battery = 1; this.pass(dt, env.fm);
     const g = this.gates[this.next]; if (g) this.party.progress.set(this.party.me, g.pos.distanceTo(env.fm.pos));
     if (!g) { const t = +c.toFixed(2); this.party.finish(t); this.finish(true, t, [], '', true); this.refresh(); }
     else if (this.party.timeUp) { this.finish(false, 0, [], '', true); this.refresh(); }
@@ -113,14 +113,16 @@ export class Rivals {
     }
   }
   /** Where the others are now (those you can see). */
-  spots() { return [...this.all].filter(([, r]) => r.mesh.visible).map(([id, r]) => ({ id, pos: r.pos, ph: r.ph })); }
+  spots() { return [...this.all].filter(([, r]) => r.mesh.visible).map(([id, r]) => ({ id, pos: r.pos, vel: r.vel, ph: r.ph })); }
+  /** You have just come back: nothing can hurt you. */
+  get safe() { return performance.now() < this.safeUntil; }
   /** Distance of every rival to its next ring, for the order in the race. */
   measure(gates: { pos: THREE.Vector3 }[]) { for (const [id, r] of this.all) { const g = gates[r.last?.next ?? 0]; if (g) this.party.progress.set(id, g.pos.distanceTo(r.pos)); } }
   private myPhase(fm: FlightModel, paused: boolean, done: boolean) { return done ? PH.done : fm.phase === 'crashed' ? PH.crash : fm.phase === 'landed' ? PH.wait : paused || performance.now() < this.safeUntil ? PH.safe : PH.fly; }
 
   /** Two drones touch: momentum decides. Whoever's device sees it first works it out for both and tells the other. */
   touch(dt: number, fm: FlightModel): Hit | null {
-    if (!this.party.state.bump || this.myPhase(fm, false, false) !== PH.fly) return null; const now = performance.now();
+    if (this.myPhase(fm, false, false) !== PH.fly) return null; const now = performance.now();
     for (const [id, r] of this.all) {
       if (r.ph !== PH.fly || now < r.cool) continue;
       const reach = (fm.drone.radius + DRONES[r.drone].radius) * 1.7, rel = this.a.copy(fm.pos).sub(r.pos), rv = this.b.copy(fm.vel).sub(r.vel); if (rel.lengthSq() > 25) continue;
@@ -136,7 +138,7 @@ export class Rivals {
   }
   /** The other device saw the touch first. */
   told(v: number[], from: Player, fm: FlightModel): Hit | null {
-    const r = this.all.get(from.id), now = performance.now(); if (!r || now < r.cool || !this.party.state.bump || this.myPhase(fm, false, false) !== PH.fly || r.pos.distanceTo(fm.pos) > 8) return null;
+    const r = this.all.get(from.id), now = performance.now(); if (!r || now < r.cool || this.myPhase(fm, false, false) !== PH.fly || r.pos.distanceTo(fm.pos) > 8) return null;
     r.cool = now + 450; const dv = new THREE.Vector3().fromArray(v); return { who: from, dv, hard: dv.length() > KNOCKOUT };
   }
   private make(p: Player, color: string): Rival {

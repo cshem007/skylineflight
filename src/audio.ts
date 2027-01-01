@@ -112,6 +112,9 @@ export class MotorSound {
   count(go: boolean) { this.tone(go ? 1046 : 523, go ? 0.5 : 0.16, 'square', 0.12); }
   /** Plastic on plastic. k = 0..1 how hard. */
   bump(k: number) { this.burst(0.09, 2600, 0.35 + k * 0.5); this.tone(150 + 60 * k, 0.12, 'triangle', 0.25 + k * 0.25); }
+  /** A bolt leaves a gun, this many metres away. */
+  zap(far: number) { const v = 0.1 / (1 + far / 12); if (v > 0.012) this.tone(1500, 0.1, 'sawtooth', v, 0, 0.25); }
+  /** Your bolt hit. */ ping() { this.tone(1760, 0.07, 'square', 0.1); }
   shutter() { this.burst(0.05, 6000, 0.5); this.burst(0.07, 3000, 0.35); }
   crash() { this.burst(0.45, 500, 0.9); this.tone(90, 0.4, 'sine', 0.5, 0, 0.5); }
   success() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.18, i * 0.11)); }

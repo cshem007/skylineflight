@@ -4,9 +4,12 @@ import { CAPITALS, chosenCapital, setCapital } from './capital';
 import { CityPicker } from './citypicker';
 import * as THREE from 'three';
 import { World, ALT_LIMIT } from './world';
-import { DRONES, fair } from './drones';
+import { DRONES, parkDrone, raceDrone } from './drones';
 import { FlightModel } from './flight';
 import { TagRun, TagSolo, tagDrone } from './race/tag';
+import { GUN_SPEED, GunRun } from './race/guns';
+import { ParkRun } from './race/park';
+import { ScoreRun } from './race/score';
 import { Explore, EXPLORE_CITY, places, setExploreCity, stamp } from './explore';
 import { easyFor, easySpeed, easySticks, keepOff, withEasy } from './easy';
 import { Input } from './input';
@@ -194,11 +197,11 @@ let prepared = false;
 /** The home screen is always in daylight; flights have the light of the real hour, except tag. */
 function light(home: boolean) { if (world.daylight !== home) { world.daylight = home; world.updateSky(); } }
 function prepareFlight() {
-  prepared = false; light(!!cfg.tag || cfg.race !== undefined && party?.state.game === 'tag');      // tag is about seeing each other: always by day
- 
+  const game = cfg.race !== undefined ? party?.state.game ?? 'race' : cfg.tag ? 'tag' : null;
+  prepared = false; light(!!game && game !== 'race');      // these games are about seeing each other: always by day
   const d = DRONES[cfg.droneIdx], t0 = performance.now();
-  const E = settings.v.easy && cfg.race === undefined && cfg.daily === undefined && easyFor(cfg.missionIdx), tg = cfg.tag || cfg.race !== undefined && party?.state.game === 'tag'; fm.setDrone(tg ? tagDrone(d, settings.v.easy) : cfg.race !== undefined && party?.state.fair ? fair(d) : E ? withEasy(d) : d); world.setDroneRadius(d.radius);
-  const si = d.modes.findIndex(m => m.id === (cfg.daily !== undefined || cfg.missionIdx === LESSON && cfg.race === undefined ? 'N' : settings.v.startMode)); if (tg) fm.modeIdx = 0; else if (E) fm.modeIdx = 0; else if (si >= 0) fm.modeIdx = si;
+  const E = settings.v.easy && cfg.race === undefined && cfg.daily === undefined && easyFor(cfg.missionIdx); fm.setDrone(game === 'tag' ? tagDrone(d, settings.v.easy) : game === 'guns' ? tagDrone(d, settings.v.easy, GUN_SPEED) : game === 'park' ? parkDrone(d) : game ? raceDrone(d) : E ? withEasy(d) : d); world.setDroneRadius(d.radius);
+  const si = d.modes.findIndex(m => m.id === (cfg.daily !== undefined || cfg.missionIdx === LESSON && cfg.race === undefined ? 'N' : settings.v.startMode)); if (game || E) fm.modeIdx = 0; else if (si >= 0) fm.modeIdx = si;
   if (mission?.id === 'freestyle') { const mi = d.modes.findIndex(m => m.id === 'M'); if (mi >= 0) fm.modeIdx = mi; }      // Settings: start in Normal / Sport / Manual
   film.clear(); resetToHome(); gimbal = 0; fm.battery = 1;
   droneCam.fov = d.vfov; droneCam.updateProjectionMatrix();
@@ -358,7 +361,7 @@ rig.add(remote);
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
     free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), tag: playTag, plane: () => { location.href = './plane.html?mode=quest'; }, start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
-    race: () => party?.inRoom ? { name: party.title, text: party.players.size > 1 ? `${party.players.size} of you are here` : 'Nobody else yet', start: party.canStart ? () => { party?.start('race'); } : null, tag: party.canStart ? () => { party?.start('tag'); } : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
+    race: () => party?.inRoom ? { name: party.title, text: party.players.size > 1 ? `${party.players.size} of you are here` : 'Nobody else yet', play: party.canStart ? g => { party?.start(g); } : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
   });
   applyQuality();
   world.setWeather(settings.v.weather as 'clear');
@@ -395,9 +398,11 @@ function recenterImmersive() {
 /* ---------- racing friends ---------- */
 let party: Party | null = null, rivals: Rivals | null = null, roomUi: RoomDialog | null = null, shout = '', shoutT = 0, beeped = 0, qchat: QuickChat | null = null, talking = false, going = false;
 const lastShove = new Map<string, number>(), RELOADED = 'skyline.room.city';
-const tagging = () => mission instanceof TagRun || mission instanceof TagSolo;
+/** A game on the clock, not a race. */
+const tagging = () => mission instanceof TagRun || mission instanceof TagSolo || mission instanceof ScoreRun;
+const fireHint = () => touch && input.source === 'touch' ? 'Turn towards somebody: it fires by itself' : `${input.source === 'keyboard' ? 'Space or click' : onDji() ? dji.keys ? 'The shutter' : 'It' : 'The right trigger'} fires${onDji() && !dji.keys ? ' by itself' : ''}`;
 const racing = () => mission instanceof RaceRun ? mission : null;
-const newMission = () => cfg.race !== undefined && party ? party.state.game === 'tag' ? new TagRun(party, cfg.race, rivals!) : new RaceRun(party, cfg.race) : cfg.tag ? new TagSolo(sound) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.places && places().length ? exploring() : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
+const newMission = () => cfg.race !== undefined && party ? party.state.game === 'tag' ? new TagRun(party, cfg.race, rivals!) : party.state.game === 'guns' ? new GunRun(party, cfg.race, rivals!, sound) : party.state.game === 'park' ? new ParkRun(party, cfg.race) : new RaceRun(party, cfg.race) : cfg.tag ? new TagSolo(sound) : cfg.daily !== undefined ? new DailyDrill(cfg.daily, daily?.rival() ?? null) : cfg.missionIdx === LESSON ? new FirstFlight(words) : cfg.places && places().length ? exploring() : cfg.missionIdx === 0 ? new FreeRide(settings.v.easy || !!party?.inRoom, !!party?.inRoom) : createMission(cfg.missionIdx, cfg.waypoints);
 function exploring() { const m = new Explore(CAPITALS.find(c => c.id === WORLD_ID)?.name ?? '', !!party?.inRoom); m.onReach = id => party?.spot(id); return m; }
 /** Flying around while in a room: you see each other. */
 const roaming = () => !racing() && mission?.id === 'free' && !!party?.inRoom;
@@ -429,6 +434,13 @@ function setupRace(own: boolean, cityName: string, city: () => void, linked: str
   P.onGrid = slot => { const old = racing(); if (old) old.done = true; $('menu').hidden = true; onLaunch({ ...pickState, view: settings.v.view === 'desk' && !renderer.xr.isPresenting ? 'fpv' : settings.v.view === 'los' ? 'fpv' : settings.v.view, waypoints: [], race: slot }); launchQueued = true; };
   P.onSpot = (id, name, old) => { if (mission instanceof Explore && state === 'flight' && !old) mission.reach(id, name); else stamp(id); };
   P.onTag = (from, to) => { if (!(mission instanceof TagRun) || mission.done) return; if (to === P.me) { sound.bump(0.6); input.buzz(1, 260); } else { sound.chime(); if (from === P.me) input.buzz(0.6, 90); } };
+  P.onShot = (from, p, d, to) => { if (mission instanceof GunRun && state === 'flight' && !mission.done) mission.seen(from, p, d, to, fm.pos); };
+  P.onHit = by => {
+    if (!(mission instanceof GunRun) || state !== 'flight' || mission.done || menuOpen || rivals!.safe || fm.phase === 'crashed') return;
+    const out = mission.struck(); sound.bump(0.5); input.buzz(0.7, 90); shakeT = Math.max(shakeT, 0.25); if (!out) return;
+    fm.crash(); hitBy = 'OUT'; sound.crash(); input.buzz(1, 300); P.down(by.id);
+  };
+  P.onDown = (who, by) => { if (!(mission instanceof GunRun) || state !== 'flight') return; if (by.id === P.me) sound.chime(); say(by.id === P.me ? `You got ${who.name}` : who.id === P.me ? `${by.name} got you` : `${by.name} got ${who.name}`, 1.8); };
   P.onAbort = () => { if (racing() && !racing()!.done) goHome(); };
   P.onCourse = rows => { racing()?.course(rows); beeped = 4; };
   P.onBump = (v, who) => { const r = racing(); if (state !== 'flight' || !(r ? r.live && !r.done : roaming()) || menuOpen || !fm.armed) return; const h = rivals!.told(v, who, fm); if (h) shoved(h); };
@@ -466,14 +478,14 @@ function comeBack(r: RaceRun) {
   jump(s.p, s.yaw); r.moved(s.p);
   if (s.air) fm.phase = 'flying'; else if (r.live) fm.arm(); rivals?.protect(s.air ? 1.6 : 2.5);
 }
-function tagBack(m: TagSolo) { const s = m.spot(world.home); jump(s.p, s.yaw); if (s.air) fm.phase = 'flying'; }
+function tagBack(m: TagSolo) { const s = m.spot(world.homeYaw); jump(s.p, s.yaw); if (s.air) fm.phase = 'flying'; }
 /** Another drone hit yours. */
 function shoved(h: Hit) {
   const k = Math.min(1, h.dv.length() / 9); fm.knock(h.dv); lastShove.set(h.who.id, performance.now()); sound.bump(k); input.buzz(0.4 + 0.6 * k, 90 + 160 * k); shakeT = Math.max(shakeT, 0.15 + 0.4 * k);
   if (h.hard && !easy()) { fm.crash(); hitBy = `KNOCKED OUT BY ${h.who.name.toUpperCase()}`; sound.crash(); party!.knockedOut(h.who.id); say(`${h.who.name} knocked you out`); }
 }
 function raceBanner(r: RaceRun) {
-  const c = party!.clock(); if (shoutT > 0) return shout; if (c !== null && c > 1 && r instanceof TagRun) return fm.phase === 'crashed' ? 'Back in a moment' : r.banner(); if (c === null) return 'Waiting for everybody to be ready';
+  const c = party!.clock(); if (shoutT > 0) return shout; if (c !== null && c > 1 && (r instanceof TagRun || r instanceof ScoreRun)) return fm.phase === 'crashed' ? 'Back in a moment' : r instanceof GunRun && c < 7 ? fireHint() : r.banner(); if (c === null) return 'Waiting for everybody to be ready';
   return c < -3 ? 'Get ready' : c < 0 ? String(Math.ceil(-c)) : c < 1 ? 'GO!' : fm.phase === 'crashed' ? 'Back at your last ring in a moment' : r.next === r.gates.length - 1 ? 'Last ring' : null;
 }
 /** Runs also while the pause menu is open: the others do not wait. */
@@ -566,7 +578,7 @@ function menuItems(): MenuItem[] {
   const it: MenuItem[] = [], rr = racing();
   if ((rr || roaming()) && talking) return [...[3, 5, 4, 0, 2].map(i => ({ label: PHRASES[i], act: () => { party!.say(i); talking = menuOpen = false; } })), { label: 'Back', act: () => { talking = false; menuSel = 0; } }];
   const man: MenuItem[] = onDji() && fm.phase !== 'crashed' && !(mission instanceof FirstFlight) && fm.drone.modes.some(m => m.kind === 'manual') ? [{ label: fm.manual ? 'Manual off' : 'Fly in Manual', act: () => { fm.setMode(fm.manual ? dji.sw || 'N' : 'M'); menuOpen = false; } }] : [];      // the switch of the remote has no place for it
-  const r2 = rr instanceof TagRun; if (rr) { if (fm.phase !== 'crashed') it.push({ label: r2 ? 'Keep playing' : 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live && !r2) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push(...man, { label: r2 ? 'Leave the game' : 'Leave the race', act: goHome }); return it; }
+  const r2 = !!rr && tagging(); if (rr) { if (fm.phase !== 'crashed') it.push({ label: r2 ? 'Keep playing' : 'Keep racing', act: () => { menuOpen = false; } }); if (rr.live && !r2) it.push({ label: 'Back to the last ring', act: () => { menuOpen = false; comeBack(rr); } }); if (!touch) it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); it.push(...man, { label: r2 ? 'Leave the game' : 'Leave the race', act: goHome }); return it; }
   if (fm.phase !== 'crashed') it.push({ label: 'Resume', act: () => { menuOpen = false; } });
   if (going) return [...around().map(f => ({ label: f.name, act: () => { going = menuOpen = false; jumpTo(f); } })), { label: 'Back', act: () => { going = false; menuSel = 0; } }];
   { const fr = around(); if (fr.length === 1) it.push({ label: `Go to ${fr[0].name}`, act: () => { menuOpen = false; jumpTo(fr[0]); } }); else if (fr.length) it.push({ label: 'Go to a friend', act: () => { going = true; menuSel = 0; } }); if (roaming() && !touch && fm.phase !== 'crashed') it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); }
@@ -649,7 +661,7 @@ function simulate(dt: number) {
     sound.update(0, false); return;
   } else if (input.justPressed('arm')) {
     const r = racing();
-    if (r && !r.live) { /* wait for GO */ }
+    if (r && !r.live || r instanceof GunRun && fm.phase !== 'landed') { /* wait for GO; with a gun this button fires */ }
     else if (fm.phase === 'crashed') { if (r) comeBack(r); else if (mission instanceof TagSolo) tagBack(mission); else { bookTrip(); resetToHome(); } }
     else if (dj) takePhoto();
     else if (fm.phase === 'landed') fm.arm();
@@ -741,7 +753,7 @@ function simulate(dt: number) {
   if (view === 'los' && !los.visible && fm.armed) addWarn(los.lostFor > 3 ? 'VLOS RULE BROKEN' : 'CAN’T SEE DRONE');
 
   if (fm.armed) { const v = fm.vel.length(); trip.s += dt; trip.m += v * dt; trip.top = Math.max(trip.top, v); }
-  const wasDone = !!mission?.done;
+  const wasDone = !!mission?.done; if (mission instanceof GunRun) mission.fire(input.fire, input.source === 'touch' || dj && !dji.keys);
   if (rivals && (racing() || roaming())) { const h = fm.armed ? rivals.touch(dt, fm) : null; if (h) shoved(h); }
   if (mission && !mission.done) {
     if (!wasCrashed && fm.phase === 'crashed') mission.onCrash(env());
@@ -808,7 +820,7 @@ function extras(cam: THREE.Camera): Extras {
   if (t) {
     const v = t.clone().project(cam), behind = v.z > 1, x = behind ? -v.x : v.x, y = behind ? -v.y : v.y;
     const k = behind ? 3 / Math.max(Math.abs(x), Math.abs(y), 0.001) : 1;
-    target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos) };
+    target = { x: x * k * 0.5 + 0.5, y: -y * k * 0.5 + 0.5, on: !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1, dist: t.distanceTo(fm.pos), lock: mission instanceof GunRun && mission.locked };
   }
   return { objective: mission && !(mission.id === 'free' && airT > 4 && !(mission instanceof Explore)) && !(mission instanceof Explore && mission.card) && !(mission instanceof FirstFlight && !renderer.xr.isPresenting) ? mission.objective(e) : null, target, flash: mission instanceof PhotoHunt ? mission.flashAmount : 0, result: mission?.result ?? null, card: mission instanceof Explore ? mission.card : null, resultKey: racing() ? `${party!.canStart ? `${startKey()}  ${tagging() ? 'play' : 'race'} again    ·    ` : ''}${exitKey()}  back to the room` : `${startKey()}  retry mission    ·    ${exitKey()}  back to hangar` };
 }
@@ -1033,9 +1045,9 @@ function phoneUi(xr: boolean) {
   else if (menuOpen) T.sheet({ title: racing() ? tagging() ? 'The game goes on' : 'The race goes on' : crashed ? 'You crashed' : 'Paused', bad: crashed && !racing(), items: menuItems() });
   else T.sheet(null);
   const auto = fm.phase === 'landing' || fm.phase === 'rth', land = fm.phase === 'landed';
-  T.btn('arm', racing() && (!racing()!.live || crashed) ? null : land ? 'Take off' : crashed || fm.manual ? null : fm.phase === 'landing' ? 'Stop landing' : 'Land'); T.btn('rth', land || crashed || fm.manual || mission?.id === 'last10' || racing() ? null : fm.phase === 'rth' ? 'Stop' : 'Home', auto);
+  T.btn('arm', racing() && (!racing()!.live || crashed || mission instanceof GunRun && !land) ? null : land ? 'Take off' : crashed || fm.manual ? null : fm.phase === 'landing' ? 'Stop landing' : 'Land'); T.btn('rth', land || crashed || fm.manual || mission?.id === 'last10' || racing() ? null : fm.phase === 'rth' ? 'Stop' : 'Home', auto);
   const m1 = settings.v.stickMode === 1; T.hint('left', m1 ? 'Forward, turn' : easy() ? 'Up, sideways' : 'Up, down, turn'); T.hint('right', m1 ? 'Up, sideways' : easy() ? 'Fly, turn' : 'Move');
-  T.btn('mode', fm.mode.name, fm.manual); T.btn('view', mission?.forceView ? null : view === 'los' ? 'Camera' : 'Outside'); T.el.classList.toggle('calm', fm.flightTime > 12);
+  T.btn('mode', fm.drone.modes.length > 1 ? fm.mode.name : null, fm.manual); T.btn('view', mission?.forceView ? null : view === 'los' ? 'Camera' : 'Outside'); T.el.classList.toggle('calm', fm.flightTime > 12);
 }
 
 // test hook: lets automated checks read and drive the sim

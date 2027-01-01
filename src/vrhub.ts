@@ -4,7 +4,7 @@ import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
-import { PHRASES, type Party } from './race/party';
+import { GAMES, PHRASES, type Game, type Party } from './race/party';
 import { chooseMission, tripName, isNew, learned, nextDrone, flyLine, MISSIONS, MODE_HELP, setStartMode, startModeOf, startModes, type HubState } from './hub';
 import { icon, mark } from './icons';
 import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
@@ -19,7 +19,7 @@ export interface VrHost {
   groundAt(x: number, z: number): number; controls(): [string, string][];
   onChange(): void; launch(): void; learn(): void; /** Today's drill, only where it can be flown. */ daily?(): { skill: string; text: string; fly(): void } | null; tag(): void; plane(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
   /** The race room, if you are in one: what the button says, and starting (null = you cannot start). */
-  race?(): { name: string; text: string; start: (() => void) | null; tag?: (() => void) | null; party: Party; take(i: number): void } | null;
+  race?(): { name: string; text: string; play: ((g: Game) => void) | null; party: Party; take(i: number): void } | null;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
 }
 export interface Brief { mission: string; objectives: string[]; ready: boolean }
@@ -181,7 +181,7 @@ export class VrHub {
     if (isNew()) { const w = (RW - 20) / 2, two = (x: number, a: string, b: string, go: boolean, on: () => void) => { this.btn('', x, 704, w, 176, on, { go }); this.T(a, x + w / 2, 792, 56, go ? '#1A1000' : INK, 'center', 700, SANS, w - 30); this.T(b, x + w / 2, 846, 32, go ? '#1A1000' : SOFT, 'center', 500, SANS, w - 30); }; two(X, 'First flight', 'Learn it in one minute', true, () => this.fly()); two(X + w + 20, 'Just explore', 'Easy, no lesson', false, () => { settings.set('easy', true); learned(); this.play(0); }); }
     else { const fw = RW - 240, fc = X + fw / 2; this.btn('', X, 704, fw, 176, () => this.fly(), { go: true }); this.T('Fly', fc, 792, 72, '#1A1000', 'center', 700); this.T(flyLine(s.droneIdx), fc, 846, 32, '#1A1000', 'center', 500, SANS, fw - 50); this.btn('', X + RW - 220, 704, 220, 176, () => this.go('options')); this.pic(icon('options', 96), X + RW - 142, 728, 64, INK); this.T('Options', X + RW - 110, 846, 34, INK, 'center'); }
     const w = (RW - 40) / 3, tile = (i: number, ic: string, name: string, on: () => void, lit = false) => { const x = X + i * (w + 20); this.btn('', x, 904, w, 130, on, { on: lit }); this.g.font = `700 40px ${SANS}`; const tw = Math.min(w - 120, this.g.measureText(name).width), a = x + (w - tw - 80) / 2; this.pic(icon(ic, 96), a, 939, 60); this.T(name, a + 80, 983, 40, INK, 'left', 700, SANS, w - 120); };
-    tile(0, 'drone', 'Learn', () => this.learn()); if (rc) tile(1, 'race', rc.name, () => this.go('room'), !!rc.start); else tile(1, 'tag', 'Tag', () => this.host.tag()); tile(2, 'missions', 'Missions', () => this.missions());
+    tile(0, 'drone', 'Learn', () => this.learn()); if (rc) tile(1, 'race', rc.name, () => this.go('room'), !!rc.play); else tile(1, 'tag', 'Tag', () => this.host.tag()); tile(2, 'missions', 'Missions', () => this.missions());
   }
   private map() { this.sel = this.host.route().length ? 0 : -1; this.go('map'); }
   private missions_() {
@@ -211,10 +211,10 @@ export class VrHub {
     this.T('Pilots', 56, 178, 34, SOFT); P.list.forEach((p, i) => { const y = 200 + i * 62; g.fillStyle = P.color(p.id); g.beginPath(); g.arc(72, y + 26, 11, 0, 7); g.fill(); this.T(p.id === P.me ? `${p.name} (you)` : p.name, 98, y + 38, 33, INK, 'left', 700, SANS, 280); this.T(DRONES[p.drone].name, 660, y + 38, 31, SOFT, 'right', 500, SANS, 260); });
     this.T('Drones: one of each. Point at a taken one to offer a swap.', X, 178, 31, SOFT, 'left', 500, SANS, 1280);
     DRONES.forEach((d, i) => { const x = X + (i % 4) * (w + 14), y = 200 + Math.floor(i / 4) * 122, h = P.holder(i), mine = me?.drone === i; this.box(x, y, w, 110, 14, mine ? '#14506A' : 'rgba(20,34,46,.9)', mine ? CYAN : h ? P.color(h.id) : LINEC); this.T(d.name, x + 20, y + 48, 34, h ? SOFT : INK, 'left', 700, SANS, w - 40); this.T(h ? h.name : mine ? 'You' : 'Free', x + 20, y + 90, 31, h ? P.color(h.id) : SOFT, 'left', 500, SANS, w - 40); if (!mine) this.hits.push({ x, y, w, h: 110, on: () => h ? P.ask(i) : rc.take(i) }); });
-    PHRASES.forEach((t, i) => this.btn(t, X + (i % 4) * (w + 14), 590 + Math.floor(i / 4) * 104, w, 92, () => P.say(i), { size: 32 }));
+    PHRASES.forEach((t, i) => this.btn(t, X + (i % 4) * (w + 14), 578 + Math.floor(i / 4) * 102, w, 90, () => P.say(i), { size: 32 }));
     this.T('Chat', 56, 742, 34, SOFT); let y = 764; if (!P.chat.length) this.T('Nobody said anything yet.', 56, 800, 31, SOFT, 'left', 500);
     for (const l of P.chat.slice(-3)) { const can = P.open(l); this.T(l.name, 56, y + 34, 31, l.color, 'left', 700, SANS, 420); y = this.wrap(l.text, 56, y + 74, can ? 430 : 600, 31, INK) - 32; if (can) this.btn('Swap', 506, y - 96, 154, 92, () => P.accept(l), { go: true, size: 34 }); }
-    const why = P.state.phase === 'race' ? 'They are playing' : P.isHost ? 'Needs 2 pilots' : 'The host starts'; this.btn('Fly together', X, 860, 520, 160, () => this.play(0), { go: true, size: 46 }); this.btn('Play tag', X + 534, 860, 363, 160, () => rc.tag?.(), { off: !rc.tag, size: 42 }); this.btn('Race', X + 911, 860, 363, 160, () => rc.start?.(), { off: !rc.start, size: 42 }); if (!rc.start) this.T(why, X + 904, 1052, 31, SOFT, 'center', 500);
+    const why = P.state.phase === 'race' ? 'They are playing' : P.isHost ? 'Needs 2 pilots' : 'The host starts'; this.btn('Fly around', X, 836, 400, 184, () => this.play(0), { go: true, size: 46 }); GAMES.forEach((m, i) => this.btn(m.name, X + 414 + (i % 2) * 437, 836 + Math.floor(i / 2) * 98, 423, 86, () => rc.play?.(m.id), { off: !rc.play, size: 38 })); if (!rc.play) this.T(why, X + 844, 1062, 31, SOFT, 'center', 500);
   }
   private menu_() {
     const w = 942, h = 214, r = rank();
