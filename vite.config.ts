@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [{ name: 'move', transformIndexHtml: (_, c) => /^\/(index|plane|vr|stories|privacy)\.html$/.test(c.path) ? [{ tag: 'script', children: move, injectTo: 'head-prepend' }] : [] }],
   build: {
     target: 'es2022', chunkSizeWarningLimit: 4000,
-    // the pages: the city sim (index.html), the VR flight desk (vr.html), the Drone Academy (academy.html), its school version on trial with its teacher's page (pilot/), the airplane (plane.html) the flight stories (stories.html) and the privacy page (privacy.html)
-    rollupOptions: { input: { main: 'index.html', academy: 'academy.html', pilot: 'pilot/index.html', teacher: 'pilot/teacher.html', look: 'academy-look.html', plane: 'plane.html', desk: 'vr.html', stories: 'stories.html', privacy: 'privacy.html' } }
+    // the pages: the city sim (index.html), the VR flight desk (vr.html), the Drone Academy (academy.html), its school version on trial with its teacher's page (pilot/), the airplane (plane.html) the flight stories (stories.html) the privacy page (privacy.html) and the shooting game on trial, linked from nowhere (guns.html)
+    rollupOptions: { input: { main: 'index.html', academy: 'academy.html', pilot: 'pilot/index.html', teacher: 'pilot/teacher.html', look: 'academy-look.html', plane: 'plane.html', desk: 'vr.html', stories: 'stories.html', privacy: 'privacy.html', guns: 'guns.html' } }
   }
 });
