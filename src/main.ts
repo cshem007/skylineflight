@@ -18,7 +18,7 @@ import { Hub, setStartMode } from './hub';
 import { sharp } from './sharp';
 import { icon } from './icons';
 import { onBack, send, keepPhoto } from './app';
-import { duelFromLink, duelLink, keepName, myName, type Duel } from './duel';
+import { codeInLink, duelFromLink, duelLink, keepName, myName, type Duel } from './duel';
 import { DailyDrill } from './daily/drill';
 import { DailyPanel } from './daily/panel';
 import { DRILL_DRONE, today } from './daily/skills';
@@ -300,7 +300,7 @@ rig.add(remote);
 
 /* ---------- boot ---------- */
 (async () => {
-  const linkedDuel = duelFromLink(), linkedRoom = codeFromLink(), linkedDrill = /[#&]daily\b/.test(location.hash);      // read before the address is tidied
+  const linkedDuel = duelFromLink(), shortDuel = codeInLink(), linkedRoom = codeFromLink(), linkedDrill = /[#&]daily\b/.test(location.hash);      // read before the address is tidied
   vrSupported = await vrHere();
   $('vr').hidden = !vrSupported; if (!isQuest) $('novr').hidden = vrSupported; if (isQuest) { document.body.classList.add('quest'); }
   await Promise.all(['700 30px "JetBrains Mono"', '600 28px "Space Grotesk"'].map(f => document.fonts.load(f).catch(() => null)));
@@ -331,7 +331,7 @@ rig.add(remote);
   planReady = true;
   if (planFromHash() || location.hash.includes('city=') || location.hash.includes('duel=') || location.hash.includes('room=') || linkedDrill) history.replaceState(null, '', location.pathname + location.search);   // keep the address bar clean after loading
   const applyPlan = (p: Plan) => { if (p.world !== WORLD_ID) return; route = p.wps; saveRoute(); flat?.close(); if (state === 'lobby') vr!.redraw(); else if (state === 'hub') hub!.render(); };
-  addEventListener('hashchange', () => { if (/[#&]daily\b/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); if (state === 'hub') daily?.open(); return; } if (location.hash.includes('duel=')) { location.reload(); return; } const c = codeFromLink(); if (c && party && c !== party.code) { history.replaceState(null, '', location.pathname + location.search); joinRoom(c); return; } const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
+  addEventListener('hashchange', () => { if (/[#&]daily\b/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); if (state === 'hub') daily?.open(); return; } if (location.hash.includes('duel=') || codeInLink()) { location.reload(); return; } const c = codeFromLink(); if (c && party && c !== party.code) { history.replaceState(null, '', location.pathname + location.search); joinRoom(c); return; } const p = planFromHash(); if (p) { applyPlan(p); history.replaceState(null, '', location.pathname + location.search); } });
   flat = new FlatPlanner({
     heightGrid: () => world.heightGrid(), groundAt: (x, z) => world.groundAt(x, z), home: world.home,
     getPlan: () => route, setPlan: w => { route = w.map(p => ({ ...p })); saveRoute(); },
@@ -369,7 +369,7 @@ rig.add(remote);
   if (isQuest || DESK_PAGE || asked === 'quest') showBoot(); else goHome();
   if (vrSupported && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the airplane's cabin, still wearing the headset
   if (!DESK_PAGE && !customW) setupDaily(linkedDrill);
-  if (linkedDuel && linkedDuel.world === WORLD_ID && !DESK_PAGE) challenged(linkedDuel, cap?.name ?? 'Meridian');
+  if (linkedDuel && linkedDuel.world === WORLD_ID && !DESK_PAGE) challenged(linkedDuel, cap?.name ?? 'Meridian'); else if (shortDuel && shortDuel.world === WORLD_ID && !DESK_PAGE) void findDuel(shortDuel, cap?.name ?? 'Meridian');
   renderer.setAnimationLoop(frame);
   // lift the cover once the hangar has really been drawn behind it
   savePick(); if (cover) requestAnimationFrame(() => requestAnimationFrame(() => { cover.classList.add('off'); setTimeout(() => cover.remove(), 700); }));
@@ -523,8 +523,29 @@ const duelEl = document.createElement('dialog'); duelEl.id = 'duel'; document.bo
 function askChallenge(d: Duel) {
   duelEl.innerHTML = `<h2>Beat my ${fmt(d.time)}</h2><p>Your friend opens the link and races your ghost through the same rings. They can do it any time, you do not have to be online.</p><label>Your name<input maxlength="16" autocomplete="nickname" placeholder="So they know who to beat"></label><p class="say" role="status"></p><div class="row2"><button type="button">Close</button><button type="button" class="go2">Send the link</button></div>`;
   const inp = duelEl.querySelector('input')!, say = duelEl.querySelector('.say')!, [no, go] = duelEl.querySelectorAll('button'); inp.value = myName(); no.onclick = () => duelEl.close();
-  go.onclick = async () => { const link = duelLink({ ...d, name: keepName(inp.value) }); const how = await send(`Beat my ${fmt(d.time)} in Upsyfly!\n${link}`); say.textContent = how === 'copied' ? 'Copied. Paste it in a chat. The link is long because your whole flight is inside it.' : how === 'failed' ? 'This browser would not copy it.' : ''; };
+  let link = ''; inp.oninput = () => { link = ''; go.textContent = 'Send the link'; say.textContent = ''; };
+  go.onclick = async () => {
+    const duel = { ...d, name: keepName(inp.value) };
+    if (!link) {
+      go.disabled = inp.disabled = true; say.textContent = 'Making the link'; const t = performance.now();
+      const { shortLink } = await import('./challenge'); link = await shortLink(duel) ?? duelLink(duel); go.disabled = inp.disabled = false; say.textContent = '';
+      // a browser only lets you share right after a tap: if it took long, ask for a new one
+      if (!(navigator.userActivation?.isActive ?? performance.now() - t < 900)) { go.textContent = 'Share it'; say.textContent = 'The link is ready.'; return; }
+    }
+    const how = await send(`Beat my ${fmt(d.time)} in Upsyfly!\n${link}`); say.textContent = how === 'copied' ? `Copied. Paste it in a chat.${link.length > 300 ? ' The link is long this time, because your whole flight is inside it.' : ''}` : how === 'failed' ? 'This browser would not copy it.' : '';
+  };
   duelEl.showModal();
+}
+/** A short link: get the flight first. */
+async function findDuel(l: { world: string; code: string }, city: string) {
+  duelEl.innerHTML = '<h2>A friend challenges you</h2><p class="say" role="status">Getting their flight</p><div class="row2"><button type="button">Not now</button><button type="button" class="go2" hidden>Try again</button></div>';
+  const say = duelEl.querySelector('.say')!, [no, go] = duelEl.querySelectorAll('button'); let shut = false; no.onclick = () => { shut = true; duelEl.close(); }; duelEl.addEventListener('cancel', () => { shut = true; }, { once: true }); go.onclick = () => void look(); duelEl.showModal();
+  const look = async () => {
+    go.hidden = true; say.textContent = 'Getting their flight'; const d = await import('./challenge').then(m => m.fetchDuel(l.world, l.code)).catch(() => null); if (shut) return;
+    if (d && d !== 'gone') { duelEl.close(); challenged(d, city); return; }
+    go.hidden = false; say.textContent = d ? 'This challenge is not there any more. Ask your friend to send it again.' : 'Could not get it. Check your internet and try again.';
+  };
+  await look();
 }
 function challenged(d: Duel, city: string) {
   const dr = DRONES.find(x => x.id === d.drone)!, q = isQuest; duelEl.innerHTML = `<img src="./drones/${dr.id}.webp" alt="" width="240" height="150"><h2></h2><p><b class="t">${fmt(d.time)}</b></p><p>Gate run in ${city}, ${d.rows.length} rings, flown with the ${dr.name}. You fly the same drone against the ghost.</p><p class="say" role="status"></p><div class="row2"><button type="button">Not now</button><button type="button" class="go2">Accept</button></div>`;

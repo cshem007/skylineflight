@@ -61,5 +61,7 @@ export function unpack(world: string, text: string): Duel | null {
 }
 export const duelLink = (d: Duel) => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}#city=${d.world}&duel=${pack(d)}`;
 export function duelFromLink(): Duel | null { const c = /[#&]city=([a-z]+)/.exec(location.hash), m = /[#&]duel=([^&]+)/.exec(location.hash); return c && m ? unpack(c[1], m[1]) : null; }
+/** The short kind of link: only a code (challenge.ts). */
+export function codeInLink() { const c = /[#&]city=([a-z]+)/.exec(location.hash), m = /[#&]c=([2-9A-Z]{10})(?![0-9A-Za-z])/.exec(location.hash); return c && m ? { world: c[1], code: m[1] } : null; }
 export const myName = () => { try { return localStorage.getItem('skyline.name') ?? ''; } catch { return ''; } };
 export const keepName = (s: string) => { try { localStorage.setItem('skyline.name', cleanName(s)); } catch { /* private window */ } return cleanName(s); };

@@ -17,12 +17,12 @@ export const pilotName = (id: string) => { const n = (i: number) => parseInt(id.
 function secret() { if (!/^[0-9a-f]{64}$/.test(store.key ?? '')) { store.key = hex(crypto.getRandomValues(new Uint8Array(32))); save(); } return unhex(store.key!); }
 let me = ''; export const myId = () => me ||= hex(schnorr.getPublicKey(secret()));
 
-const relays = () => { let own = ''; try { own = localStorage.getItem('skyline.relays') ?? ''; } catch { /* private window */ } return own ? own.split(',') : RELAYS; };      // the automated checks use their own
+export const relays = () => { let own = ''; try { own = localStorage.getItem('skyline.relays') ?? ''; } catch { /* private window */ } return own ? own.split(',') : RELAYS; };      // the automated checks use their own
 const topic = (day: number) => `skylinefpv-drill-${day}`;
 type Msg = [string, ...unknown[]];
 /** Asks every relay the same thing and hands over the answers. A relay that refuses is tried again (they often do that for a
  *  moment); once one has finished, the others get a little longer and then we go on. Resolves with how many answered. */
-function ask(msg: Msg, on: (m: Msg) => boolean, ms = 9000): Promise<number> {
+export function ask(msg: Msg, on: (m: Msg) => boolean, ms = 9000): Promise<number> {
   return new Promise(res => {
     const urls = relays(), open = new Set<WebSocket>(); let left = urls.length, good = 0, over = false, soon = 0;
     const stop = () => { if (over) return; over = true; clearTimeout(limit); clearTimeout(soon); for (const w of open) try { w.close(); } catch { /* never opened */ } res(good); }, limit = window.setTimeout(stop, ms);
@@ -51,7 +51,10 @@ export async function board(day: number, home: THREE.Vector3): Promise<Entry[] |
 }
 /** Puts a flight on the board (it replaces your earlier one of that day). False when no relay took it. */
 export async function post(day: number, run: Run): Promise<boolean> {
-  const at = Math.floor(Date.now() / 1000), key = secret(), pubkey = myId(), tags = [['d', topic(day)], ['expiration', String(at + KEEP)]], content = JSON.stringify({ t: run.t, s: run.s, r: run.r });
-  const id = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([0, pubkey, at, KIND, tags, content])))), sig = hex(await schnorr.signAsync(id, key));
-  return await ask(['EVENT', { id: hex(id), pubkey, created_at: at, kind: KIND, tags, content, sig }], m => m[0] === 'OK') > 0;
+  return await publish(secret(), KIND, [['d', topic(day)], ['expiration', String(Math.floor(Date.now() / 1000) + KEEP)]], JSON.stringify({ t: run.t, s: run.s, r: run.r })) > 0;
+}
+/** Signs a note and hands it to every relay. Resolves with how many took it. */
+export async function publish(key: Uint8Array, kind: number, tags: string[][], content: string, ms?: number): Promise<number> {
+  const at = Math.floor(Date.now() / 1000), pubkey = hex(schnorr.getPublicKey(key)), id = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([0, pubkey, at, kind, tags, content])))), sig = hex(await schnorr.signAsync(id, key));
+  return ask(['EVENT', { id: hex(id), pubkey, created_at: at, kind, tags, content, sig }], m => m[0] === 'OK', ms);
 }
