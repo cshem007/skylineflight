@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { draco } from '../../draco';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildPlaceholder } from './placeholder';
 import type { Manifest } from './manifest';
@@ -32,7 +32,7 @@ const isCollisionNode = (o: THREE.Object3D) => { for (let p: THREE.Object3D | nu
 
 function gltfLoader() {
   const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder);
-  l.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
+  l.setDRACOLoader(draco());
   return l;
 }
 /** The box around the building itself: meshes named FAR_... are the view outside the windows and do not count. */

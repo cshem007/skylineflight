@@ -142,25 +142,31 @@ Where the facts come from: [Eiffel Tower](https://www.livescience.com/29391-eiff
 
 ## Tag
 
-One drone is "it". Get within 3 metres of somebody and they are "it". Three minutes; whoever was "it" the shortest wins (`src/race/tag.ts`). Works in every city, inside a circle of 150 m around the start, always in daylight.
+One drone is "it". Get within 3 metres of somebody and they are "it". Three minutes; whoever was "it" the shortest wins (`src/race/tag.ts`). Works in every city, always in daylight. The circle around the start is 150 m wide at first and closes in three steps to 95, 55 and 32 m (`TAG_ZONE`, `Arena`). More than 12 m outside and you are out for a moment, then back inside.
 
 - **Alone** (*Missions → Tag*): against Robo, a computer drone that looks around, runs away and hunts you back.
-- **With friends**: *Play tag* in the room window. "It" is drawn at random, with 5 seconds head start for the others. No tagging back for 2.5 seconds.
+- **With friends**: *Tag* in the room window. "It" is drawn at random, with 5 seconds head start for the others. No tagging back for 2.5 seconds.
 - Everybody flies equally fast (12 m/s), "it" a little faster (13.5 m/s). A crash puts you back where you last flew safely, and your battery does not run down.
 - Only the device that is "it" can pass it on, so two devices never disagree. If "it" leaves, the host picks somebody new.
 
 ## Fly with friends (2 to 8 pilots)
 
-*Friends* on the home screen: type a friend's code and *Join room*, or *Create a room* and send the code, link or QR. Then *Fly together* (free flight, come and go as you like, *Go to a friend* in the menu puts you next to them) or the host starts a *Race* or *Tag*. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR). The last rooms stay in a short list on your own device (*Play again*, `src/race/recent.ts`). There are no accounts and no open rooms with strangers. The first one in decides the city.
+*Friends* on the home screen: type a friend's code and *Join room*, or *Create a room* and send the code, link or QR. Then *Fly around* (free flight, come and go as you like, *Go to a friend* in the menu puts you next to them) or the host starts a *Race*, *Tag*, *Guns & Rotors* or *Skypark*. Laptop, phone and Quest can mix (on the Quest, join on the page or by link, then enter VR). The last rooms stay in a short list on your own device (*Play again*, `src/race/recent.ts`). There are no accounts and no open rooms with strangers. The first one in decides the city.
 
 - **Rules** (`src/race/race.ts`): the 12 rings of the Gate run, one shared countdown, same wind for everybody. A crash puts you back at your last ring after about a second. One minute after the winner, the race closes.
-- **Bumping**: two drones that touch exchange momentum by real mass (a 3.4 kg Goliath X8 throws a 34 g Pip). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both. The host can turn it off.
+- **Bumping**: two drones that touch exchange momentum by real mass (a 3.4 kg Goliath X8 throws a 34 g Pip). A shove over 9 m/s knocks a drone out. Whichever device sees the touch first works it out for both.
 - **One of each**: no two pilots in a room fly the same drone. The host's device deals them, first come first served. Tap a taken one to offer a swap ("I want the Razor 5. You take the Drift?"); the other pilot accepts with one tap.
-- **Even speeds** (on by default, host can turn it off): `fair()` in `src/drones.ts` brings every drone to nearly the same speed, climb and push. Weight, size and turn rate stay its own.
+- **Equal drones**: in every game all drones have the same speed, climb, push and wind (`even()` in `src/drones.ts`), and a race has one flight mode, 18 m/s, for everybody. Before, whoever knew about Sport or Manual won. Weight, size and sound stay their own.
+- **Guns & Rotors** (`src/race/guns.ts`): only in rooms. Five hits and a drone is out for two seconds; most points after three minutes wins. Same gun, shield and speed (13 m/s) for everybody. Shoot with the right trigger, Space, the mouse button or A; on a phone it fires by itself when somebody is in the sight. The circle closes here too. The device that is hit decides.
+- **Skypark with friends** (`src/race/park.ts`): 150 seconds of rings, dives and flips, live scores. Every drone gets Manual here.
 - **Quick chat** (`src/race/chat.ts`): eight ready-made lines, no free text. In the room, with keys 1 to 8 or the chat button during a race, and in the pause menu on Quest. At most five lines in five seconds per pilot.
 - **Sound**: you hear the other drones within 60 m, from the side they are on, louder when close and with a drop in pitch as they pass (`Flyby` in `src/audio.ts`). Every drone has its own voice.
 - **Network** (`src/race/party.ts`): devices connect directly with WebRTC. [Trystero](https://github.com/dmotz/trystero) (MIT) uses public Nostr relays only to let them find each other, encrypted with the room code. No server of ours, so also no fallback: some strict networks block direct connections. People in a room can technically see each other's internet address. Everything received is checked and clamped.
 - The host's city, weather and course apply to all; the others switch by themselves. If the host leaves, somebody else becomes host.
+
+## Privacy
+
+`privacy.html` says what stays on the device, what leaves it and when, and has a button that deletes everything (`src/privacy.ts`). Fonts (`src/fonts.css`) and the Draco decoder (`public/draco`) come from our own address, so opening a page asks no other company for anything. If you add something that sends or stores data, change that page too.
 
 ## What is simulated
 
@@ -258,7 +264,7 @@ The city is generated in code (`src/citygen.ts`), so it has no third-party asset
 - **Back to the built-in city** undoes it.
 - Free flight and My route work in any world. Street missions need open, flat ground and fall back to free ride if none is found.
 - Large models can be slow on Quest 3S, so keep them under about 1M triangles.
-- The Draco decoder is loaded from the gstatic CDN.
+- The Draco decoder is our own copy in `public/draco` (from the three package; update both together).
 
 ## QR code and weather
 

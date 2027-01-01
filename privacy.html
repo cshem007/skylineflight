@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#04070a">
+  <title>Privacy: Upsyfly</title>
+  <meta name="description" content="What Upsyfly keeps on your device, what leaves it and when, and how to delete it.">
+  <link rel="stylesheet" href="./src/fonts.css">
+</head>
+<body>
+  <main>
+    <nav><a href="./">Back to Upsyfly</a></nav>
+    <h1>Privacy</h1>
+    <p class="lead">No account, no ads, no tracking. You can fly alone and nothing about your flying leaves your device. It only does when you play with others, put a time on the daily board, send a challenge or join a class.</p>
+
+    <h2>What stays on your device</h2>
+    <p>Your settings, your name, scores, logbook, route, the codes of rooms you were in, your controller setup, and any city you imported. Your browser keeps them. We never receive them.</p>
+    <p>Head, hand, controller and remote movements are only used to fly. Photos you take go straight to your own device.</p>
+
+    <h2>What leaves it, and when</h2>
+    <dl>
+      <div><dt>You open the site</dt><dd><p>Cloudflare delivers the pages. Like every website, it sees your internet address and which page you asked for. It may also get a technical report if a page fails to load.</p></dd></div>
+      <div><dt>You play with friends</dt><dd><p>People in your room get your name, your drone, where it is, and the ready-made lines you tap. This goes straight from device to device, so they can technically see your internet address. Play with people you know.</p><p>To find each other, your devices use public meeting servers (Nostr relays) and ask Google and Cloudflare for their own public address. Those see your internet address, not what you do in the room. If a direct connection is blocked, a company called Metered passes the data along. It is encrypted, so Metered cannot read it.</p></dd></div>
+      <div><dt>You put a time on the daily board</dt><dd><p>Your time and flight path become public, under a made-up name like Golden Kestrel 42. Never your own name. We ask the servers to drop it after two weeks.</p></dd></div>
+      <div><dt>You send a challenge</dt><dd><p>Your flight and the name you typed are stored encrypted on those public servers. Only people with your link can open them. We ask the servers to drop them after 90 days. If they do not answer, the flight and the name travel inside the link itself.</p></dd></div>
+      <div><dt>You join a class in the Academy</dt><dd><p>Your teacher gets your name, stars, best results, number of flights and crashes, flying time, what you are doing now, and whether you asked for help. It goes to your teacher's browser and stays there until your teacher deletes it. Other students do not see it, and neither do we. The computers find each other the same way as in a room with friends.</p></dd></div>
+    </dl>
+
+    <h2>Children and schools</h2>
+    <p>Use a nickname, not a full name. There is no open chat, only ready-made lines, and no search for strangers: a room opens only with its code. Schools should check this page against their own rules before using it in class.</p>
+
+    <h2 id="delete">Delete everything on this device</h2>
+    <p>This removes all of the above from this browser: scores, settings, imported cities, and a teacher's classes with their results. It also asks the public servers to remove your daily flights.</p>
+    <p>It cannot be undone.</p>
+    <div class="del"><button type="button" id="wipe">Delete everything</button><button type="button" id="no" hidden>Keep it</button></div>
+    <p id="said" role="status"></p>
+
+    <h2>What we cannot promise</h2>
+    <p>The public servers are free and not ours. We can ask them to delete something, but not force them, and someone may have made a copy. A challenge cannot be taken back once it is sent. What a friend or teacher received stays with them.</p>
+
+    <p class="date">1 January 2027. If this changes, the new version will be here.</p>
+  </main>
+  <script type="module" src="./src/privacy.ts"></script>
+</body>
+</html>

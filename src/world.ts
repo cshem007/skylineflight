@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { draco } from './draco';
 import { Sky } from './sky';
 import { buildCity } from './citygen';
 import { loadSurfaces } from './surface';
@@ -65,7 +65,7 @@ export class World {
     if (custom) {
       onProgress(0.1, `Loading ${custom.name}`);
       const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-      loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
+      loader.setDRACOLoader(draco());
       gltf = await loader.parseAsync(custom.buffer.slice(0), '');
     } else { onProgress(0.3, 'Building Meridian'); await new Promise(r => setTimeout(r, 30)); gltf = { scene: buildCity(lite) }; }
     const city = gltf.scene;

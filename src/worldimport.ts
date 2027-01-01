@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { draco } from './draco';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { CustomWorld } from './world';
 
@@ -19,7 +19,7 @@ export const worldId = (w: CustomWorld | null) => w ? `${w.name}:${w.buffer.byte
 export interface GlbInfo { tris: number; meshes: number; w: number; d: number; h: number; }
 /** Parse a file just to measure it (size in model units, triangle count). */
 export async function inspectGlb(buffer: ArrayBuffer): Promise<GlbInfo> {
-  const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/'));
+  const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.setDRACOLoader(draco());
   const g = await l.parseAsync(buffer.slice(0), ''); g.scene.updateMatrixWorld(true);
   let tris = 0, meshes = 0; g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { meshes++; const i = m.geometry.getIndex(); tris += (i ? i.count : m.geometry.getAttribute('position').count) / 3; } });
   const b = new THREE.Box3().setFromObject(g.scene), s = b.getSize(new THREE.Vector3());

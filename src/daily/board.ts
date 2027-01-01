@@ -58,3 +58,8 @@ export async function publish(key: Uint8Array, kind: number, tags: string[][], c
   const at = Math.floor(Date.now() / 1000), pubkey = hex(schnorr.getPublicKey(key)), id = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([0, pubkey, at, kind, tags, content])))), sig = hex(await schnorr.signAsync(id, key));
   return ask(['EVENT', { id: hex(id), pubkey, created_at: at, kind, tags, content, sig }], m => m[0] === 'OK', ms);
 }
+/** Asks the relays to remove every flight this device put on the board (they drop out by themselves after two weeks). Resolves with how many said yes, null = there was nothing to remove. */
+export async function takeBack(day: number): Promise<number | null> {
+  if (!store.key) return null; const at = myId();
+  return publish(secret(), 5, Array.from({ length: 16 }, (_, i) => ['a', `${KIND}:${at}:${topic(day - i)}`]), '', 6000);
+}
