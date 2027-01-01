@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-sideways>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="robots" content="noindex, nofollow">
+  <script>/* came here from inside the headset */ if (navigator.xr && navigator.xr.addEventListener) navigator.xr.addEventListener('sessiongranted', function () { window.__vrGranted = true; });</script>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#0a1016">
-  <title>Guns &amp; Rotors: test</title>
+  <title>Gunns and Roses · Upsyfly beta</title>
   <link rel="stylesheet" href="./src/fonts.css">
 </head>
 <body>
@@ -14,8 +15,8 @@
   <canvas id="hud"></canvas>
   <main id="menu">
     <div class="top">
-    <p class="tag">Test version. Not in Upsyfly yet.</p>
-    <h1>Guns &amp; Rotors</h1>
+    <p class="tag"><a href="./">‹ Upsyfly</a><i>Beta</i></p>
+    <h1>Gunns and Roses</h1>
     <p class="lead">Six drones, one container port. First to 12 wins.</p>
     <div class="levels" role="group" aria-label="How good the others are"><button type="button" data-l="easy">Easy</button><button type="button" data-l="normal">Normal</button><button type="button" data-l="hard">Hard</button></div>
     <div class="go"><button type="button" id="play" disabled>Loading</button><button type="button" id="vr" hidden>Play in the headset</button><button type="button" id="friends">Play with friends</button></div>
@@ -36,7 +37,6 @@
     <div class="next"><button type="button" class="main" data-a="again">Play again</button><button type="button" data-a="quit">Back to the menu</button></div>
   </section>
   <dialog id="room"></dialog>
-  <p id="turn">Turn your phone sideways.</p>
   <script type="module" src="./src/guns/main.ts"></script>
 </body>
 </html>

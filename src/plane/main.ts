@@ -1,3 +1,4 @@
+import { ready, steady, step as tell } from '../safe';
 import * as THREE from 'three';
 import './plane.css';
 import { Airplane, FT, KT, LIMITS } from './physics';
@@ -10,7 +11,7 @@ import { JET_STARTS, Mission, type JetStart } from './emergency';
 import { onBar, PilotArm, UPRIGHT, type Hold, type Side } from '../hands';
 import { mode, modeName, openModes, vrHere } from '../modes';
 import { icon, mark } from '../icons';
-import { inApp, onBack } from '../app';
+import { onBack } from '../app';
 import { chosenCapital, setCapital } from '../capital';
 import { CityPicker } from '../citypicker';
 import { CITY, FIELD, RWY, Scenery, SIZE, landAt, type Time } from './scenery';
@@ -43,6 +44,7 @@ const wind = new THREE.Vector3(), world = { ground: S.solidAt, paved: S.paved, w
 const BEST = JET ? 'skyline.jet.best' : 'skyline.plane.best'; let state: 'load' | 'menu' | 'fly' | 'end' = 'load', view = 0, t = 0, endText = '', step = 0, stepT = 0, landed = 0, coachMsg = '', best = 0; try { best = +(localStorage.getItem(BEST) ?? 0); } catch { /* none */ }
 
 function begin(id: StartId) {
+  tell(`flying ${JET ? 'the jet' : 'the Skylark'}, ${id}, over ${CNAME}, ${Q.name}`);
   opt.start = id; save(); const c = a.ctl; Object.assign(c, { el: 0, ai: 0, ru: 0, throttle: 0, mixture: 1, flaps: 0, trim: 0, brake: 0, park: false, master: true, mags: true, starter: false }); a.running = true; a.rpm = 750; a.fuel = 160; a.oilT = 75; a.oilP = 60; Object.assign(ship.lights, { beacon: true, landing: true, strobe: true, panel: true });
   wind.set(opt.wind * 0.55, 0, opt.wind * 0.83).multiplyScalar(KT); world.turb = opt.wind ? 0.35 + opt.wind / 30 : 0;                             // from the north-west, a little across the runway
   const Y = FIELD + REST, high = () => { let hi = 0; for (let d = 0; d < 5000; d += 100) hi = Math.max(hi, landAt(CITY.x - 1500 + Math.sin(0.35) * d, CITY.z + 2300 - Math.cos(0.35) * d)); return hi; };
@@ -241,6 +243,7 @@ const HELP = { easy: 'The aircraft helps you stay level.', real: 'You do everyth
 const nameOf = (k: string) => CHOICES[k].find(c => c[1] === opt[k as keyof Opt])![0].toLowerCase(), startOf = () => STARTS.find(q => q.id === opt.start)!;
 onBack(() => { if (state !== 'fly') return false; pause(); return true; });      // Android's back button
 let paused = false, page = '';
+addEventListener('gate', e => { if ((e as CustomEvent<boolean>).detail && state === 'fly' && !renderer.xr.isPresenting) pause(); });      // out of full screen, or the phone is upright (gate.js)
 function openDlg(p: string, title: string, body: string) { page = p; dlg.dataset.page = p; const top = dlg.open ? dlg.scrollTop : 0; dlg.innerHTML = `<div class="dh"><h2>${title}</h2><button type="button" data-a="close" aria-label="Close">${icon('close', 20)}</button></div><div class="db">${body}</div>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = top; }
 function flights(only: boolean) {
   const cards = (em: boolean) => `<div class="mgrid">${STARTS.filter(q => !!q.em === em).map(q => `<button type="button" data-s="${q.id}">${icon(em ? 'alert' : 'plane', 30)}<b>${q.name}</b><span>${q.text}</span></button>`).join('')}</div>`;
@@ -252,7 +255,7 @@ function options() {
 }
 function menuList() {
   const row = (a: string, ic: string, name: string, text: string) => `<button type="button" data-a="${a}">${icon(ic)}<b>${name}</b><span>${text}</span></button>`;
-  openDlg('menu', 'Menu', `<div class="mlist">${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`)}<a href="./stories.html">${icon('book')}<b>Flight stories</b><span>Fifteen flights worth reading about</span></a><a href="./">${icon('drone')}<b>Fly a drone</b><span>Back to the drones</span></a>${document.fullscreenEnabled && !inApp ? row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game') : ''}</div>`);
+  openDlg('menu', 'Menu', `<div class="mlist">${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`)}<a href="./stories.html">${icon('book')}<b>Flight stories</b><span>Fifteen flights worth reading about</span></a><a href="./">${icon('drone')}<b>Fly a drone</b><span>Back to the drones</span></a></div>`);
 }
 /** Start a flight, in the headset if this is the cabin page and there is one. */
 function go(id: StartId, screen = false) { dlg.close(); opt.start = id; save(); if (cabin() && !screen) { void enterVR(); return; } goFullscreen(); if (isTouch && opt.steer === 'tilt' && !tilt.on) void setTilt(); begin(id); }
@@ -260,7 +263,6 @@ function press(a: string) {
   if (a === 'main') { if (paused) { dlg.close(); goFullscreen(); tilt.level(); resume(); } else go(opt.start); } else if (a === 'again') go(opt.start); else if (a === 'screen') go(opt.start, true); else if (a === 'vr') void enterVR();
   else if (a === 'flights') flights(false); else if (a === 'emergency') { if (JET) flights(true); else go('quit'); } else if (a === 'options') options(); else if (a === 'menu') menuList(); else if (a === 'home') title('runway');
   else if (a === 'craft') setCraft(JET ? 'sky' : 'jet'); else if (a === 'city') picker.open(); else if (a === 'close') dlg.close(); else if (a === 'ctl') { dlg.close(); ctlUi.open(); } else if (a === 'modes') { dlg.close(); openModes(); }
-  else if (a === 'full') { dlg.close(); if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => null); }
 }
 function drawMenu(p = paused) {
   paused = p; const el = $('hub'), end = state === 'end', first = !paused && !end, c = CRAFTS[JET ? 1 : 0], st = startOf(), had = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#hub [data-a]')?.dataset.a;
@@ -332,7 +334,7 @@ const size = () => { if (renderer.xr.isPresenting) return; renderer.setSize(inne
 async function boot() {
   const p = (k: number, s: string) => { $('bar').style.width = k * 100 + '%'; $('loadmsg').textContent = s; }; await Promise.race([document.fonts.load('600 20px "Space Grotesk"'), new Promise(r => setTimeout(r, 2500))]).catch(() => null);
   await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); setCapital(''); alert(`${CNAME} could not be loaded. Back to Meridian.`); location.reload(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = JET ? buildJet(lite) : buildSkylark(); if (JET) S.big();  S.scene.add(ship.root); light(); vrOk = await vrHere();
-  title(opt.start); $('load').hidden = true; renderer.setAnimationLoop(frame); snd.volume = settings.v.volume;
+  title(opt.start); $('load').hidden = true; renderer.setAnimationLoop(steady(renderer, frame)); ready(); snd.volume = settings.v.volume;
   if (vrOk && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the drones, still wearing the headset
 }
 boot().catch(e => { console.error(e); $('loadmsg').textContent = 'Something went wrong while loading. Reload the page to try again.'; });

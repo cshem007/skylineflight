@@ -1,3 +1,4 @@
+import { lighter } from './safe';
 import { isTouch } from './touch';
 // Player settings, saved in this browser. Every option is a small list of choices so it
 // can be stepped with ‹ › buttons in VR as easily as on PC.
@@ -44,6 +45,7 @@ class Settings {
   constructor() {
     try { const raw = localStorage.getItem('skyline.settings'); if (raw) this.v = { ...DEFAULTS, ...JSON.parse(raw) }; else { this.v.easy = !localStorage.getItem('skyline.logbook'); this.save('easy'); } }      // written down at once: on the second visit there is a logbook, and Easy must not switch itself off
     catch { /* no storage: defaults */ }
+    for (const o of OPTIONS) if (!o.choices.includes(this.v[o.key])) (this.v as unknown as Record<string, unknown>)[o.key] = DEFAULTS[o.key];      // saved by another version, or damaged: one odd value must not stop the home screen
   }
   /** Only this one value: another open tab may have changed the others. */
   private save(key: keyof SettingsValues) { if (key === 'weather') this.own = {}; try { localStorage.setItem('skyline.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('skyline.settings') ?? '{}'), [key]: this.v[key] })); } catch { /* no storage */ } }
@@ -67,12 +69,12 @@ class Settings {
 export const settings = new Settings();
 
 /** Frame-rate guard: with Graphics on Auto, each step moves one preset down for this session (never up again, so it cannot flicker). */
-export const guard = { drop: 0 };
+export const guard = { drop: lighter };
 const LEVELS = ['high', 'medium', 'low'] as const;
 
 /** Resolved graphics preset for this device. */
 export function qualityPreset(isQuest: boolean, quest3s: boolean) {
-  const q = settings.v.quality === 'auto' ? LEVELS[Math.min(2, (quest3s ? 2 : isQuest || isTouch ? 1 : 0) + guard.drop)] : settings.v.quality;
+  const q = settings.v.quality === 'auto' ? LEVELS[Math.min(2, (quest3s ? 2 : isQuest || isTouch ? 1 : 0) + guard.drop)] : LEVELS[Math.min(2, LEVELS.indexOf(settings.v.quality) + lighter)];      // it stopped lately: lighter than you asked for, for a few days
   return {
     name: q,
     feed: q === 'low' ? [1280, 720] : q === 'medium' ? [1600, 900] : [1920, 1080],

@@ -243,8 +243,9 @@ function decor(lite: boolean) {
 }
 
 let thin = false;      // Quest: fewer leaves
-export function buildCity(lite = false): THREE.Group {
-  thin = lite; parked.length = 0;
+/** `far`: nobody comes near the parked cars (the airplane), so they can be simple. */
+export function buildCity(lite = false, far = lite): THREE.Group {
+  thin = far; parked.length = 0;
   seed = 20261; bins.clear(); built.length = 0; streetGrid.steam.length = 0; const M = materials(), g = new THREE.Group(); g.name = CITY_NAME;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (C0 + i) * P, z = (C0 + j) * P; BLOCK[MAP[j][i]](x, z, i, j); }
   // streets: road pieces between crossings, one texture tile = 18 m

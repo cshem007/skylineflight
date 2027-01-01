@@ -121,7 +121,7 @@ export class Party {
       room.onPeerLeave(({ peerId }) => { if (run === this.run) this.gone(peerId); });
       this.status = 'in'; this.want = { d: -1, at: -1e9 }; this.lonely = this.since = now(); this.remember(create); if (create || recentOf(code)) this.save();
       this.timer = window.setInterval(() => this.tick(), 1000); this.tidy(); this.onChange();
-    } catch (e) { if (run === this.run) { console.warn('room failed', e); await this.leave(); this.fail('Could not open the room. Check your internet connection and try again.'); } }
+    } catch (e) { if (run === this.run) { console.warn('room failed', e); await this.leave(); this.fail(/import|module/i.test(String((e as Error)?.message)) && navigator.onLine ? 'There is a new version of Upsyfly. Reload the page and try again.' : 'Could not open the room. Check your internet connection and try again.'); } }
   }
   /** Into the list of rooms you were in, with everybody who is here now. */
   private save() { keepRoom(this.code, this.list.filter(p => p.id !== this.me).map(p => p.name)); }

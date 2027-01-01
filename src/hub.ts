@@ -9,7 +9,7 @@ import { SKILLS } from './daily/skills';
 import { anyDialog } from './controllerui';
 import { EASY } from './easy';
 import { EXPLORE_CITY, places, progress, stamps } from './explore';
-import { appRow, getApp, inApp } from './app';
+import { appRow, getApp } from './app';
 
 /** The laptop home screen: everything the VR panel does, as a normal flat interface over the live city. */
 export interface HubState { droneIdx: number; missionIdx: number }
@@ -139,7 +139,7 @@ export class Hub {
     else if (a === 'launch') { if (this.fresh && this.host.learn) this.learn(); else this.play(0); }
     else if (a === 'learn') this.learn(); else if (a === 'easy') { settings.set('easy', true); learned(); this.play(0); }
     else if (a === 'learn-page') this.dialog('Learn', 'learn', b => this.learnPage(b));
-    else if (a === 'tag') { this.dlg.close(); this.host.tag?.(); } else if (a === 'places') { this.dlg.close(); this.host.findPlaces?.(); }
+    else if (a === 'tag') { this.dlg.close(); this.host.tag?.(); } else if (a === 'guns') location.href = './guns.html'; else if (a === 'places') { this.dlg.close(); this.host.findPlaces?.(); }
     else if (a === 'explore') { if (this.host.explore?.()) this.explore(); }
     else if (a === 'app') { const t = getApp(); if (t) this.dialog('Get the app', 'app', b => { b.innerHTML = t; }); }
     else if (a === 'daily') { this.dlg.close(); this.host.daily?.open(); }
@@ -150,11 +150,6 @@ export class Hub {
     else if (a === 'vr') this.host.enterVR(); else if (a === 'ctl') { this.dlg.close(); this.host.controller(); } else if (a === 'city') this.host.city();
     else if (a === 'close') this.dlg.close();
     else if (a === 'modes') this.dlg.close();          // modes.ts opens its own window
-    else if (a === 'full') {
-      this.dlg.close();
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen().then(() => (navigator as Navigator & { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['Escape'])).catch(() => null);   // Esc then opens the menu instead of leaving full screen
-    }
     else if (a === 'log') this.dialog('Pilot logbook', 'log', b => { b.innerHTML = logbookHtml() + (log.recent.length ? `<h3>Last flights</h3><ul>${log.recent.slice(0, 8).map(r => `<li><span>${tripName(r.m)}</span><span>${r.d}</span><span>${Math.floor(r.s / 60)}:${String(r.s % 60).padStart(2, '0')}</span><span>${r.medal ?? ''}</span></li>`).join('')}</ul>` : ''); });
     else if (a === 'settings') this.dialog('Settings', 'settings', b => { b.innerHTML = '<div class="opt"></div><div class="worlds"></div>'; this.options(); this.host.mountWorlds(b.querySelector('.worlds')!); });
   }
@@ -166,7 +161,7 @@ export class Hub {
   }
   private missions(b: HTMLElement) {
     const d = DRONES[this.host.state.droneIdx];
-    b.innerHTML = `<div class="mgrid">${this.host.tag ? `<button type="button" data-a="tag">${icon('tag', 30)}<b>Tag</b><span>One drone is it. Get close and pass it on. Alone or with friends.</span></button>` : ''}${MISSIONS.map((m, i) => {
+    b.innerHTML = `<div class="mgrid">${this.host.tag ? `<button type="button" data-a="tag">${icon('tag', 30)}<b>Tag</b><span>One drone is it. Get close and pass it on. Alone or with friends.</span></button>` : ''}<button type="button" data-a="guns">${icon('guns', 30)}<b>Gunns and Roses <i class="beta">Beta</i></b><span>Six drones with guns in a container port. Alone or with friends.</span></button>${MISSIONS.map((m, i) => {
       if (!i) return ''; const md = log.medals[m.id], best = bestOf(m.id, d.id), sw = m.manual && !this.canManual();
       return `<button type="button" data-m="${i}">${icon(m.id, 30)}<b>${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</b><span>${m.text}${sw ? ' <em>Switches you to an FPV drone.</em>' : ''}</span>${best ? `<small>Your best: ${best}</small>` : ''}</button>`;
     }).join('')}${this.host.explore ? `<button type="button" data-a="explore">${icon('pin', 30)}<b>Explore Paris</b><span>Ten real places, each with a story.</span><small>${progress(EXPLORE_CITY)}</small></button>` : ''}</div><button type="button" class="map" data-a="map"><canvas width="560" height="200"></canvas><span><b>Plan your route on the map</b><i class="route"></i></span></button>`;
@@ -178,7 +173,7 @@ export class Hub {
   }
   private menu(b: HTMLElement) {
     const row = (a: string, ic: string, name: string, sub: string) => `<button type="button" data-a="${a}">${icon(ic)}<b>${name}</b><span>${sub}</span></button>`;
-    b.innerHTML = `<div class="mlist"><a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}">${icon('plane')}<b>Fly a plane</b><span>A small airplane with a real cockpit</span></a>${row('settings', 'gear', 'Settings', 'Graphics, sound, controls, your own world')}${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${appRow() ? row('app', 'phone', 'Get the app', appRow()!.sub) : ''}${this.vr || mode !== 'screen' ? row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`) : ''}${row('log', 'log', 'Pilot logbook', `${rank().name}, ${log.xp} XP`)}${document.fullscreenEnabled && !inApp ? row('full', 'full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'Hide the browser around the game') : ''}<a href="./privacy.html">${icon('check')}<b>Privacy</b><span>What stays here, what leaves, delete it all</span></a></div>`;
+    b.innerHTML = `<div class="mlist"><a href="./plane.html${mode === 'screen' ? '?mode=screen' : ''}">${icon('plane')}<b>Fly a plane</b><span>A small airplane with a real cockpit</span></a>${row('settings', 'gear', 'Settings', 'Graphics, sound, controls, your own world')}${row('ctl', 'pad', 'Controller', 'Xbox, radio or DJI remote')}${appRow() ? row('app', 'phone', 'Get the app', appRow()!.sub) : ''}${this.vr || mode !== 'screen' ? row('modes', 'headset', 'Screen or headset', `Now: ${modeName}`) : ''}${row('log', 'log', 'Pilot logbook', `${rank().name}, ${log.xp} XP`)}<a href="./privacy.html">${icon('check')}<b>Privacy</b><span>What stays here, what leaves, delete it all</span></a></div>`;
   }
   private options() {
     const skip = ['view', 'startMode', 'screen', 'remote'];       // goggles sizes only matter in VR

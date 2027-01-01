@@ -15,6 +15,7 @@
 #hub .tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; } #hub .tile { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 8px 14px; border: 1px solid rgba(255,255,255,.24); border-radius: 16px; background: rgba(8,15,22,.78); } #hub .tile:hover { border-color: rgba(255,255,255,.6); background: rgba(18,32,44,.92); }
 #hub .tile .ic { color: var(--cyan); } #hub .tile b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
 #hub button:focus-visible, #hub a:focus-visible, #hubdlg button:focus-visible, #hubdlg a:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.beta { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 99px; background: var(--amber); color: #1a1000; font: 700 13px/1.5 var(--display); font-style: normal; vertical-align: 1px; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 8px; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: rgba(8,15,22,.8); }
 #hubdlg .seg button { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 14px; color: #c8d6e2; white-space: nowrap; } .seg button:hover:not(:disabled) { background: rgba(255,255,255,.08) !important; }

@@ -15,7 +15,7 @@ export class RoomPanel {
   }
   show() { if (this.host.busy()) return; if (!this.d.open) this.d.showModal(); this.draw(); } hide() { if (this.d.open) this.d.close(); }
   private keep() { const n = this.$<HTMLInputElement>('[name=who]'); if (n?.value.trim() && n.value.trim() !== this.net.name) this.net.setName(n.value); }
-  private async invite() { const n = this.net, b = this.$('[data-r=send]'), how = await send(`Guns & Rotors with me? Code ${n.code}\n${n.link}`); if (how === 'failed') prompt('Copy this link', n.link); else if (how === 'copied') { b.textContent = 'Link copied'; setTimeout(() => { b.textContent = 'Invite friends'; }, 2200); } }
+  private async invite() { const n = this.net, b = this.$('[data-r=send]'), how = await send(`Gunns and Roses with me? Code ${n.code}\n${n.link}`); if (how === 'failed') prompt('Copy this link', n.link); else if (how === 'copied') { b.textContent = 'Link copied'; setTimeout(() => { b.textContent = 'Invite friends'; }, 2200); } }
   draw() {
     if (!this.d.open) return; const n = this.net, head = (t: string) => `<div class="head"><h2>${t}</h2><button type="button" data-r="close" aria-label="Close">✕</button></div>`, own = /^Pilot \d\d$/.test(n.name) ? '' : n.name, name = `<label class="who"><span>Your name</span><input name="who" maxlength="14" autocomplete="nickname" value="${esc(own)}" placeholder="${esc(n.name)}"></label>`, v = n.status === 'in' ? 'in' + n.code : n.status;
     if (v !== this.view) {

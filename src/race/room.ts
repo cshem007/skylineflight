@@ -71,7 +71,7 @@ export class RoomDialog {
     return `<div class="first">${this.name('Your name. Your friends see this.')}</div>
 <p class="note" role="status" hidden></p>
 <div class="two"><section><h3>Start a room</h3><p>You get a link to send to your friends.</p><button type="button" class="go" data-r="create">Create a room</button></section><form><h3>Join a friend</h3><label><span>Their code</span><input name="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"></label><button type="submit">Join</button></form></div>
-${again}<p class="small">Up to ${MAX} people. Play with people you know: your devices connect directly, so people in the room can technically see your internet address. <a href="./privacy.html">Privacy</a></p>`;
+${again}<p class="beta-line">New, in beta: <a href="./guns.html">Gunns and Roses</a>, drones with guns. It has its own rooms.</p><p class="small">Up to ${MAX} people. Play with people you know: your devices connect directly, so people in the room can technically see your internet address. <a href="./privacy.html">Privacy</a></p>`;
   }
   private inside() {
     return `<div class="you"><div class="me"><i></i>${this.name('Your name')}<div class="dn"><span>Your drone</span><button type="button" data-r="dgrid" aria-expanded="false"><b class="dr"></b><em>Change</em></button></div></div></div>

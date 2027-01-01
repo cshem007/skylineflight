@@ -1,3 +1,4 @@
+import { ready, steady, step } from '../safe';
 import * as THREE from 'three';
 import './guns.css';
 import { device } from '../device';
@@ -14,7 +15,7 @@ import { RoomPanel } from './room';
 import { Sound } from './sound';
 import { Cockpit } from './vr';
 
-// Guns & Rotors, second try, on a page of its own (guns.html) until it is good. Nothing here touches the rest of Upsyfly.
+// Gunns and Roses, in beta: a page of its own (guns.html), linked from Missions, Friends and the menu in the headset.
 // Alone you play against five computer pilots. In a room (link.ts) friends take their seats, and nobody can stop the clock.
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T, lite = device !== 'computer', phone = device === 'phone', V = THREE.Vector3, { damp, clamp } = THREE.MathUtils;
@@ -52,17 +53,14 @@ function seats() {
 }
 function match() { seats(); game.reset(); for (const b of bots) b.reset(); begin(); }
 /** From the menu (or the trigger in the headset): alone it starts at once, in a room you drop in or open the fight. */
-function start() { sound.start(); wide(); if (net.status === 'in') { if (!inVR()) controls.grab(); if (!net.playing) { game.enter(); net.play(); } panel.hide(); } else match(); }
+function start() { sound.start(); if (net.status === 'in') { if (!inVR()) controls.grab(); if (!net.playing) { game.enter(); net.play(); } panel.hide(); } else match(); }
 net.onBoss = fresh => { if (fresh) match(); else { seats(); hud.say('You keep the score now', '', '#F5F8FA', 1.6); } };
 net.onSeats = () => { const had = state !== 'menu'; seats(); if (!had && net.seatOf(net.me) >= 0) { game.enter(); begin(); } };
 /** The computer pilot with the fewest points makes room. */
 net.free = () => game.rank().reverse().find(f => !net.seats[f.id])?.id ?? -1;
 net.onSit = i => { const f = game.fighters[i]; game.seat(f); if (!game.done && game.time > TIME - 30) { match(); hud.say(`${f.name} is here`, 'New match', f.color, 2); } else hud.say(`${f.name} is here`, '', f.color, 1.6); };
 net.onChange = () => { if (net.status === 'in' && level !== net.level) { level = net.level; levels(); } panel.draw(); words(); };
-function begin() { hud.reset(); controls.face(me.yaw); cockpit.yaw = me.yaw; state = 'play'; warn = false; lastN = 0; slowT = 0; screens(); controls.show(!inVR()); if (!inVR() && !controls.locked) controls.grab(); }
-function wide() {
-  if (phone) { const r = document.documentElement as HTMLElement; r.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape')).catch(() => null); }
-}
+function begin() { step(`playing, ${live() ? 'with friends' : 'alone'}, ${level}`); hud.reset(); controls.face(me.yaw); cockpit.yaw = me.yaw; state = 'play'; warn = false; lastN = 0; slowT = 0; screens(); controls.show(!inVR()); if (!inVR() && !controls.locked) controls.grab(); }
 function screens() { $('menu').hidden = state !== 'menu' || inVR(); $('pause').hidden = state !== 'pause'; $('end').hidden = !(state === 'end' && endT <= 0) || inVR(); document.querySelectorAll<HTMLElement>('#pause [data-a=again], #end [data-a=again]').forEach(b => { b.hidden = live(); }); document.querySelector('#pause h2')!.textContent = live() ? 'The fight goes on' : 'Paused'; $('hud').hidden = inVR() || state === 'menu' || state === 'pause' || state === 'end' && endT <= 0; }
 function pause() { if (state !== 'play' || inVR() || game.done) return; state = 'pause'; controls.show(false); controls.drop(); if (!live()) sound.hush(true); screens(); document.querySelector<HTMLElement>('#pause .main')!.focus(); }
 function resume() { state = 'play'; sound.hush(false); controls.show(true); controls.grab(); screens(); }
@@ -117,5 +115,6 @@ function frame(now: number) {
 }
 /** A slow computer gets a softer picture instead of a stutter. */
 function pace(dt: number) { if (dt > 1 / 42) { if (++slowFrames > 45 && ratio > 0.7) { ratio = Math.max(0.7, ratio * 0.85); slowFrames = okFrames = 0; size(); } } else { slowFrames = Math.max(0, slowFrames - 1); okFrames++; } }
-demo(); menu(); play.disabled = false; words(); { const c = codeFromLink(); if (c) { void net.enter(c); panel.show(); } } addEventListener('pagehide', () => net.stop()); renderer.setAnimationLoop(frame);
+demo(); menu(); play.disabled = false; words(); { const c = codeFromLink(); if (c) { void net.enter(c); panel.show(); } } addEventListener('pagehide', () => net.stop()); addEventListener('gate', e => { if ((e as CustomEvent<boolean>).detail) pause(); }); renderer.setAnimationLoop(steady(renderer, frame)); ready();
+if ((window as { __vrGranted?: boolean }).__vrGranted && !vr.hidden) vr.click();      // came from the drones, still wearing the headset
 Object.assign(window, { __g: { game, arena, get me() { return me; }, get bots() { return bots; }, net, panel, controls, cockpit, renderer, scene, cam, hud, sound, fx, start, frame, get state() { return state; }, set level(l: Level) { level = l; } } });

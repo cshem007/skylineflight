@@ -1,3 +1,4 @@
+import { ready, steady, step } from './safe';
 import { anyDialog, ControllerUI, onDji, padOverride } from './controllerui';
 import { dji } from './dji';
 import { CAPITALS, chosenCapital, setCapital } from './capital';
@@ -161,11 +162,14 @@ function controlRows(): [string, string][] {
     quest: [['Left stick', 'throttle · yaw (Mode 2)'], ['Right stick', 'pitch · roll'], ['A', 'take off · land · reset'], ['B', 'return to home'], ['X', 'flight mode'], ['Y', 'FPV ↔ line of sight'], ['Grip L / R', 'camera tilt · both = recenter']]
   } as Record<string, [string, string][]>)[src];
 }
-document.addEventListener('visibilitychange', () => { if (isTouch && document.hidden && state === 'flight' && !mission?.done && !menuOpen) { menuOpen = true; menuSel = 0; } });      // a call or another app pauses the flight
+const putAside = () => { if (state === 'flight' && !mission?.done && !menuOpen && !renderer.xr.isPresenting) { menuOpen = true; menuSel = 0; } };
+document.addEventListener('visibilitychange', () => { if (isTouch && document.hidden) putAside(); });      // a call or another app pauses the flight
+addEventListener('gate', e => { if ((e as CustomEvent<boolean>).detail) putAside(); });      // out of full screen, or the phone is upright (gate.js)
 
 /* ---------- state changes ---------- */
 /** Home: the VR panel inside the headset, the flat hangar screen everywhere else. */
 function goHome() {
+  step(`home in ${WORLD_ID}`);
   film.clear(); filmEl.hidden = true; afterUi(false); coachEl.hidden = true; coachKey = '';
   endFlight(); light(true); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
   menuOpen = false; menuBtn.hidden = true; touch?.show(false); touch?.sheet(null); keepAwake(false); hudEl.style.pointerEvents = 'none'; remote.visible = false;
@@ -232,7 +236,7 @@ function startFlight() {
   if (droneMesh) droneMesh.visible = true;
   autoRthDone = mission!.id === 'last10' || !!racing();
   if (!renderer.xr.isPresenting) { stopAttract(); $('brief').hidden = true; $('keys').innerHTML = controlRows().map(([k, v]) => `<div class="row"><kbd>${k}</kbd><span>${v}</span></div>`).join(''); }
-  vr?.leave(); vrBrief = null; state = 'flight'; needRecenter = true; sound.start();
+  vr?.leave(); vrBrief = null; state = 'flight'; needRecenter = true; sound.start(); step(`flying ${mission!.id} with ${d.id} in ${WORLD_ID}, ${qualityPreset(isQuest, isQuest3S).name}`);
   const r = racing(); if (r) party!.gridReady(r.rows());      // standing on the grid: the host waits for everybody
 }
 function endFlight() {
@@ -359,7 +363,7 @@ rig.add(remote);
   if (vrSupported) vr = new VrHub(renderer, rig, {
     daily: () => daily && WORLD_ID === DRILL_CITY ? { ...daily.line(), fly: flyDrill } : null,
     state: pickState, route: () => route, setRoute: w => { route = w; saveRoute(); }, flat: () => flat!, groundAt: (x, z) => world.groundAt(x, z), controls: () => controlRows(),
-    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), tag: playTag, plane: () => { location.href = './plane.html?mode=quest'; }, start: () => { launchQueued = true; }, back: goHome,
+    free, onChange: savePick, launch: () => onLaunch({ ...pickState, view: settings.v.view, waypoints: waypoints() }), learn: () => onLaunch({ ...pickState, missionIdx: LESSON, view: 'fpv', waypoints: [] }), tag: playTag, plane: () => { location.href = './plane.html?mode=quest'; }, guns: () => { location.href = './guns.html'; }, start: () => { launchQueued = true; }, back: goHome,
     exitVR: () => void renderer.xr.getSession()?.end(), tick: s => input.buzz(s, 12), studio: studioTex,
     race: () => party?.inRoom ? { name: party.title, text: party.players.size > 1 ? `${party.players.size} of you are here` : 'Nobody else yet', play: party.canStart ? g => { party?.start(g); } : null, party, take: i => { pickState.droneIdx = i; savePick(); vr!.reload(); } } : null
   });
@@ -373,7 +377,7 @@ rig.add(remote);
   if (vrSupported && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the airplane's cabin, still wearing the headset
   if (!DESK_PAGE && !customW) setupDaily(linkedDrill);
   if (linkedDuel && linkedDuel.world === WORLD_ID && !DESK_PAGE) challenged(linkedDuel, cap?.name ?? 'Meridian'); else if (shortDuel && shortDuel.world === WORLD_ID && !DESK_PAGE) void findDuel(shortDuel, cap?.name ?? 'Meridian');
-  renderer.setAnimationLoop(frame);
+  renderer.setAnimationLoop(steady(renderer, frame)); ready();
   // lift the cover once the hangar has really been drawn behind it
   savePick(); if (cover) requestAnimationFrame(() => requestAnimationFrame(() => { cover.classList.add('off'); setTimeout(() => cover.remove(), 700); }));
 })();

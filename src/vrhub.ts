@@ -17,7 +17,7 @@ import type { PlanWp } from './plan';
 export interface VrHost {
   state: HubState; route(): PlanWp[]; setRoute(w: PlanWp[]): void; flat(): FlatPlanner;
   groundAt(x: number, z: number): number; controls(): [string, string][];
-  onChange(): void; launch(): void; learn(): void; /** Today's drill, only where it can be flown. */ daily?(): { skill: string; text: string; fly(): void } | null; tag(): void; plane(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
+  onChange(): void; launch(): void; learn(): void; /** Today's drill, only where it can be flown. */ daily?(): { skill: string; text: string; fly(): void } | null; tag(): void; plane(): void; guns(): void; start(): void; back(): void; exitVR(): void; tick(strength: number): void; studio(): THREE.Texture;
   /** The race room, if you are in one: what the button says, and starting (null = you cannot start). */
   race?(): { name: string; text: string; play: ((g: Game) => void) | null; party: Party; take(i: number): void } | null;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
@@ -235,6 +235,7 @@ export class VrHub {
     at(0, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
     at(1, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(2, 'route', 'Plan a route', 'Points on the map', () => this.map());
     at(3, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(4, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
+    at(5, 'guns', 'Gunns and Roses', 'Beta. Six drones with guns', () => this.host.guns());
     this.T('Cities, controller and rooms with friends are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);
   }
   private settings_() {
