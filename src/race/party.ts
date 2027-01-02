@@ -32,8 +32,9 @@ export interface Kind {
 }
 const heavy = (d: (typeof DRONES)[number]) => d.mass >= 1 ? `${+d.mass.toFixed(1)} kg` : `${Math.round(d.mass * 1000)} g`;
 /** Public meeting servers, the same for every kind of room. Left alone, the library picks five by the name of the app, so a new
- *  room version silently moved everybody to other servers. Only add here: two devices need at least one in common. */
-const MEET = ['nostr-pub.wellorder.net', 'nostr.sathoarder.com', 'nostr.liberty.fans', 'nostr.data.haus', 'nostr.chaima.info', 'relay.damus.io', 'relay.wavlake.com', 'yabu.me'].map(h => 'wss://' + h);
+ *  room version silently moved everybody to other servers. Two devices need at least one in common, so change one at a time.
+ *  Each was tried with a real message on 2 January 2027; some public servers refuse short-lived messages like ours. */
+const MEET = ['nostr.sathoarder.com', 'nostr.liberty.fans', 'nostr.data.haus', 'yabu.me', 'relay.damus.io'].map(h => 'wss://' + h);
 export const DRONE_ROOM: Kind = { app: 'skyline-fpv-race-6', key: 'skyline.room', word: 'drone', craft: DRONES.map(d => ({ name: d.name, line: heavy(d), img: `./drones/${d.id}.webp`, title: d.line ?? d.cls })), unique: true, games: GAMES, sky: /^(clear|overcast|fog|rain)$/, far: 5000, fast: 120, ring: 20, ready: 'Close this window and press Enter VR. Then pick a game.' };
 export const COLORS = ['#FFB020', '#3FD0FF', '#5BE38C', '#FF6B8B', '#B48CFF', '#FFE45C', '#FF8A4C', '#9FE6FF'];
 /** What a drone is doing: only `fly` can be bumped. `safe` = just back from a crash, or paused. */
@@ -114,7 +115,7 @@ export class Party {
     this.code = code; this.owed = create && back; this.rank = this.owed ? BACK : create ? 0 : NEW; this.status = 'joining'; this.note = ''; this.met = false;
     this.state = { ...this.state, city: this.world(), order: [], phase: 'lobby', round: 0, grid: [], drones: [] }; this.spots.clear(); this.chat = []; this.away.clear(); this.courses.clear(); this.onChange();
     try {
-      const { joinRoom } = await import('trystero'), turnConfig = turn(); if (run !== this.run) return;
+      const { joinRoom, getRelaySockets } = await import('trystero'), turnConfig = turn(); if (run !== this.run) return;
       const relays = (read(localStorage, 'skyline.relays') ?? '').split(',').filter(Boolean);      // another list, for the automated checks
       const room = joinRoom({ appId: this.kind.app, password: code, maxUsers: MAX, ...(turnConfig.length ? { turnConfig } : {}), relayConfig: { urls: relays.length ? relays : MEET } }, code);
       this.room = room;
@@ -122,7 +123,10 @@ export class Party {
         if (run !== this.run) return; console.warn('room:', e.code, e.message);
         if (e.code === 'room-full') { void this.leave(); this.fail(`This room is full (${MAX} pilots).`); }
         else if (e.code === 'peer-connect-failed' || e.code === 'handshake-failed') { this.note = 'A friend was found, but the two devices could not connect. One of the networks blocks it: try a phone hotspot or another Wi-Fi.'; this.onChange(); }
-        else if (e.code === 'relay-failed' && this.players.size < 2) { this.note = 'Having trouble reaching the meeting point. Check your internet connection.'; this.onChange(); }
+        else if (e.code === 'relay-failed') setTimeout(() => {      // one server that is down does not matter, as long as another one answers
+          if (run !== this.run || this.players.size > 1 || Object.values(getRelaySockets()).some(w => w.readyState === WebSocket.OPEN)) return;
+          this.note = 'Having trouble reaching the meeting point. Check your internet connection.'; this.onChange();
+        }, 4000);
       });
       this.msg = room.makeAction<Msg>('m'); this.pose = room.makeAction<number[]>('p');
       this.msg.onMessage((d, c) => { if (run === this.run) this.get(d, c.peerId); });
