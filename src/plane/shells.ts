@@ -5,6 +5,7 @@ import type { Fighter } from './fighter';
 import type { Jet } from './jet';
 import type { Skylark } from './model';
 import type { Airplane } from './physics';
+import { reclad } from './skin';
 
 // The aircraft of your friends. Each is a plaster cast of the one you can sit in, seen from outside: everything of one material in one piece,
 // so eight of them cost about as much to draw as your own. Cast once per type, when the first friend flies one.
@@ -20,13 +21,14 @@ function cast(of: THREE.Object3D, root: THREE.Object3D, skip: Skip, mats: Map<TH
       const g0 = m.geometry; g0.computeBoundingSphere(); M.multiplyMatrices(INV, m.matrixWorld); const r = g0.boundingSphere!.radius * M.getMaxScaleOnAxis(), glows = (k as unknown as THREE.MeshBasicMaterial).isMeshBasicMaterial;
       if (r > (glows && !k.map ? 0.03 : 0.09) && !(glows && k.map && !k.transparent)) {      // knobs, needles and screens: nobody sees those from outside
         const g = new THREE.BufferGeometry(), n = g0.getAttribute('position').count; g.setAttribute('position', g0.getAttribute('position').clone()); g.setAttribute('normal', (g0.getAttribute('normal') ?? new THREE.BufferAttribute(new Float32Array(n * 3), 3)).clone()); if (k.map) g.setAttribute('uv', (g0.getAttribute('uv') ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2)).clone());
+        if (k.userData.clad) g.setAttribute('occ', (g0.getAttribute('occ') ?? new THREE.BufferAttribute(new Float32Array(n), 1)).clone());
         const ix = g0.index ? Array.from(g0.index.array) : Array.from({ length: n }, (_, i) => i); if (M.determinant() < 0) for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } g.setIndex(ix); g.applyMatrix4(M); bins.set(k, [...(bins.get(k) ?? []), g]);
       }
     }
     for (const c of o.children) walk(c);
   };
   walk(of);
-  for (const [k, l] of bins) { const g = mergeGeometries(l); l.forEach(x => x.dispose()); if (!g) continue; let m = mats.get(k); if (!m) mats.set(k, m = k.clone()); const o = new THREE.Mesh(g, m); if (k.transparent) o.renderOrder = 4; out.add(o); } return out;
+  for (const [k, l] of bins) { const g = mergeGeometries(l); l.forEach(x => x.dispose()); if (!g) continue; let m = mats.get(k); if (!m) mats.set(k, m = reclad(k.clone())); const o = new THREE.Mesh(g, m); if (k.transparent) o.renderOrder = 4; out.add(o); } return out;
 }
 
 interface Cast { up: THREE.Group; down: THREE.Group | null; spin: THREE.Group | null; hub: THREE.Vector3; fire: THREE.Group | null }

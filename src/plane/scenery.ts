@@ -46,7 +46,7 @@ export class Scenery {
 
   constructor(renderer: THREE.WebGLRenderer, private lite: boolean) {
     this.sky = new Sky(renderer, lite); this.sky.mesh.frustumCulled = false; this.sky.mesh.scale.setScalar(5); this.scene.add(this.sky.mesh, this.sun, this.sun.target, this.hemi);
-    this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(lite ? 1024 : 2048); const c = this.sun.shadow.camera; c.left = c.bottom = -7; c.right = c.top = 7; c.near = 1; c.far = 80; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.012;
+    this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(lite ? 1024 : 2048); const c = this.sun.shadow.camera; c.left = c.bottom = -7; c.right = c.top = 7; c.near = 1; c.far = 80; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.025;
   }
   async build(p: (k: number, s: string) => void, info: CapitalInfo | null = null) {
     if (info?.id === 'thimphu') CITY.x = 4500;                                                       // its mountains would stand right in the take-off path
@@ -76,7 +76,7 @@ export class Scenery {
     // picture of the land for the map screen
     const mc = this.mapCv; mc.width = mc.height = 640; const q = mc.getContext('2d')!, im = q.createImageData(640, 640); for (let j = 0; j < 640; j++) for (let i = 0; i < 640; i++) { const x = (i / 640 - 0.5) * SIZE, z = (j / 640 - 0.5) * SIZE, h = landAt(x, z), l = THREE.MathUtils.clamp((landAt(x - 90, z - 90) - landAt(x + 90, z + 90)) / 90, -1, 1) * 55, r = h <= 0.01 ? [22, 62, 98] : h < 250 ? [52, 82, 48] : h < 700 ? [104, 92, 58] : [140, 118, 96], town = Math.hypot(x - CITY.x, z - CITY.z) < (cap ? 2600 : 1500); im.data.set([(town ? 128 : r[0]) + (h > 0 ? l : 0), (town ? 118 : r[1]) + (h > 0 ? l : 0), (town ? 82 : r[2]) + (h > 0 ? l : 0), 255], (j * 640 + i) * 4); } q.putImageData(im, 0, 0);
   }
-  private wood(x: number, z: number) { return (fbm(x / 1500 + 90, z / 1500 + 20, 3) - 0.52) * 9 * sm(Math.abs(x) + Math.max(0, Math.abs(z) - 1100) * 1.5, 330, 620) * sm(Math.hypot(x - CITY.x, z - CITY.z), 1700, 2200); }
+  wood(x: number, z: number) { return (fbm(x / 1500 + 90, z / 1500 + 20, 3) - 0.52) * 9 * sm(Math.abs(x) + Math.max(0, Math.abs(z) - 1100) * 1.5, 330, 620) * sm(Math.hypot(x - CITY.x, z - CITY.z), 1700, 2200); }
 
   private airfield() {
     const Y = FIELD, tar = cv(512, 512, g => { g.fillStyle = '#4a4c4e'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 30000; i++) { const v = 60 + Math.random() * 40; g.fillStyle = `rgba(${v},${v},${v},.5)`; g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); } g.strokeStyle = 'rgba(25,25,25,.5)'; g.lineWidth = 2; for (let i = 0; i < 7; i++) { g.beginPath(); let x = Math.random() * 512, y = Math.random() * 512; g.moveTo(x, y); for (let k = 0; k < 8; k++) g.lineTo(x += (Math.random() - 0.5) * 80, y += Math.random() * 50); g.stroke(); } });
@@ -169,7 +169,7 @@ export class Scenery {
   }
   paved = (x: number, z: number) => this.pads.some(p => (x - p[0]) ** 2 + (z - p[1]) ** 2 < p[2] * p[2]) || (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [RWY.half - 8, 200, -200, 8 - RWY.half].some(q => Math.abs(z - q) < 6)));
   /** Shadows for a 26 m wide aircraft, or sharper ones for a small one. */
-  big(on: boolean) { const c = this.sun.shadow.camera, r = on ? 20 : 7; c.left = c.bottom = -r; c.right = c.top = r; c.far = on ? 120 : 80; c.updateProjectionMatrix(); this.sun.shadow.normalBias = on ? 0.04 : 0.012; }
+  big(on: boolean) { const c = this.sun.shadow.camera, r = on ? 20 : 7; c.left = c.bottom = -r; c.right = c.top = r; c.far = on ? 120 : 80; c.updateProjectionMatrix(); this.sun.shadow.normalBias = on ? 0.06 : 0.025; this.sun.shadow.bias = on ? -0.0015 : -0.0006; }
   private crew: THREE.Group | null = null; private blue!: THREE.MeshBasicMaterial;
   /** Fire engines beside the runway, waiting for you. */
   rescue(on: boolean) {
