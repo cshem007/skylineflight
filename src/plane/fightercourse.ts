@@ -4,7 +4,7 @@ import { FIELD, RWY } from './field';
 import { FIGHTER_REST, FV, type Fighter, type FighterFly } from './fighter';
 import { FT, KT } from './physics';
 import type { Places } from './places';
-import { BOMBS, TARGET_R, type Fall, type Range } from './range';
+import { BOMBS, TARGET_R, worth, type Fall, type Range } from './range';
 
 export type FighterStart = 'runway' | 'show' | 'rings' | 'final' | 'flameout' | 'upset' | 'range';
 export const FIGHTER_STARTS: { id: FighterStart; name: string; text: string; em?: boolean }[] = [
@@ -33,15 +33,19 @@ export class FighterCourse implements Course {
   /** May a bomb come off now? '' = yes. The same rule as on a real range: only when it is sure to land inside. */
   hold(): string { const R = this.R; if (this.id !== 'range') return 'The bombs only come off over the range. Choose the flight <b>Bombing range</b>.'; if (!R.left) return 'No bombs left.'; if (this.a.onGround) return 'Not on the ground.'; const n = R.near(R.fall.x, R.fall.z); return n.d > 450 ? `Too early: it would land ${(n.d / 1000).toFixed(1)} km from the circle.` : ''; }
   private fell(f: Fall) {
-    const p = Math.round(clamp(106 - f.d * 0.66, 0, 100)), part = [Math.abs(f.along) > 8 ? `${Math.abs(f.along).toFixed(0)} m ${f.along > 0 ? 'too far' : 'short'}` : '', Math.abs(f.side) > 8 ? `${Math.abs(f.side).toFixed(0)} m ${f.side > 0 ? 'right' : 'left'}` : ''].filter(Boolean).join(', '); this.best[f.target] = Math.max(this.best[f.target], p); this.last = f.d < 15 ? 'Bullseye!' : f.d < TARGET_R ? `Inside the circle: ${part || `${f.d.toFixed(0)} m off`}.` : `Missed: ${part}.`; this.lastT = this.t; if (f.d < TARGET_R) this.ding(); this.say(f.d < 15 ? 'Bullseye' : f.d < TARGET_R ? 'Good hit' : Math.abs(f.along) > Math.abs(f.side) ? f.along > 0 ? 'Long' : 'Short' : f.side > 0 ? 'Right' : 'Left');
-    if (!this.R.left && !this.R.drops.length) this.finish('Bombing range', this.best.map((b, i) => [`Circle ${i + 1}`, b]), 'The bomb does not fall straight down. It keeps your speed, so it stays almost below you all the way, and lands a mile after you let it go.');
+    const p = worth(f.d), part = [Math.abs(f.along) > 8 ? `${Math.abs(f.along).toFixed(0)} m ${f.along > 0 ? 'too far' : 'short'}` : '', Math.abs(f.side) > 8 ? `${Math.abs(f.side).toFixed(0)} m ${f.side > 0 ? 'right' : 'left'}` : ''].filter(Boolean).join(', '); this.best[f.target] = Math.max(this.best[f.target], p); this.last = f.d < 15 ? 'Bullseye!' : f.d < TARGET_R ? `Inside the circle: ${part || `${f.d.toFixed(0)} m off`}.` : `Missed: ${part}.`; this.lastT = this.t; if (f.d < TARGET_R) this.ding(); this.say(f.d < 15 ? 'Bullseye' : f.d < TARGET_R ? 'Good hit' : Math.abs(f.along) > Math.abs(f.side) ? f.along > 0 ? 'Long' : 'Short' : f.side > 0 ? 'Right' : 'Left');
+  }
+  /** One step of the range. It also runs in a game with friends, where the game decides when it is over. */
+  bombs(dt: number) { for (const f of this.R.tick(dt)) this.fell(f); return { score: this.best.reduce((a, b) => a + b, 0) / 3, best: this.best, done: !this.R.left && !this.R.falling }; }
+  private ranged(dt: number) {
+    if (this.bombs(dt).done) this.finish('Bombing range', this.best.map((b, i) => [`Circle ${i + 1}`, Math.round(b)]), 'The bomb does not fall straight down. It keeps your speed, so it stays almost below you all the way, and lands a mile after you let it go.');
   }
   tick(dt: number, ground: number) {
     const a = this.a, h = a.pos.y - FIGHTER_REST - ground, ft = h / FT, kt = a.ias / KT, al: string[] = [], e = a.euler; this.t += dt; this.stepT += dt;
     if (this.id === 'flameout' && !this.gone && this.t > 6) { this.gone = true; this.told = this.t; a.dead = true; this.bang(); this.say('Engine failure.'); }
     if (a.dead) al.push('ENGINE OUT'); if (this.fly.save) { al.unshift('GROUND RESCUE'); if (this.t - this.side > 4) this.say('Pull up'); this.side = this.t; } if (a.fuel < 300) al.push('FUEL LOW'); if (kt > FV.vmo + 15) al.push('TOO FAST'); if (!a.onGround && a.alpha > 0.4) al.push('MAX ANGLE'); if (!a.onGround && ft < 700 && kt < 220 && a.vel.y < -1 && !a.gearDown) al.push('WHEELS ARE UP'); this.alerts = al; this.alarm = this.fly.save ? 'warn' : a.dead && this.t - this.told < 4 ? 'warn' : al.includes('WHEELS ARE UP') ? 'warn' : null;
     if (a.gearDown) for (const n of [500, 100, 50, 30, 20, 10]) if (this.called > n && ft <= n && a.vel.y < -0.4 && !a.touchdown && this.called < 1e8) { this.say(String(n)); break; } if (!a.onGround) this.called = ft;
-    if (this.id === 'show' && this.fig < FIGS.length) this.judge(dt, h, kt); if (this.id === 'rings') this.race(dt); if (this.id === 'range' && !this.done) for (const f of this.R.tick(dt)) this.fell(f); this.saves = this.fly.saves;
+    if (this.id === 'show' && this.fig < FIGS.length) this.judge(dt, h, kt); if (this.id === 'rings') this.race(dt); if (this.id === 'range' && !this.done) this.ranged(dt); this.saves = this.fly.saves;
     if (this.id === 'upset' && !this.done) { this.lost = Math.max(this.lost, this.y0 - a.pos.y); this.acc = Math.abs(e.roll) < 0.3 && a.vel.y > -4 && Math.abs(e.pitch) < 0.9 ? this.acc + dt : 0; if (this.acc > 1.2) { const s = Math.round(clamp(100 - Math.max(0, this.lost - 220) * 0.09 - (this.saves > 0.3 ? 45 : 0), 5, 100)); this.points.push(s); this.ding(); this.lost = 0; if (++this.round < 3) this.upset(); else this.finish('Upside down', this.points.map((p, i) => [`Dive ${i + 1}`, p]), 'First <b>roll</b> to the nearest horizon, then <b>pull</b>. Pulling first, while upside down, only aims you at the ground.'); } }
   }
   private finish(name: string, rows: [string, number][], lesson: string) { const s = Math.round(rows.reduce((q, r) => q + r[1], 0) / rows.length); this.done = { score: s, safe: true, html: `<b>${s} / 100</b>  ${name}: ${s > 88 ? name === 'Bombing range' ? 'right on the spot.' : 'the crowd is on its feet.' : s > 70 ? 'very good.' : s > 45 ? 'you can do better than that.' : 'practice helps.'}<br>${rows.map(([n, p]) => `${n} <b>${p}</b>`).join(' · ')}${les(lesson)}` }; }

@@ -7,7 +7,7 @@ import { send } from '../app';
 import './room.css';
 
 export interface RoomHost { drone(): number; setDrone(i: number): void; cityName(): string; city(): void; own(): boolean; weather(): string; start(game: Game): void; /** Free flight, together with everybody who is flying. */ fly(): void; busy(): boolean; /** Gunns and Roses: into the fight that is on. */ join(): void }
-const PIC: Partial<Record<Game, string>> = { race: 'race', tag: 'tag', guns: 'guns', park: 'freestyle', rings: 'race', land: 'runway', form: 'form' };
+const PIC: Partial<Record<Game, string>> = { race: 'race', tag: 'tag', guns: 'guns', park: 'freestyle', rings: 'race', land: 'runway', form: 'form', range: 'target' };
 
 /** In the air right now (their place is only sent while they fly). */
 const flying = (p: Player) => !!p.pose && p.pose.p.length > 0 && performance.now() - p.pose.at < 4000;

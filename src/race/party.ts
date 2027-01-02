@@ -14,9 +14,10 @@ export const MAX = 8;
 /** A round of tag, seconds. */ export const TAG_TIME = 180;
 /** The park, seconds. */ export const PARK_TIME = 150;
 /** Formation flying with the airplanes, seconds. */ export const FORM_TIME = 120;
-/** race, tag, guns and park are for the drones; rings, land and form for the airplanes (plane/friends.ts). */
-export type Game = 'race' | 'tag' | 'guns' | 'park' | 'rings' | 'land' | 'form';
-const LENGTH: Partial<Record<Game, number>> = { tag: TAG_TIME, guns: 0, park: PARK_TIME, land: 300, form: FORM_TIME };
+/** The bombing range with the airplanes, seconds. */ export const RANGE_TIME = 240;
+/** race, tag, guns and park are for the drones; rings, land, form and range for the airplanes (plane/friends.ts). */
+export type Game = 'race' | 'tag' | 'guns' | 'park' | 'rings' | 'land' | 'form' | 'range';
+const LENGTH: Partial<Record<Game, number>> = { tag: TAG_TIME, guns: 0, park: PARK_TIME, land: 300, form: FORM_TIME, range: RANGE_TIME };
 /** What a room can play, in words. */
 export interface GameInfo { id: Game; name: string; text: string }
 export const GAMES: GameInfo[] = [
@@ -70,7 +71,7 @@ export class Party {
   /** This race: start time on this device's clock (0 = not known yet), course, finish times. */
   goAt = 0; course: number[][] | null = null; results = new Map<string, number>(); progress = new Map<string, number>();
   onChange = () => { }; onGrid = (_slot: number) => { }; onCourse = (_c: number[][]) => { };
-  onBump = (_v: number[], _from: Player) => { }; onKnockout = (_who: Player) => { };
+  onBump = (_v: number[], _from: Player) => { }; /** Bombing range: someone let one go, here and this fast. */ onBomb = (_p: number[], _v: number[], _from: Player) => { }; onKnockout = (_who: Player) => { };
   onCity = (_id: string) => { }; onAbort = () => { };
   /** You fly another drone from now on; `holder` has the one you wanted. */ onDrone = (_i: number, _holder: Player | null, _swapped: boolean) => { }; onChat = (_l: Line) => { };
   /** Somebody in the room reached a place (explore.ts); old = before you came. */ onSpot = (_id: string, _name: string, _old: boolean) => { };
@@ -161,6 +162,7 @@ export class Party {
   private share(to?: string) { if (this.isHost && this.rank < BACK) this.send({ k: 'st', s: { ...this.state } }, to); }
   sendPose(p: { p: number[]; q: number[]; v: number[]; next: number; ph: number; thr: number; x?: number }) { if (this.players.size > 1) this.pose?.send([Math.round(now()), ...p.p.map(v => +v.toFixed(2)), ...p.q.map(v => +v.toFixed(3)), ...p.v.map(v => +v.toFixed(2)), p.next, p.ph, +p.thr.toFixed(2), ...(p.x === undefined ? [] : [p.x])]).catch(() => null); }
   bump(to: string, v: number[]) { this.send({ k: 'bump', v: v.map(x => +x.toFixed(2)) }, to); }
+  bomb(p: number[], v: number[]) { this.send({ k: 'bomb', r: this.state.round, p: p.map(x => +x.toFixed(1)), v: v.map(x => +x.toFixed(2)) }); }
   knockedOut(by: string) { this.send({ k: 'ko' }, by); }
   finish(t: number) { this.results.set(this.me, t); this.send({ k: 'fin', r: this.state.round, t }); this.settle(); }
   /** Left the race (back to the hangar) but stays in the room. */
@@ -266,7 +268,8 @@ export class Party {
     else if (d.k === 'bump' && nums(d.v, 3, 40)) this.onBump(d.v, p);
     else if (d.k === 'spot' && typeof d.i === 'string' && /^[a-z0-9]{1,16}$/.test(d.i) && d.c === this.world() && !this.spots.has(d.i) && this.spots.size < 40) { this.spots.add(d.i); this.onSpot(d.i, p.name, d.o === true); }
     else if (d.k === 'tag' && d.r === this.state.round && this.goAt && num(d.n, 1e4) && d.n > this.tag.n && (id === this.tag.it || id === this.hostId) && typeof d.w === 'string' && this.players.has(d.w) && num(d.t, TAG_TIME + 5) && d.t >= this.tag.since - 1) this.tagged(d.w, d.t, d.n);
-    else if (d.k === 'pts' && this.playing(['park', 'land', 'form'], id) && num(d.v, 1e6) && d.v > (this.scores.get(id) ?? 0)) this.scores.set(id, d.v);
+    else if (d.k === 'bomb' && d.r === this.state.round && this.playing(['range'], id) && !this.results.has(id) && nums(d.p, 3, this.kind.far) && nums(d.v, 3, this.kind.fast)) this.onBomb(d.p, d.v, p);
+    else if (d.k === 'pts' && this.playing(['park', 'land', 'form', 'range'], id) && num(d.v, 1e6) && d.v > (this.scores.get(id) ?? 0)) this.scores.set(id, d.v);
     else if (d.k === 'ko') this.onKnockout(p);
     else if (d.k === 'say' && Number.isInteger(d.i)) { if (PHRASES[d.i as number]) this.line_(id, d.i as number, -1, -1); else if (d.i === -1 && this.kind.unique && DRONES[d.w as number] && DRONES[d.g as number]) this.line_(id, -1, d.w as number, d.g as number); }
     else if (d.k === 'swap' && typeof d.w === 'string') this.trade(id, d.w);

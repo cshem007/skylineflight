@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CraftId } from './craft';
 import type { Fighter } from './fighter';
+import type { FighterShip } from './fightermodel';
 import type { Jet } from './jet';
 import type { Skylark } from './model';
 import type { Airplane } from './physics';
@@ -39,7 +40,7 @@ export class Shells {
   /** ship and model: the ones you fly yourself. `keep` = things of the player that hang in the aircraft (arms, boards, cameras). */
   constructor(private ship: (c: CraftId) => Skylark, private model: () => Airplane, private env: { qnh: number; bug: number }, private keep: Skip) {}
   private make(c: CraftId, like: Airplane): Cast {
-    const s = this.ship(c), P = s.parts ?? {}, mats = new Map<THREE.Material, THREE.Material>(), now = this.model(), home = s.root.parent, shot = (wheels: boolean) => {
+    const s = this.ship(c); if (c === 'viper') for (const b of (s as FighterShip).bombs) b.visible = true; const P = s.parts ?? {}, mats = new Map<THREE.Material, THREE.Material>(), now = this.model(), home = s.root.parent, shot = (wheels: boolean) => {
       like.reset(now.pos.x, now.pos.y, now.pos.z, 0, wheels ? 0 : 60); like.ctl.master = true; like.running = true; like.rpm = 2400; if (c === 'jet') (like as Jet).gear = wheels ? [1, 1, 1] : [0, 0, 0]; if (c === 'viper') { (like as Fighter).gear = +wheels; (like as Fighter).burn = 1; } s.update(like, 0.016, this.env); s.outside(true); s.root.updateMatrixWorld(true);
       return cast(s.root, s.root, o => o === P.spin || o === P.fire || o === s.guest || o === s.coach.mesh || this.keep(o) || c === 'sky' && deep(o, s.root), mats); };
     const up = shot(c === 'sky' || c === 'heli'), down = c === 'jet' || c === 'viper' ? shot(true) : null, part = (o?: THREE.Object3D) => o ? cast(o, o === P.spin ? o : s.root, () => false, mats) : null, hub = new THREE.Vector3(); if (P.spin) { P.spin.updateWorldMatrix(true, false); hub.setFromMatrixPosition(P.spin.matrixWorld).applyMatrix4(INV.copy(s.root.matrixWorld).invert()); }

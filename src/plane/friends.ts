@@ -2,23 +2,24 @@ import * as THREE from 'three';
 import { capitalInfo, visitCapital } from '../capital';
 import { QuickChat, esc } from '../race/chat';
 import { nameTag } from '../race/nametag';
-import { codeFromLink, FORM_TIME, MAX, Party, PH, type Game, type Kind, type Player, type Pose } from '../race/party';
+import { codeFromLink, FORM_TIME, MAX, RANGE_TIME, Party, PH, type Game, type Kind, type Player, type Pose } from '../race/party';
 import { RoomDialog } from '../race/room';
 import { CRAFTS, type CraftId } from './craft';
 import type { Airplane } from './physics';
 import type { Places } from './places';
+import type { Range } from './range';
 import type { Scenery } from './scenery';
 import type { Shell, Shells } from './shells';
 import type { Passing, PlaneSound } from './sound';
 import './friends.css';
 
-// Planes with friends: the same rooms as the drones (race/party.ts), with what airplanes need: the others in the sky, a way to find them, and three
-// games. In a game everybody sits in the aircraft of the host, so it is the same for all. Nobody flies before GO: aircraft cannot wait in the air, so time stands still.
+// Planes with friends: the same rooms as the drones (race/party.ts), with what airplanes need: the others in the sky, a way to find them, and four
+// games. In a game everybody sits in the aircraft of the host, so it is the same for all (on the bombing range always in the fighter). Nobody flies before GO: aircraft cannot wait in the air, so time stands still.
 
 /** The place in CRAFTS is what goes over the wire: add new aircraft at the end, and raise the number in `app`. */
 export const PLANE_ROOM: Kind = {
-  app: 'upsyfly-pilot-1', key: 'skyline.room.plane', word: 'aircraft', craft: CRAFTS.map(([id, name]) => ({ name, line: { sky: 'Light aircraft', heli: 'Helicopter', viper: 'Fighter', jet: 'Passenger jet' }[id], img: `./planes/${id}.webp` })), unique: false,
-  games: [{ id: 'rings', name: 'Ring race', text: 'First one around the city wins.' }, { id: 'land', name: 'Landing contest', text: 'One try each. Best score wins.' }, { id: 'form', name: 'Formation', text: 'One leads. Every second close to them is a point.' }],
+  app: 'upsyfly-pilot-2', key: 'skyline.room.plane', word: 'aircraft', craft: CRAFTS.map(([id, name]) => ({ name, line: { sky: 'Light aircraft', heli: 'Helicopter', viper: 'Fighter', jet: 'Passenger jet' }[id], img: `./planes/${id}.webp` })), unique: false,
+  games: [{ id: 'rings', name: 'Ring race', text: 'First one around the city wins.' }, { id: 'land', name: 'Landing contest', text: 'One try each. Best score wins.' }, { id: 'form', name: 'Formation', text: 'One leads. Every second close to them is a point.' }, { id: 'range', name: 'Bombing range', text: 'All in the fighter. Six smoke bombs each, best aim wins.' }],
   sky: /^(day|evening|night)-(0|8|16)$/, far: 40000, fast: 900, ring: 200, ready: 'Wait until the aircraft have loaded.'
 };
 const KT = 0.514444, R2D = 57.29578, { clamp } = THREE.MathUtils, WHEELS = 1, UP = new THREE.Vector3(0, 1, 0);
@@ -30,7 +31,7 @@ const nth = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'r
 
 /** What the page lends to the room. */
 export interface Cockpit {
-  S: Scenery; places: Places; snd: PlaneSound; shells: Shells; cam: THREE.PerspectiveCamera; world: string; /** An aircraft to make the casts with. */ spare(c: CraftId): Airplane;
+  S: Scenery; places: Places; range: Range; /** One step of the bombing range: your average, your best on each circle, and whether all six are down. */ bombs(dt: number): { score: number; best: number[]; done: boolean }; snd: PlaneSound; shells: Shells; cam: THREE.PerspectiveCamera; world: string; /** An aircraft to make the casts with. */ spare(c: CraftId): Airplane;
   a(): Airplane; craft(): CraftId; state(): 'load' | 'menu' | 'fly' | 'end'; xr(): boolean; rest(): number;
   /** Into this aircraft (only for now, or for good). */ sit(c: CraftId, keep: boolean): void; begin(id: string): void; /** In the air, trimmed, at this speed. */ place(p: THREE.Vector3, hdg: number, kt: number): void;
   /** The flight is over: show this. */ over(html: string): void; /** The same card with newer numbers. */ news(html: string): void; home(): void; redraw(): void; flash(s: string): void; city(): void; sky(): string; /** What the host has set; null = your own again. */ setSky(s: string | null): void; full(): void
@@ -46,7 +47,8 @@ export class Friends {
     this.room = new RoomDialog(P, { drone: () => ids.indexOf(C.craft()), setDrone: i => { if (C.state() === 'menu' && !this.run) { C.sit(ids[i], true); C.home(); } else C.flash('Land this one first. You change aircraft on the main screen.'); }, cityName: () => capitalInfo(C.world)?.name ?? 'Meridian', city: () => C.city(), own: () => false, weather: () => C.sky(), start: g => { C.full(); P.start(g); }, fly: () => { C.full(); this.roam(); }, busy: () => C.state() === 'fly', join: () => { } });
     this.chat = new QuickChat(P); P.onChat = l => { if (!this.room.open) this.chat.add(l); if (C.xr()) C.flash(`${l.name}: ${l.text}`); };
     P.onChange = () => { if (this.room.open) this.room.render(); const s = P.inRoom && !P.isHost && P.state.order.length ? P.state.weather : null; C.setSky(s); const l = `${P.status}${P.players.size}${P.canStart}${P.state.phase}${P.isHost}${[...P.players.values()].map(p => p.name)}`; if (l !== this.label) { this.label = l; if (!P.inRoom) { this.clear(); if (this.run && !this.run.over) { this.run = null; C.home(); } } C.redraw(); } };
-    P.onGrid = slot => this.grid(slot); P.onCourse = rows => { if (this.run?.game === 'rings') { C.places.setRings(rows); this.line_(); } this.beeped = 4; };
+    P.onGrid = slot => this.grid(slot); P.onCourse = rows => { if (this.run?.game === 'rings') { C.places.setRings(rows); this.line_(); } if (this.run?.game === 'range') { C.range.use(rows); this.line_(); } this.beeped = 4; };
+    P.onBomb = (p, v, who) => { if (this.run?.game === 'range') C.range.ghost(p, v, who.id, P.color(who.id)); };
     P.onAbort = () => { if (this.run && !this.run.over) { this.run = null; C.home(); this.room.show(); } };
     P.onBump = (_v, who) => { const r = this.pals.get(who.id); if (this.phase() === PH.fly && r && r.pos.distanceTo(C.a().pos) < 400) this.crash(who.name); };
     P.onCity = id => {      // the host is in another city: go there and come back into the same room
@@ -89,14 +91,15 @@ export class Friends {
 
   /* ---------- a game ---------- */
   private grid(slot: number) {
-    const C = this.C, P = this.party, g = P.state.game, c = ids[P.state.v ?? 0]; this.mine = true; this.run = null; this.room.hide();
-    try { if (C.craft() !== c) C.sit(c, false); C.begin(g === 'land' ? c === 'heli' ? 'roof' : 'final' : c === 'viper' ? 'runway' : 'air'); } finally { this.mine = false; } P.hello();
-    this.run = { game: g, slot, next: 0, missed: 0, d: 0, score: 0, over: false, down: 0, safe: false, told: '', sent: 0, close: 0, began: false }; const rows = g === 'rings' ? C.places.circuit(c) : [[0, 500, 0, 0, 0, -1, 10]]; if (g === 'rings') C.places.setRings(rows); if (g !== 'land') this.line_(); P.gridReady(rows); C.redraw();
+    const C = this.C, P = this.party, g = P.state.game, c = g === 'range' ? 'viper' : ids[P.state.v ?? 0]; this.mine = true; this.run = null; this.room.hide();
+    try { if (C.craft() !== c) C.sit(c, false); C.begin(g === 'range' ? 'range' : g === 'land' ? c === 'heli' ? 'roof' : 'final' : c === 'viper' ? 'runway' : 'air'); } finally { this.mine = false; } P.hello();
+    this.run = { game: g, slot, next: 0, missed: 0, d: 0, score: 0, over: false, down: 0, safe: false, told: '', sent: 0, close: 0, began: false }; const rows = g === 'rings' ? C.places.circuit(c) : g === 'range' ? C.range.rows() : [[0, 500, 0, 0, 0, -1, 10]]; if (g === 'rings') C.places.setRings(rows); if (g !== 'land') this.line_(); P.gridReady(rows); C.redraw();
   }
   /** Side by side in the air, before the first ring; or the leader in front and the others behind. */
   private line_() {
     const C = this.C, r = this.run!, k = SIZE[C.craft()], v = k.kt * KT, gap = k.wide * 2.6; let p: THREE.Vector3, h: number;
     if (r.game === 'rings') { const g = C.places.rings[0]; h = Math.atan2(g.n.x, -g.n.z); p = g.p.clone(); p.x -= Math.sin(h) * v * 12; p.z += Math.cos(h) * v * 12; const s = (r.slot % 4 - 1.5) * gap; p.x += Math.cos(h) * s; p.z += Math.sin(h) * s; if (r.slot > 3) p.y += gap; }
+    else if (r.game === 'range') { const g = C.range.targets[0]; h = 0; p = new THREE.Vector3(g.x + (r.slot % 4 - 1.5) * gap, g.y + 240 + (r.slot > 3 ? gap : 0), g.z + 6000); }
     else { h = 0.2; const lead = this.party.tag.it === this.party.me; p = new THREE.Vector3(0, 0, 3200); if (!lead) { const s = (r.slot % 2 ? 1 : -1) * (1 + (r.slot >> 1)) * gap, b = k.back + (r.slot >> 1) * gap; p.x += Math.cos(h) * s - Math.sin(h) * b; p.z += Math.sin(h) * s + Math.cos(h) * b; } }
     let hi = 0; for (let i = 0; i < 20; i++) hi = Math.max(hi, C.S.solidAt(p.x + Math.sin(h) * v * i, p.z - Math.cos(h) * v * i)); p.y = Math.max(r.game === 'form' ? hi + (C.craft() === 'heli' ? 130 : C.craft() === 'sky' ? 260 : 600) : p.y, hi + 50); C.place(p, h, k.kt);
   }
@@ -106,12 +109,17 @@ export class Friends {
   get solo() { return !!this.run && this.run.game === 'land'; }
   /** Here the game has the say, not the lesson of the aircraft. */
   get rules() { return !!this.run && !this.run.over && this.run.game !== 'land'; }
+  /** Here the lesson still speaks and shows the way: the bombing range. */
+  get taught() { return this.rules && this.run!.game === 'range'; }
+  /** You let one go: the others see it fall. */
+  dropped(p: THREE.Vector3, v: THREE.Vector3) { if (this.playing && this.run!.game === 'range') this.party.bomb(p.toArray(), v.toArray()); }
   get playing() { return !!this.run && !this.run.over; }
   private lead() { return this.pals.get(this.party.tag.it); }
 
   /** One step of a flight in a game. */
   tick(dt: number) {
     const r = this.run, C = this.C, P = this.party; if (!r || r.over) return; const t = P.clock() ?? 0, a = C.a(); if (!r.began) { r.began = true; if (r.game === 'form') { const i = P.tag.it; if (i === P.me) C.flash('You lead. Slow, wide turns: they have to follow.'); } }
+    if (r.game === 'range') { const b = C.bombs(dt); if (b.score > r.score) { r.score = b.score; P.points(+r.score.toFixed(1)); } if (b.done || t >= RANGE_TIME && (!C.range.falling || t > RANGE_TIME + 7)) { r.told = b.best.map((n, i) => `Circle ${i + 1}: <b>${n.toFixed(1)}</b>`).join(' · '); P.finish(+t.toFixed(2)); this.end(); return; } }
     if (a.crashed) { if (r.game === 'land') { this.landed(0, `The aircraft is lost. ${esc(a.crashed)}`); return; } if ((r.down += dt) > 1.8) this.back(); return; }
     if (r.game === 'rings') {
       const R = C.places.rings, g = R[r.next]; if (!g) return; const d = this.a.copy(a.pos).sub(g.p).dot(g.n), off = Math.sqrt(Math.max(0, a.pos.distanceToSquared(g.p) - d * d)); P.progress.set(P.me, a.pos.distanceTo(g.p));
@@ -126,7 +134,7 @@ export class Friends {
   /** After a crash: back at your last ring, or behind the leader. */
   private back() {
     const C = this.C, r = this.run!, k = SIZE[C.craft()]; r.down = 0; if (r.game === 'rings') { const R = C.places.rings, g = R[r.next - 1], n = R[r.next]; if (!g) { this.line_(); return; } const p = g.p.clone().addScaledVector(g.n, 25), h = Math.atan2(n.p.x - p.x, -(n.p.z - p.z)); C.place(p, h, k.kt); r.d = -1; return; }
-    const l = this.lead(); if (!l) { this.line_(); return; } const v = l.vel, h = Math.atan2(v.x, -v.z), p = l.pos.clone(); p.x -= Math.sin(h) * k.far * 2; p.z += Math.cos(h) * k.far * 2; p.y = Math.max(p.y + 20, C.S.solidAt(p.x, p.z) + 80); C.place(p, h, k.kt);
+    if (r.game === 'range') { this.line_(); return; } const l = this.lead(); if (!l) { this.line_(); return; } const v = l.vel, h = Math.atan2(v.x, -v.z), p = l.pos.clone(); p.x -= Math.sin(h) * k.far * 2; p.z += Math.cos(h) * k.far * 2; p.y = Math.max(p.y + 20, C.S.solidAt(p.x, p.z) + 80); C.place(p, h, k.kt);
   }
   /** The landing contest: your one landing. */
   landed(score: number, text: string) { const r = this.run; if (!r || r.over) return; r.score = score; r.told = text; this.party.points(score); this.party.finish(+(this.party.clock() ?? 1).toFixed(2)); this.end(); }
@@ -135,18 +143,20 @@ export class Friends {
   card() {
     const r = this.run!, P = this.party, on = P.state.phase === 'race', row = (i: number, n: string, me: boolean, v: string) => `<li${me ? ' class="me"' : ''}><i>${i + 1}</i><b>${esc(n)}${me ? ' (you)' : ''}</b><span>${v}</span></li>`; let rows: string[], head = '';
     if (r.game === 'rings') { const S = P.standings(), me = S.findIndex(s => s.id === P.me); head = S[me]?.time != null ? me === 0 && S.length > 1 ? 'You won!' : `${nth(me + 1)} place` : 'Time is up'; rows = S.map((s, i) => row(i, s.name, s.id === P.me, s.time !== null ? sec(s.time) : on ? `at ring ${s.next + 1}` : 'not finished')); if (r.missed) head += `, ${r.missed} missed`; }
-    else { const L = P.ranking(), it = r.game === 'form' ? P.tag.it : ''; const S = L.filter(s => s.id !== it), me = S.findIndex(s => s.id === P.me), done = (id: string) => P.results.has(id) || !on; rows = S.map((s, i) => row(i, s.name, s.id === P.me, r.game === 'form' ? `${Math.round(s.n)} points` : done(s.id) ? `${Math.round(s.n)} / 100` : 'still flying')); for (const l of L) if (l.id === it) rows.push(`<li><i></i><b>${esc(l.name)}${l.id === P.me ? ' (you)' : ''}</b><span>the leader</span></li>`); const all = S.every(s => done(s.id)); head = it === P.me ? 'You led them' : !all ? r.game === 'form' ? 'Time' : 'Wait for the others' : me === 0 && S.length > 1 ? 'You won!' : S.length > 1 ? `${nth(me + 1)} place` : 'Done'; }
+    else { const L = P.ranking(), it = r.game === 'form' ? P.tag.it : ''; const S = L.filter(s => s.id !== it), me = S.findIndex(s => s.id === P.me), done = (id: string) => P.results.has(id) || !on; rows = S.map((s, i) => row(i, s.name, s.id === P.me, r.game === 'form' ? `${Math.round(s.n)} points` : done(s.id) ? r.game === 'range' ? s.n.toFixed(1) : `${Math.round(s.n)} / 100` : 'still flying')); for (const l of L) if (l.id === it) rows.push(`<li><i></i><b>${esc(l.name)}${l.id === P.me ? ' (you)' : ''}</b><span>the leader</span></li>`); const all = S.every(s => done(s.id)); head = it === P.me ? 'You led them' : !all ? r.game === 'form' ? 'Time' : 'Wait for the others' : me === 0 && S.length > 1 ? 'You won!' : S.length > 1 ? `${nth(me + 1)} place` : 'Done'; }
     return `<strong class="fh">${head}</strong>${r.told ? `<br>${r.told}` : ''}<ol class="ftab">${rows.join('')}</ol>`;
   }
   get title() { const r = this.run; return r ? PLANE_ROOM.games.find(g => g.id === r.game)!.name : ''; }
 
   /** What to read while you fly, or null: then the coach speaks. */
   line(): string | null {
-    const r = this.run, P = this.party, C = this.C; if (!r || r.over) return null; const c = P.clock(); if (c === null) return 'Waiting for everybody to be ready'; if (c < 0) { const n = Math.ceil(-c); return n > 3 ? { rings: 'Get ready. Miss a ring: 6 seconds more.', land: 'Get ready. No landing help, for nobody.', form: this.party.tag.it === P.me ? 'Get ready. You lead.' : `Get ready. ${esc(P.players.get(P.tag.it)?.name ?? 'Somebody')} leads.` }[r.game as 'rings'] : `<b class="cnt">${n}</b>`; } if (C.a().crashed && r.game !== 'land') return 'Back in a moment.';
+    const r = this.run, P = this.party, C = this.C; if (!r || r.over) return null; const c = P.clock(); if (c === null) return 'Waiting for everybody to be ready'; if (c < 0) { const n = Math.ceil(-c); return n > 3 ? { rings: 'Get ready. Miss a ring: 6 seconds more.', land: 'Get ready. No landing help, for nobody.', range: 'Get ready. Six bombs, three circles. Your best bomb on each one counts.', form: this.party.tag.it === P.me ? 'Get ready. You lead.' : `Get ready. ${esc(P.players.get(P.tag.it)?.name ?? 'Somebody')} leads.` }[r.game as 'rings'] : `<b class="cnt">${n}</b>`; } if (C.a().crashed && r.game !== 'land') return 'Back in a moment.';
     if (r.game === 'rings') { const S = P.standings(), i = S.findIndex(s => s.id === P.me), g = C.places.rings[r.next]; return g ? `${c < 1.5 ? '<b>GO!</b> ' : ''}Ring <b>${r.next + 1} / ${C.places.rings.length}</b>, ${nth(i + 1)} of ${S.length}. ${c.toFixed(0)} seconds${r.missed ? `, ${r.missed} missed` : ''}.${this.where(g.p, 22)}` : ''; }
     if (r.game === 'form') { const left = Math.max(0, FORM_TIME - c).toFixed(0), l = this.lead(), k = SIZE[C.craft()]; if (P.tag.it === P.me) { const n = [...this.pals.values()].filter(q => q.seen && q.pos.distanceTo(C.a().pos) < k.far && q.pos.distanceTo(C.a().pos) > k.near).length; return `You lead. <b>${n}</b> in formation. Turn slowly. ${left} seconds left.`; } if (!l) return 'The leader is not here right now.'; const D = r.close, s = `<b>${Math.round(r.score)}</b> points, ${left} seconds left.`; return D < k.near ? `<em>TOO CLOSE</em> Drop back a little. ${s}` : D < k.far ? `<em class="ok">IN FORMATION</em> ${s}` : `${esc(l.name)} is <b>${D > 950 ? `${(D / 1000).toFixed(1)} km` : `${Math.round(D / 10) * 10} m`}</b> away. Get within ${k.far} m.${this.where(l.pos, 12)} ${s}`; }
     return null;
   }
+  /** Behind what the coach says on the range: your place and the time. */
+  standing() { if (!this.taught) return ''; const P = this.party, L = P.ranking(), i = L.findIndex(s => s.id === P.me), left = Math.max(0, RANGE_TIME - (P.clock() ?? 0)); return ` <small>${L[0]?.n ? `${nth(i + 1)} of ${L.length}, ` : ''}${left.toFixed(0)} s left</small>`; }
   private where(p: THREE.Vector3, min: number) { const a = this.C.a(), d = wrap(Math.atan2(p.x - a.pos.x, -(p.z - a.pos.z)) - a.euler.hdg) * R2D, up = p.y - a.pos.y, far = Math.hypot(p.x - a.pos.x, p.z - a.pos.z); return Math.abs(d) > min ? ` It is to your <b>${d > 0 ? 'right' : 'left'}</b>.` : Math.abs(up) > 30 + far * 0.08 ? ` It is <b>${up > 0 ? 'above' : 'below'}</b> you.` : ''; }
   /** Where the game wants you, for the map and the light beam. */
   goal(): { x: number; y: number; z: number; beam: boolean } | null { const r = this.run; if (!r || r.over) return null; if (r.game === 'rings') { const g = this.C.places.rings[r.next]; return g ? { x: g.p.x, y: g.p.y, z: g.p.z, beam: false } : null; } if (r.game === 'form' && this.party.tag.it !== this.party.me) { const l = this.lead(); return l ? { x: l.pos.x, y: l.pos.y, z: l.pos.z, beam: false } : null; } return null; }
@@ -164,7 +174,7 @@ export class Friends {
     if (air && now - this.sent > 62) {
       this.sent = now; const still = st !== 'fly' || this.hold || a.crashed, j = a as unknown as { gearDown?: boolean; burn?: number; n1?: number }; P.sendPose({ p: a.pos.toArray(), q: a.quat.toArray(), v: still ? [0, 0, 0] : a.vel.toArray(), next: this.run?.next ?? 0, ph: this.phase(), thr: C.craft() === 'viper' ? j.burn ?? 0 : a.running ? 0.3 + 0.7 * a.ctl.throttle : 0, x: j.gearDown === false ? 0 : WHEELS }); const m = P.players.get(P.me); if (m) m.pose = { at: now, p: [], q: [], v: [], next: this.run?.next ?? 0, ph: 0, thr: 0, x: 0 };
     }
-    if (this.run && !this.run.over) { const c = P.clock(); if (c !== null && c < 1) { const n = Math.max(0, Math.ceil(-c)); if (n < this.beeped && n <= 3) { this.beeped = n; C.snd.count(n === 0); } } if (this.run.game === 'rings') C.places.ringAt(this.run.next, t); } else if (this.run && st === 'end' && (this.newsT -= dt) < 0) { this.newsT = 0.5; C.news(this.card()); }
+    if (this.run && !this.run.over) { const c = P.clock(); if (c !== null && c < 1) { const n = Math.max(0, Math.ceil(-c)); if (n < this.beeped && n <= 3) { this.beeped = n; C.snd.count(n === 0); } } if (this.run.game === 'rings') C.places.ringAt(this.run.next, t); } else if (this.run && st === 'end') { if (this.run.game === 'range') C.range.tick(dt); if ((this.newsT -= dt) < 0) { this.newsT = 0.5; C.news(this.card()); } }
     for (const [id, r] of this.pals) if (!P.players.has(id)) { this.free(r); this.pals.delete(id); }
     const list: [number, Pal][] = []; this.c.copy(camPos);
     for (const pl of P.players.values()) {
