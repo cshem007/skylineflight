@@ -1,0 +1,15 @@
+# Keep build dependencies patched. Opens PRs weekly when a dependency has a newer
+# version; security advisories (e.g. the Vite dev-server ones) are picked up here.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      build-tooling:
+        patterns:
+          - vite
+          - "@types/*"
+          - typescript
