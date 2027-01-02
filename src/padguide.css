@@ -1,0 +1,9 @@
+/* the controller picture: see padguide.ts */
+#padguide { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; width: min(520px, 50vw); padding: 2px 10px; border-radius: 16px; background: rgba(6,12,18,.9); pointer-events: none; animation: guidein .3s both; } #padguide canvas, canvas.guide { display: block; width: 100%; aspect-ratio: 1 / .56; }
+@keyframes guidein { from { opacity: 0; } }
+@media (max-height: 500px) { #padguide { width: min(480px, 60vw); } }
+@media (orientation: portrait) { #padguide { width: calc(100vw - 24px); } }
+canvas.guide[hidden] { display: none; } body:has(#ctltoast) #padguide { bottom: 96px; }
+#guns canvas.guide { width: 100%; } #guns #gmenu canvas.guide { width: min(520px, 100%); }
+@media (min-width: 900px) { #guns #gpause:has(canvas.guide:not([hidden])) { display: grid; grid-template-columns: 330px minmax(0, 1fr); column-gap: 28px; width: min(960px, calc(100vw - 32px)); } #guns #gpause[hidden] { display: none !important; } #guns #gpause canvas.guide { grid-column: 2; grid-row: 1 / 9; align-self: center; } }
+#padguide.big { bottom: auto; top: 62px; z-index: 12; width: min(620px, calc((100vh - 410px) / .56)); background: rgba(6,12,18,.82); animation: none; }

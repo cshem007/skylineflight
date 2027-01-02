@@ -233,7 +233,7 @@ export class VrHub {
   private menu_() {
     const w = 942, h = 214, r = rank();
     const at = (i: number, ic: string, a: string, b: string, on: () => void) => this.card(ic, a, b, i % 2 ? 1050 : 56, 180 + Math.floor(i / 2) * 240, w, h, on);
-    at(0, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
+    at(0, 'plane', 'Fly a plane', 'Plane, jet, fighter, helicopter', () => this.host.plane());
     at(1, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(2, 'route', 'Plan a route', 'Points on the map', () => this.map());
     at(3, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(4, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
     this.T('Cities, controller and rooms with friends are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);

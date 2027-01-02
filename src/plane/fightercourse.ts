@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+import { clamp, em, tag, Home, les, R2D, toRunway, toward, type Course, type Key, type Result } from './course';
+import { FIELD, RWY } from './field';
+import { FIGHTER_REST, FV, type Fighter, type FighterFly } from './fighter';
+import { FT, KT } from './physics';
+import type { Places } from './places';
+
+export type FighterStart = 'runway' | 'show' | 'rings' | 'final' | 'flameout' | 'upset';
+export const FIGHTER_STARTS: { id: FighterStart; name: string; text: string; em?: boolean }[] = [
+  { id: 'runway', name: 'Full burner', text: 'Lined up, afterburner ready. Off the ground in eleven seconds.' }, { id: 'show', name: 'Air show', text: 'Five figures over the airfield. Each one gets points.' }, { id: 'rings', name: 'Ring race', text: 'Twelve rings around the city, against the clock.' }, { id: 'final', name: 'Land it', text: 'Six miles out. A small wing lands fast: 150 knots.' },
+  { id: 'flameout', name: 'Engine out', text: 'The only engine stops. Now it is a glider.', em: true }, { id: 'upset', name: 'Upside down', text: 'You wake up in a dive. Three times. Get out of it.', em: true }];
+type Fig = 'pass' | 'climb' | 'loop' | 'roll' | 'knife';
+const FIGS: { id: Fig; name: string; how: (K: Key, pull: string, side: string) => string }[] = [
+  { id: 'pass', name: 'Low pass', how: () => 'Fly along the runway: below 500 ft, faster than 400 knots.' }, { id: 'climb', name: 'Rocket climb', how: (K, pull) => `Full power and ${pull} until the nose points at the sky. Hold it for 3,000 ft.` },
+  { id: 'loop', name: 'Loop', how: (_K, pull) => `${pull} and keep pulling, all the way around, until you are level again.` }, { id: 'roll', name: 'Full roll', how: (_K, _p, side) => `Nose a little above the horizon, then ${side} and hold, once all the way around. Then let go.` }, { id: 'knife', name: 'Knife edge', how: (_K, _p, side) => `Nose a little up, then ${side} until the wings stand straight up. Let go and stay like that for 4 seconds.` }];
+const PAR = 118;
+
+export class FighterCourse implements Course {
+  id: FighterStart = 'runway'; alerts: string[] = []; alarm: 'fire' | 'warn' | null = null; target: Course['target'] = null; turn = 0; advice = ''; done: Result | null = null; t = 0; fig = 0; points: number[] = []; ring = 0; missed = 0; private home = new Home(); private step = 0; private stepT = 0; private acc = 0; private idle = 0; private y0 = 0; private told = 0; private gone = false; private called = 1e9; private side = 0; private round = 0; private lost = 0; private top = 0; private saves = 0; private clock = 0;
+  constructor(private a: Fighter, private fly: FighterFly, private P: Places, private say: (s: string) => void, private bang: () => void, private ding: () => void) {}
+  get emergency() { return this.id === 'flameout'; } get smoke() { return this.id === 'show'; }
+
+  begin(id: string, city: THREE.Vector3, hi: number) {
+    void city; void hi; const a = this.a, c = a.ctl; this.id = id as FighterStart; this.t = this.fig = this.ring = this.missed = this.step = this.stepT = this.acc = this.idle = this.told = this.round = this.lost = this.saves = this.clock = 0; this.points = []; this.done = null; this.alerts = []; this.alarm = null; this.target = null; this.turn = 0; this.advice = ''; this.gone = false; this.called = 1e9; this.home.reset();
+    const at = (x: number, y: number, z: number, kt: number, thr: number, hdg = 0, pitch = 0) => { a.reset(x, y, z, hdg, kt * KT, pitch); c.throttle = thr; a.n1 = 0.3 + 0.7 * Math.min(1, thr / 0.9); }; this.P.ringsOn(id === 'rings');
+    if (id === 'runway') { a.reset(0, FIELD + FIGHTER_REST, RWY.half - 40, 0); c.park = true; } else if (id === 'show') at(0, FIELD + 230, 6200, 430, 0.72); else if (id === 'final') { at(-200, FIELD + 590, RWY.half - 300 + 11000, 260, 0.4); }
+    else if (id === 'flameout') at(300, FIELD + 1750, 11800, 280, 0.6); else if (id === 'upset') this.upset(); else { const r = this.P.rings[0], p = r.p.clone().addScaledVector(r.n, -2600); at(p.x, r.p.y + 60, p.z, 420, 0.75, Math.atan2(r.n.x, -r.n.z)); }
+  }
+  private upset() { const a = this.a, s = this.round % 2 ? 1 : -1, pitch = [-0.45, -0.75, -0.95][this.round], roll = s * [2.2, 2.9, 2.6][this.round]; a.reset(-1500, 1750, 3500, 0, 330 * KT, pitch); a.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -roll)); a.ctl.throttle = 0.6; a.n1 = 0.75; this.fly.reset(a); this.y0 = a.pos.y; this.acc = this.stepT = 0; this.saves = 0; }
+  act(): string { if (this.a.onGround) return 'That button is for the air.'; this.fly.level = true; return 'Levelling out. Move the stick to take over.'; }
+
+  tick(dt: number, ground: number) {
+    const a = this.a, h = a.pos.y - FIGHTER_REST - ground, ft = h / FT, kt = a.ias / KT, al: string[] = [], e = a.euler; this.t += dt; this.stepT += dt;
+    if (this.id === 'flameout' && !this.gone && this.t > 6) { this.gone = true; this.told = this.t; a.dead = true; this.bang(); this.say('Engine failure.'); }
+    if (a.dead) al.push('ENGINE OUT'); if (this.fly.save) { al.unshift('GROUND RESCUE'); if (this.t - this.side > 4) this.say('Pull up'); this.side = this.t; } if (a.fuel < 300) al.push('FUEL LOW'); if (kt > FV.vmo + 15) al.push('TOO FAST'); if (!a.onGround && a.alpha > 0.4) al.push('MAX ANGLE'); if (!a.onGround && ft < 700 && kt < 220 && a.vel.y < -1 && !a.gearDown) al.push('WHEELS ARE UP'); this.alerts = al; this.alarm = this.fly.save ? 'warn' : a.dead && this.t - this.told < 4 ? 'warn' : al.includes('WHEELS ARE UP') ? 'warn' : null;
+    if (a.gearDown) for (const n of [500, 100, 50, 30, 20, 10]) if (this.called > n && ft <= n && a.vel.y < -0.4 && !a.touchdown && this.called < 1e8) { this.say(String(n)); break; } if (!a.onGround) this.called = ft;
+    if (this.id === 'show' && this.fig < FIGS.length) this.judge(dt, h, kt); if (this.id === 'rings') this.race(dt); this.saves = this.fly.saves;
+    if (this.id === 'upset' && !this.done) { this.lost = Math.max(this.lost, this.y0 - a.pos.y); this.acc = Math.abs(e.roll) < 0.3 && a.vel.y > -4 && Math.abs(e.pitch) < 0.9 ? this.acc + dt : 0; if (this.acc > 1.2) { const s = Math.round(clamp(100 - Math.max(0, this.lost - 220) * 0.09 - (this.saves > 0.3 ? 45 : 0), 5, 100)); this.points.push(s); this.ding(); this.lost = 0; if (++this.round < 3) this.upset(); else this.finish('Upside down', this.points.map((p, i) => [`Dive ${i + 1}`, p]), 'First <b>roll</b> to the nearest horizon, then <b>pull</b>. Pulling first, while upside down, only aims you at the ground.'); } }
+  }
+  private finish(name: string, rows: [string, number][], lesson: string) { const s = Math.round(rows.reduce((q, r) => q + r[1], 0) / rows.length); this.done = { score: s, safe: true, html: `<b>${s} / 100</b>  ${name}: ${s > 88 ? 'the crowd is on its feet.' : s > 70 ? 'very good.' : s > 45 ? 'you can do better than that.' : 'practice helps.'}<br>${rows.map(([n, p]) => `${n} <b>${p}</b>`).join(' · ')}${les(lesson)}` }; }
+  /** Is this figure done, and how well? */
+  private judge(dt: number, h: number, kt: number) {
+    const a = this.a, e = a.euler, f = FIGS[this.fig].id, back = () => { this.acc = 0; this.idle = 0; this.y0 = a.pos.y; }, ok = (s: number) => { const p = Math.round(clamp(s, 20, 100)); this.points.push(p); this.ding(); this.say(`${FIGS[this.fig].name}. ${p}.`); this.fig++; back(); this.stepT = 0; this.top = 0; if (this.fig === FIGS.length) this.finish('Air show', this.points.map((q, i) => [FIGS[i].name, q]), 'In a loop you feel almost five times your own weight at the bottom. Show pilots tense their legs and belly so that the blood stays in the head.'); };
+    if (f === 'pass') { const on = Math.abs(a.pos.x) < 160 && Math.abs(a.pos.z) < RWY.half + 300 && h < 152 && kt > 395; if (on) { this.acc += a.tas * dt; this.top = Math.max(this.top, h / FT); } else if (this.acc) { this.acc = 0; this.top = 0; } if (this.acc > 900) ok(100 - Math.max(0, this.top - 120) * 0.12 - Math.max(0, 480 - kt) * 0.15); }
+    else if (f === 'climb') { if (a.vel.y / Math.max(1, a.tas) > 0.78) { if (!this.acc) this.y0 = a.pos.y; this.acc = Math.max(0.01, a.pos.y - this.y0); } else back(); if (this.acc > 914) ok(70 + (kt - 200) * 0.14); }
+    else if (f === 'loop') { if (a.nz > 1.6 || this.acc > 1.2 && a.q > 0.05) { if (!this.acc) this.y0 = a.pos.y; this.acc += a.q * dt; this.idle = 0; } else if ((this.idle += dt) > 1) back(); if (this.acc > 5.6 && Math.cos(e.roll) > 0.6 && Math.abs(e.pitch) < 0.5) ok(100 - Math.abs(a.pos.y - this.y0) * 0.1 - Math.abs(Math.sin(e.roll)) * 20); }
+    else if (f === 'roll') { if (Math.abs(a.p) > 0.5) { if (!this.acc) this.y0 = a.pos.y; this.acc += a.p * dt; this.idle = 0; } else if ((this.idle += dt) > 0.6) back(); if (Math.abs(this.acc) > 5.7 && Math.cos(e.roll) > 0.8) ok(100 - Math.abs(a.pos.y - this.y0) * 0.25); }
+    else { if (Math.abs(Math.cos(e.roll)) < 0.36 && Math.abs(e.pitch) < 0.7) { if (!this.acc) this.y0 = a.pos.y; this.acc += dt; } else back(); if (this.acc > 4) ok(100 - Math.abs(a.pos.y - this.y0) * 0.22); }
+  }
+  private race(dt: number) {
+    if (this.done) return; const a = this.a, R = this.P.rings, r = R[this.ring]; if (!r) return; if (this.ring) this.clock += dt; const d = (a.pos.x - r.p.x) * r.n.x + (a.pos.y - r.p.y) * r.n.y + (a.pos.z - r.p.z) * r.n.z; if (d < 0) { this.acc = 1; return; } const off = Math.sqrt(Math.max(0, a.pos.distanceToSquared(r.p) - d * d)); if (!this.acc && off > 900) return; this.acc = 0;
+    if (off < r.r) this.ding(); else { this.missed++; this.say('Missed'); } this.ring++; if (this.ring === R.length) { const T = this.clock + this.missed * 6, s = Math.round(clamp(100 - Math.max(0, T - PAR) * 0.8, 5, 100)); this.done = { score: s, safe: true, html: `<b>${s} / 100</b>  ${T.toFixed(1)} seconds${this.missed ? `, with ${this.missed} missed (6 seconds each)` : ', all twelve rings'}.${les('Going faster makes the turns wider: twice the speed needs four times the room for the same g. The fastest way around is often not full burner.')}` }; }
+  }
+
+  coach(K: Key, easy: boolean, land: boolean, ready: boolean, touch: boolean): string {
+    const a = this.a, kt = a.ias / KT, h = a.pos.y - FIGHTER_REST - FIELD, ft = h / FT, next = () => { this.step++; this.stepT = 0; }, full = touch ? 'push the slider all the way up' : K('W', 'push the throttle all the way forward'), pull = K('↓', 'pull the stick back'), side = K('← →', 'stick to one side'); this.target = null; this.turn = 0; this.advice = '';
+    if (a.touchdown && a.onGround) return a.vel.length() < 3 ? '' : a.scrape ? em('SLIDING') + 'Keep it straight.' : `Down! Power off and brake. ${K('Space', 'Left trigger')}`;
+    if (this.fly.save) return em('GROUND RESCUE') + 'The computer pulls you away from the ground. Let go of the stick.'; if (this.fly.level) return em('LEVELLING OUT') + 'Move the stick to take over.'; if (a.sight < 0.5) return em('BLACKING OUT') + 'Too much g for too long. Ease off.';
+    if (a.onGround) { if (a.ctl.park && !easy) return `Release the parking brake. ${K('B', 'X button')}`; return kt < FV.vr - 10 ? `Full power, past the click: ${full}. Lift off at ${FV.vr} knots, now ${kt.toFixed(0)}.` : `Now ${pull}!`; }
+    if (!a.onGround && a.gearDown && ft > 40 && this.id === 'runway' && this.step < 2) return `Flying! Wheels up, before ${FV.gear} knots. ${K('G', 'wheels lever')}`;
+    const low = kt < 150 && !a.gearDown && !a.dead ? em('SLOW') + `${kt.toFixed(0)} knots. More power.` : '';
+    if (a.dead) {
+      const A = toRunway(a), need = Math.max(0, A.d) / Math.max(1, h); this.target = { x: 0, z: A.dir * RWY.half }; const t = toward(a, A.d > 400 ? { x: 0, z: A.dir * (RWY.half + A.d * 0.45) } : this.target); if (A.d > 0) this.turn = t.d; if (ft < 1000 && !a.gearDown || ready && !a.gearDown && A.d < 3000) return em('NO ENGINE') + `Wheels down now. ${K('G', 'wheels lever')}`; if (A.d < 300 && Math.abs(A.x) < 150) return em('NO ENGINE') + (h < 30 ? 'Raise the nose slowly and let it settle.' : 'Over the runway. Wings level.');
+      return em('NO ENGINE') + (need > 9 ? `Low. Fly straight to the runway at ${FV.glide} knots.` : need < 5 ? `High. Wheels down ${K('G', 'wheels lever')} or speed brake ${K('Space', 'left trigger')}.` : `You can make it. Hold ${FV.glide} knots, now ${kt.toFixed(0)}.`) + (A.d > 300 && t.text ? ' ' + t.text : '');
+    }
+    if (this.id === 'upset') { const over = Math.abs(a.euler.roll) > 1; return tag(`DIVE ${this.round + 1} OF 3`) + (over ? `Roll the wings level first: ${K('← →', 'stick to the side')}, to the <b>${a.euler.roll > 0 ? 'left' : 'right'}</b>.` : a.vel.y < -5 ? `Now ${pull}!` : 'Hold it level.'); }
+    if (this.id === 'show' && this.fig < FIGS.length) {
+      const f = FIGS[this.fig]; if (f.id === 'pass') { const A = toRunway(a), t = toward(a, { x: 0, z: 0 }), past = Math.abs(a.pos.z) < 2500 && Math.abs(t.d) > 90; this.target = { x: 0, z: past ? A.dir * 4000 : 0, y: FIELD + 60 }; this.turn = t.d; return tag(`1 OF 5: ${f.name.toUpperCase()}`) + f.how(K, pull, side) + (Math.abs(t.d) > 12 ? ` ${t.text}` : ''); }
+      const home = Math.hypot(a.pos.x, a.pos.z); if (home > 11000) { const t = toward(a, { x: 0, z: 0 }); this.target = { x: 0, z: 0 }; this.turn = t.d; return `The crowd cannot see you. Back to the airfield. ${t.text}`; } if (ft < 1500 && f.id !== 'climb') return tag(`${this.fig + 1} OF 5: ${f.name.toUpperCase()}`) + `First climb above 1,500 ft, now ${ft.toFixed(0)}.`; return tag(`${this.fig + 1} OF 5: ${f.name.toUpperCase()}`) + (this.so(f.id) || f.how(K, pull, side));
+    }
+    if (this.id === 'rings') { const r = this.P.rings[this.ring]; if (r) { this.target = { x: r.p.x, z: r.p.z, y: r.p.y }; this.turn = toward(a, r.p).d; } return this.ring === 0 ? `Fly through the yellow ring. The clock starts there. ${K('Space', 'Left trigger')} is the speed brake.` : `<b>${this.ring} / ${this.P.rings.length}</b>  ${this.clock.toFixed(0)} seconds${this.missed ? `, ${this.missed} missed` : ''}${low ? '. ' + low : ''}`; }
+    if (this.id === 'runway') {
+      if (this.step === 0) { if (!a.gearDown) next(); return ''; } if (this.step === 1) { if (ft > 8000) next(); return kt < 300 && ft < 1500 ? `Stay low and let it run: 300 knots, now ${kt.toFixed(0)}.` : `Now ${pull} until you look at the sky. It climbs like a rocket.`; } if (this.step === 2) { this.acc += a.p * 0; if (Math.abs(a.euler.roll) > 2.6) this.gone = true; if (this.gone && Math.abs(a.euler.roll) < 0.4 || this.stepT > 30) next(); return `Push the nose down to the horizon. Then try a full roll: ${side} and hold.`; } if (this.step === 3) { if (this.stepT > 12) next(); return `Lost? ${K('E', 'the blue LEVEL OUT button')} brings you back to level flight. ${K('C', 'The outside view')} shows your vapour.`; } if (a.ctl.throttle > 0.35 && !ready) return low;
+    }
+    // ---- home ----
+    const A = toRunway(a); if (low) return low; if (!ready && !land && !(Math.abs(A.x) < 300 + A.d * 0.2 && A.d > 300 && A.d < 13000)) { const g = this.home.go(a); this.target = this.home.target; this.turn = g.d; return `To land: ${g.text}${kt > 320 ? ' Slow to 300 knots.' : ''}`; }
+    this.target = { x: 0, z: A.dir * RWY.half }; if (!a.gearDown && A.d < 9500) return kt > FV.gear ? `Slow below ${FV.gear} knots for the wheels, now ${kt.toFixed(0)}. ${K('Space', 'Left trigger')} is the speed brake.` : `Wheels down. ${K('G', 'wheels lever')}`; if (easy && land) return h < 14 ? 'Settling onto the runway.' : `Landing help is on: hands off and it follows the lights. ${kt.toFixed(0)} knots.`; if (easy) return `Power back, and it lines up by itself. ${K('S', 'throttle back')}`;
+    const g = Math.atan2(A.h, Math.max(1, A.d)) * R2D; if (h < 12) return 'Power off, hold the nose up and wait.'; if (kt < FV.app - 12) return em('SLOW') + `${kt.toFixed(0)} knots. Add power.`; if (kt > FV.app + 25 && A.d < 5000) return `Fast: ${kt.toFixed(0)}, want ${FV.app}.`; if (Math.abs(A.x) > 30 + A.d * 0.03) return `The runway is to your ${A.x > 0 ? 'left' : 'right'}. Small turns.`; if (g < 2.5) return 'Too low: more red than white lights.'; if (g > 3.6) return 'Too high: more white than red lights.'; return `On the glide path. ${FV.app} knots, now ${kt.toFixed(0)}.`;
+  }
+  /** How far into the figure you are, or '' before it starts. */
+  private so(f: Fig): string {
+    const a = this.a, g = Math.asin(clamp(a.vel.y / Math.max(1, a.tas), -1, 1)) * R2D; if (f === 'climb') return this.acc > 0 ? `Hold it! <b>${Math.round(this.acc / FT / 100) * 100}</b> of 3,000 ft.` : g > 20 ? `Steeper: ${Math.round(g / 5) * 5}°, you need 50°.` : '';
+    if (f === 'loop') return this.acc > 0.5 ? `Keep pulling! <b>${Math.min(100, Math.round(this.acc / 5.6 * 20) * 5)} %</b>` : ''; if (f === 'roll') return Math.abs(this.acc) > 0.7 ? 'Keep rolling!' : ''; return f === 'knife' && this.acc > 0 ? `Hold it! <b>${Math.max(1, Math.ceil(4 - this.acc))}</b>` : '';
+  }
+  result(easy: boolean): Result {
+    const a = this.a, T = a.touchdown, why = this.id === 'flameout' ? les('A fighter without its engine still glides: about six times as far as it is high. The plan is always the same: 210 knots, wheels out late, and only one try.') : this.id === 'upset' ? les('Roll first, then pull.') : ''; if (a.crashed) return { html: `The jet is lost. ${a.crashed}${why}`, score: 0, safe: false };
+    const off = Math.abs(a.pos.x), on = off < 19 && Math.abs(a.pos.z) < RWY.half + 60, fpm = T?.fpm ?? 0, s = Math.round(clamp(100 - Math.max(0, fpm - 220) * 0.06 - Math.min(20, Math.max(0, Math.abs(T?.pos.x ?? 0) - 1.5) * 1.6) - (on ? 0 : 30) - (a.scrape || a.gear < 0.9 ? 30 : 0), 0, 100)); return { score: s, safe: true, html: `<b>${s} / 100</b>  ${s > 85 ? 'The ground crew nods.' : s > 60 ? 'Good landing.' : 'Everybody is alive. The jet needs a look.'}<br>Touchdown <b>${fpm.toFixed(0)} ft/min</b> at ${((T?.ias ?? 0) / KT).toFixed(0)} knots${on ? '' : ', next to the runway'}.${easy ? ' Flown with help.' : ''}${why}` };
+  }
+}

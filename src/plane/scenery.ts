@@ -160,11 +160,14 @@ export class Scenery {
   thingAt(x: number, z: number) { const l = this.things.get((Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096); if (l) for (let i = 0; i < l.length; i += 5) if ((x - l[i]) ** 2 + (z - l[i + 1]) ** 2 < l[i + 2] ** 2 && (l[i + 4] !== 3 || this.crew?.visible)) { this.thingTop = l[i + 3]; return l[i + 4]; } return 0; }
   thingTop = 0;
   /** Height of whatever is solid under (x, z): land, city roofs, suburbs, houses, trees, hangars. */
-  solidAt = (x: number, z: number) => {
+  /** Landing decks and levelled ground (places.ts): x, z, radius, height. */
+  pads: [number, number, number, number][] = [];
+  solidAt = (x: number, z: number) => { for (const p of this.pads) if ((x - p[0]) ** 2 + (z - p[1]) ** 2 < p[2] * p[2]) return p[3]; return this.solid(x, z); };
+  private solid(x: number, z: number) {
     const h = landAt(x, z), cx = x - CITY.x, cz = z - CITY.z; if (cap) { const n = cap.topN, i = Math.floor(cx / 10 + n / 2), j = Math.floor(cz / 10 + n / 2); if (i >= 0 && j >= 0 && i < n && j < n) return Math.max(h, CITY.y + cap.tops[j * n + i]); } else if (Math.abs(cx) < 396 && Math.abs(cz) < 396) return Math.max(h, CITY.y + this.tops[Math.floor(cz / 4 + 100) * 200 + Math.floor(cx / 4 + 100)]);
     if (cx * cx + cz * cz < 3.3e6) for (const b of this.blocks) if (Math.abs(x - b[0]) < b[2] && Math.abs(z - b[1]) < b[3]) return b[4]; if (x > 219 && x < 245 && z > -128 && z < 124) return FIELD + (z < 4 ? 11 : z > 58 && z < 66 && x < 230 ? 20 : z > 92 ? 6 : 0); return this.thingAt(x, z) ? Math.max(h, this.thingTop) : h;
-  };
-  paved = (x: number, z: number) => (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [RWY.half - 8, 200, -200, 8 - RWY.half].some(q => Math.abs(z - q) < 6)));
+  }
+  paved = (x: number, z: number) => this.pads.some(p => (x - p[0]) ** 2 + (z - p[1]) ** 2 < p[2] * p[2]) || (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [RWY.half - 8, 200, -200, 8 - RWY.half].some(q => Math.abs(z - q) < 6)));
   /** Shadows for a 26 m wide aircraft. */
   big() { const c = this.sun.shadow.camera; c.left = c.bottom = -20; c.right = c.top = 20; c.far = 120; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.04; }
   private crew: THREE.Group | null = null; private blue!: THREE.MeshBasicMaterial;

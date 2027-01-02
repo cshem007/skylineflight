@@ -6,7 +6,7 @@ import type { Airplane } from './physics';
 
 // The Skylark 180, one model for inside and outside. Metres, origin at the centre of gravity, nose = -z, right wing = +x.
 export const EYE = new THREE.Vector3(-0.27, 0.57, 0.12);
-export type ControlId = 'yoke' | 'throttle' | 'mixture' | 'flaps' | 'trim' | 'park' | 'master' | 'mags' | 'beacon' | 'landing' | 'strobe' | 'panel' | 'qnh' | 'bug' | 'gear' | 'fire1' | 'fire2';
+export type ControlId = 'yoke' | 'throttle' | 'mixture' | 'flaps' | 'trim' | 'park' | 'master' | 'mags' | 'beacon' | 'landing' | 'strobe' | 'panel' | 'qnh' | 'bug' | 'gear' | 'fire1' | 'fire2' | 'level';
 export interface Control { id: ControlId; name: string; obj: THREE.Object3D; hit: THREE.Mesh; kind: 'drag' | 'switch' | 'grab'; /** Where a hand closes around it, in the space of `obj`. */ grip?: { bar: boolean; at: V } }
 /** Hand travel of the power and mixture levers from idle to full, metres. */
 export const LEVER_TRAVEL = 0.19;
@@ -44,6 +44,7 @@ export function canvasTex(w: number, h: number, f: (g: CanvasRenderingContext2D)
 export const grain = (base: [number, number, number], amt: number) => (g: CanvasRenderingContext2D) => { const im = g.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const n = (Math.random() - 0.5) * amt; im.data.set([base[0] + n, base[1] + n, base[2] + n, 255], i * 4); } g.putImageData(im, 0, 0); };
 
 export interface Skylark {
+  /** What each hand holds (the yoke is anything you steer with). Left out: yoke left, power right. */ holds?: { left: ControlId; right: ControlId }; /** A stick that leans instead of a wheel that turns. */ stick?: boolean; /** The power lever goes up instead of forward. */ lift?: boolean; alerts?: string[]; /** Things that stay behind in the world, such as smoke. */ world?: THREE.Object3D[]; /** Somebody in the second seat. */ guest?: THREE.Object3D;
   /** Seen from outside: somebody sits in the left seat and the windows reflect. */
   outside(v: boolean): void;
   root: THREE.Group; day: { k: number }; panel: { light(k: number): void }; controls: Control[]; /** Where the pilot's eyes are, and the middle of the yoke. */ eye: THREE.Vector3; wheel: { x: number; y: number }; screen: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture }; coach: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture; mesh: THREE.Mesh };

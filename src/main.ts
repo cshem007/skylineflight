@@ -1,5 +1,6 @@
 import { lighter, ready, steady, step } from './safe';
 import { anyDialog, ControllerUI, onDji, padOverride } from './controllerui';
+import { droneLabels, GuideBoard, PadGuide, type PadKind } from './padguide';
 import { dji } from './dji';
 import { CAPITALS, chosenCapital, fallBack, setCapital, visitCapital } from './capital';
 import { CityPicker } from './citypicker';
@@ -94,7 +95,9 @@ immHud.renderOrder = 999; immHud.visible = false; xrCam.add(immHud);
 
 const world = new World();
 const touch = isTouch ? new TouchControls({ left: 'stick', leftHint: 'Up, down, turn', rightHint: 'Move', top: [{ id: 'mode', label: 'Normal', aria: 'Flight mode' }, { id: 'view', label: 'View', aria: 'Drone camera or line of sight' }, { id: 'tiltUp', label: '▲', aria: 'Camera up' }, { id: 'tiltDown', label: '▼', aria: 'Camera down' }], mid: [{ id: 'arm', label: 'Take off' }, { id: 'rth', label: 'Home', aria: 'Return to home' }] }) : null;
-const input = new Input(); input.override = padOverride; input.touch = touch; if (touch) touch.onTap = id => input.tap(id); const ctlUi = new ControllerUI('drone');
+const input = new Input(); input.override = padOverride; input.touch = touch; if (touch) touch.onTap = id => input.tap(id); const ctlUi = new ControllerUI('drone', k => myLabels(k));
+/* which button does what: a picture on the screen, a board in the headset */
+const myLabels = (k: PadKind) => droneLabels(k, { easy: !!fm && easy(), manual: !!fm && fm.manual }), pads = new PadGuide(myLabels), board = new GuideBoard(myLabels); let boarded = false;
 const sound = new MotorSound();
 let vr: VrHub | null = null;
 let state: AppState = 'boot';
@@ -172,7 +175,7 @@ function goHome() {
   shutGuns();
   step(`home in ${WORLD_ID}`);
   film.clear(); filmEl.hidden = true; afterUi(false); coachEl.hidden = true; coachKey = '';
-  endFlight(); light(true); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+  endFlight(); pads.hide(); pads.update(0, false); board.hide(); light(true); $('menu').hidden = true; $('brief').hidden = $('keys').hidden = true; hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
   menuOpen = false; menuBtn.hidden = true; touch?.show(false); touch?.sheet(null); keepAwake(false); hudEl.style.pointerEvents = 'none'; remote.visible = false;
   if (renderer.xr.isPresenting && vr) { state = 'lobby'; hub!.hide(); flat?.close(); stopAttract(); if (droneMesh) droneMesh.visible = false; immHud.visible = false; vr.enter(); }
   else if (DESK_PAGE) { vr?.leave(); stopAttract(); showBoot(); fadeIn(); }
@@ -237,6 +240,7 @@ function startFlight() {
   if (droneMesh) droneMesh.visible = true;
   autoRthDone = mission!.id === 'last10' || !!racing();
   if (!renderer.xr.isPresenting) { stopAttract(); $('brief').hidden = true; $('keys').innerHTML = controlRows().map(([k, v]) => `<div class="row"><kbd>${k}</kbd><span>${v}</span></div>`).join(''); }
+  pads.hide(); if (pads.here) pads.show(10); if (renderer.xr.isPresenting && !boarded && view !== 'desk') { boarded = true; board.show(14); }
   vr?.leave(); vrBrief = null; state = 'flight'; needRecenter = true; sound.start(); step(`flying ${mission!.id} with ${d.id} in ${WORLD_ID}, ${qualityPreset(isQuest, isQuest3S).name}`);
   const r = racing(); if (r) party!.gridReady(r.rows());      // standing on the grid: the host waits for everybody
 }
@@ -599,6 +603,7 @@ function menuItems(): MenuItem[] {
   if (going) return [...around().map(f => ({ label: f.name, act: () => { going = menuOpen = false; jumpTo(f); } })), { label: 'Back', act: () => { going = false; menuSel = 0; } }];
   { const fr = around(); if (fr.length === 1) it.push({ label: `Go to ${fr[0].name}`, act: () => { menuOpen = false; jumpTo(fr[0]); } }); else if (fr.length) it.push({ label: 'Go to a friend', act: () => { going = true; menuSel = 0; } }); if (roaming() && !touch && fm.phase !== 'crashed') it.push({ label: 'Say something', act: () => { talking = true; menuSel = 0; } }); }
   it.push(...man);
+  if (renderer.xr.isPresenting ? view !== 'desk' : pads.here) it.push({ label: 'Which button does what', act: () => { if (renderer.xr.isPresenting) { board.show(25); menuOpen = false; } else ctlUi.open(); } });
   if (canReplay()) it.push({ label: 'Watch the crash', act: watchCrash });
   if (!(mission instanceof DailyDrill)) it.push({ label: fm.phase === 'crashed' || easy() ? 'Respawn at home' : 'Respawn at home (same mode)', act: respawn });
   if (mission?.id !== 'free') it.push({ label: mission?.id === 'first' ? 'Start the lesson again' : mission instanceof DailyDrill ? 'Start the drill again' : 'Restart mission', act: retryMission });
@@ -905,7 +910,7 @@ function frame(at?: number) {
   if (xr && mission?.done && view !== 'desk') view = 'fpv';   // results read best on the goggles screen
   if (droneMesh) droneMesh.visible = view === 'los'; updateDroneCam(); updateDroneMesh(dt); updateLosCam(dt); if (introT < 1.7 && view === 'fpv' && !xr) intro(dt); else if (hudCanvas.style.opacity) hudCanvas.style.opacity = ''; world.updateFence(fm.pos); world.followSun(rp); watchFps(raw, xr);
 
-  $('keys').hidden = xr || !!touch || mission instanceof FirstFlight || menuOpen || !!mission?.done || view === 'los' || view === 'desk'; $('keys').classList.toggle('gone', flown); menuBtn.classList.toggle('calm', airT > 2);      // the key list leaves the moment you take off, and stays away
+  pads.update(dt, !xr && !menuOpen && !mission?.done && view !== 'desk' && !anyDialog()); board.update(dt, xr ? renderer.xr.getSession() : null, !menuOpen && !mission?.done && view !== 'desk'); $('keys').hidden = xr || !!touch || pads.here || mission instanceof FirstFlight || menuOpen || !!mission?.done || view === 'los' || view === 'desk'; $('keys').classList.toggle('gone', flown); menuBtn.classList.toggle('calm', airT > 2);      // the key list leaves the moment you take off, and stays away
   qchat?.show(!!party?.inRoom && !xr && !roomUi!.open, state === 'flight' && (!!racing() || roaming())); if (touch) phoneUi(xr); menuBtn.hidden = !(state === 'flight' && !xr && (!touch || view === 'desk') && !mission?.done); hudEl.style.pointerEvents = menuOpen && !xr ? 'auto' : 'none';
   if (xr) {
     if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
@@ -920,7 +925,7 @@ function frame(at?: number) {
       rig.updateMatrixWorld(true); remote.visible = false; if (droneMesh) droneMesh.visible = false;
       immHud.scale.setScalar(settings.v.screen);
       if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState(), true); goggles.hudTex.needsUpdate = true; }
-      edges(qualityPreset(isQuest, isQuest3S).foveation); renderer.render(world.scene, xrCam);
+      board.stand(world.scene, rig, imm.headP, imm.headQ); edges(qualityPreset(isQuest, isQuest3S).foveation); renderer.render(world.scene, xrCam);
     } else if (view === 'desk') {
       rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); remote.visible = false; const D = getDeck();
       if (needRecenter && imm.has) { tmpE.setFromQuaternion(imm.headQ, 'YXZ'); D.recenter(imm.headP.x, imm.headP.y, imm.headP.z, tmpE.y); needRecenter = false; }
@@ -931,11 +936,12 @@ function frame(at?: number) {
       if (needRecenter) { goggles.recenter(renderer.xr.getCamera()); needRecenter = false; }
       renderFeed(goggles.rt);
       if (hudOn) { drawHud(gogglesCtx, 1920, 1080, hudState(), true); goggles.hudTex.needsUpdate = true; }
-      edges(0); renderer.render(goggles.scene, xrCam);
+      board.stand(goggles.scene, rig, imm.headP, imm.headQ); edges(0); renderer.render(goggles.scene, xrCam);
     } else {
       rig.position.copy(pilot); rig.rotation.set(0, pilotYaw, 0); rig.updateMatrixWorld(true); updateRemote();
       renderFeed(rcRt);
       if (hudOn) { drawRemoteHud(rcCtx, 960, 540, hudState()); rcTex.needsUpdate = true; }
+      board.stand(world.scene, rig, imm.headP, imm.headQ);
       edges(qualityPreset(isQuest, isQuest3S).foveation); renderer.render(world.scene, xrCam);
     }
   } else {

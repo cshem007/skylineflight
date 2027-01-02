@@ -1,3 +1,5 @@
+import { firstPad } from '../academy/controls';
+import { gunLabels, GuideBoard, kindOf, nameOf, PadGuide, paintGuide } from '../padguide';
 import * as THREE from 'three';
 import './guns.css';
 import { device } from '../device';
@@ -33,9 +35,9 @@ const HOW: Record<string, [string, string][]> = {
 const PAGE = `<canvas id="ghud"></canvas>
 <div id="gmenu" hidden><div class="top"><button type="button" class="home" data-a="leave">‹ Home</button><h1>Gunns and Roses</h1><p class="lead">Six drones, one container port. First to 12 wins.</p>
 <div class="levels" role="group" aria-label="How good the others are"><button type="button" data-l="easy">Easy</button><button type="button" data-l="normal">Normal</button><button type="button" data-l="hard">Hard</button></div>
-<div class="go"><button type="button" class="main" data-a="start">Play</button><button type="button" class="second" data-a="friends">Play with friends</button></div></div><dl id="gkeys"></dl></div>
+<div class="go"><button type="button" class="main" data-a="start">Play</button><button type="button" class="second" data-a="friends">Play with friends</button></div></div><dl id="gkeys"></dl><canvas id="gpad" class="guide" hidden></canvas></div>
 <section id="gpause" hidden><h2></h2><button type="button" class="main" data-a="resume">Keep playing</button><button type="button" data-solo data-a="again">Start over</button><button type="button" data-solo data-a="menu">Back to the menu</button><button type="button" data-host data-a="all">Pick another game</button><button type="button" data-room data-a="leave">Leave the fight</button>
-<label>Aim speed <input class="sens" type="range" min="0.3" max="3" step="0.1"></label><label>Sound <input class="vol" type="range" min="0" max="1" step="0.05"></label></section>
+<label>Aim speed <input class="sens" type="range" min="0.3" max="3" step="0.1"></label><label>Sound <input class="vol" type="range" min="0" max="1" step="0.05"></label><canvas id="gpad2" class="guide" hidden></canvas></section>
 <section id="gend" hidden><h2></h2><p class="how"></p><p class="wait" aria-live="polite"></p><table><thead><tr><th>Pilot</th><th>Got</th><th>Lost</th></tr></thead><tbody></tbody></table>
 <div class="next"><button type="button" class="main" data-solo data-a="again">Play again</button><button type="button" data-solo data-a="menu">Back to the menu</button><button type="button" data-host data-a="all">Pick another game</button><button type="button" data-room data-a="leave">Leave the fight</button></div></section>
 <div id="gwait">Getting the drones ready</div>`;
@@ -64,6 +66,8 @@ export async function openGuns(B: Borrowed): Promise<Guns> {
   const all = game.fighters.map(f => new Bot(f, game, arena, level)); let bots: Bot[] = []; const pilot = (f: Fighter | null) => bots.find(b => b.f === f);
   const net = new Link(game, wire, level), playing = () => net.playing;
   const cockpit = new Cockpit(renderer, scene, cam, hud, arena.env); cockpit.onTrigger = () => { if (state === 'end' && endT < -0.8 && !live) start(); }; cockpit.onExit = B.leave; if (xr) { cockpit.show(true); cockpit.base.add(cam); renderer.xr.setFoveation(1); } else scene.add(cam);
+  /* which button does what */ const pads = new PadGuide(gunLabels), board = new GuideBoard(gunLabels); let taught = false; cockpit.base.add(board.mesh); board.mesh.position.set(0, -0.1, -1.35); cockpit.onHelp = () => { if (board.on) board.hide(); else board.show(30); };
+  const standard = () => firstPad()?.mapping === 'standard', menuPad = () => { const on = standard(); $('#gkeys').hidden = on && device !== 'quest'; for (const q of ['#gpad', '#gpad2']) { const c = $<HTMLCanvasElement>(q); c.hidden = !on; if (on && c.clientWidth) paintGuide(c, gunLabels); } };
   if (lite) for (const f of game.fighters) f.body.root.traverse(o => { o.castShadow = false; });
 
   /* ---------- start, pause, end ---------- */
@@ -82,12 +86,12 @@ export async function openGuns(B: Borrowed): Promise<Guns> {
   /** The computer pilot with the fewest points makes room, then the two spare seats. */
   net.free = () => game.rank().reverse().find(f => !net.seats[f.id])?.id ?? game.fighters.findIndex(f => f.off && !net.seats[f.id]);
   net.onSit = i => { const f = game.fighters[i]; game.seat(f); if (!game.done && game.time > TIME - 30) { match(); hud.say(`${f.name} is here`, 'New match', f.color, 2); } else hud.say(`${f.name} is here`, '', f.color, 1.6); };
-  function begin() { step(`guns, ${live ? 'with friends' : 'alone'}, ${level}`); hud.reset(); controls.face(me.yaw); cockpit.yaw = me.yaw; if (state === 'menu') cockpit.fresh = true; state = 'play'; warn = false; lastN = 0; slowT = 0; screens(); controls.show(!xr); if (!xr && !controls.locked) controls.grab(); }
+  function begin() { step(`guns, ${live ? 'with friends' : 'alone'}, ${level}`); hud.reset(); if (!taught) { taught = true; pads.show(8); if (xr) board.show(12); } controls.face(me.yaw); cockpit.yaw = me.yaw; if (state === 'menu') cockpit.fresh = true; state = 'play'; warn = false; lastN = 0; slowT = 0; screens(); controls.show(!xr); if (!xr && !controls.locked) controls.grab(); }
   function screens() {
     $('#gwait').hidden = state !== 'menu' || !live; $('#gmenu').hidden = state !== 'menu' || live || xr; $('#gpause').hidden = state !== 'pause'; $('#gend').hidden = !(state === 'end' && endT <= 0) || xr; $('#ghud').hidden = xr || state === 'menu' || state === 'pause' || state === 'end' && endT <= 0;
     all$('[data-solo]').forEach(b => { b.hidden = live; }); all$('[data-room]').forEach(b => { b.hidden = !live; }); all$('[data-host]').forEach(b => { b.hidden = !live || !B.host(); }); $('#gpause h2').textContent = live ? 'The fight goes on' : 'Paused';
   }
-  function pause() { if (state !== 'play' || xr || game.done) return; state = 'pause'; controls.show(false); controls.drop(); if (!live) sound.hush(true); screens(); $('#gpause .main').focus(); }
+  function pause() { if (state !== 'play' || xr || game.done) return; state = 'pause'; pads.update(0, false); controls.show(false); controls.drop(); if (!live) sound.hush(true); screens(); $('#gpause .main').focus(); }
   function resume() { state = 'play'; sound.hush(false); controls.show(true); controls.grab(); screens(); }
   function menu() { state = 'menu'; sound.hush(false); controls.show(false); controls.drop(); demo(); screens(); }
   /** Behind the menu the others fight among themselves. */
@@ -115,7 +119,8 @@ export async function openGuns(B: Borrowed): Promise<Guns> {
   /* ---------- every frame ---------- */
   let last = performance.now(), slowFrames = 0;
   function frame(now: number) {
-    if (closed) return; const raw = Math.min(0.05, Math.max(0.0005, (now - last) / 1000)); last = now; if (xr) cockpit.track(); else pace(raw); const away = xr && renderer.xr.getSession()?.visibilityState !== 'visible'; if ((state === 'pause' || away) && !live) { renderer.render(scene, cam); return; }
+    if (closed) return; const raw = Math.min(0.05, Math.max(0.0005, (now - last) / 1000)); last = now; if (xr) cockpit.track(); else pace(raw); if (!xr && state === 'pause') menuPad(); const away = xr && renderer.xr.getSession()?.visibilityState !== 'visible'; if ((state === 'pause' || away) && !live) { renderer.render(scene, cam); return; }
+    pads.update(raw, !xr && state === 'play' && standard()); board.update(raw, xr ? renderer.xr.getSession() : null, state === 'play'); if (!xr && state === 'menu') menuPad();
     if (slowT > 0) slowT -= raw; const dt = raw * (slowT > 0 ? 0.25 : 1); let on: Fighter | null = null;
     if (state === 'pause' || away) { const w = me.wish; w.move.set(0, 0, 0); w.fire = w.rocket = w.dash = false; if (!xr) aimCam(raw); }      // with friends the fight does not wait for you
     else if (state !== 'menu') { if (xr) { on = cockpit.read(dt, me, game, arena); if (closed) return; } else { aimCam(raw); on = controls.read(raw, me, game, arena, cam, BACKW + 1); } if (state === 'end') me.wish.fire = false; }
@@ -126,7 +131,7 @@ export async function openGuns(B: Borrowed): Promise<Guns> {
     hud.step(raw); if ((state === 'play' || state === 'pause') && game.done) { if ((endT -= raw) <= 0) { state = 'end'; if (!xr) { controls.show(false); if (!live) controls.drop(); table(); } screens(); } } else if (state === 'end') { endT -= raw; if (live && !xr) next(); } if (state === 'menu' && game.done) demo();
     if (xr) { const r = game.rank(), i = r.indexOf(me); cockpit.place(raw, me, game, warn, state === 'end' ? [i === 0 ? 'You won!' : `${place(i + 1)} of ${r.length}`, live ? `Next match in ${Math.max(1, Math.ceil(nextT))}. Hold B to leave` : 'Trigger: play again. Hold B: leave'] : null); sound.listen(me.pos, cockpit.yaw); cam.getWorldPosition(eye); }
     else if (state === 'menu') { drift += raw * 0.05; cam.position.set(Math.sin(drift) * 52, 21 + Math.sin(drift * 1.7) * 5, Math.cos(drift) * 41); cam.lookAt(Math.sin(drift + 1.3) * 12, 7, Math.cos(drift + 1.3) * 10); sound.listen(cam.position, 0); eye.copy(cam.position); }
-    else { aimCam(raw); const k = shake * shake * 0.05; if (me.alive) { cam.rotateX((Math.random() - 0.5) * k); cam.rotateY((Math.random() - 0.5) * k); cam.rotateZ((Math.random() - 0.5) * k); } const f = 68 + clamp(me.vel.length() - SPEED * 0.6, 0, 30) * 0.5; fov = damp(fov, f, 9, raw); cam.fov = fov; cam.updateProjectionMatrix(); sound.listen(me.pos, controls.yaw); eye.copy(cam.position); cam.updateMatrixWorld(); hud.hint = device === 'computer' && controls.hands === 'mouse' && !controls.locked && state === 'play' ? 'Click to aim with the mouse' : ''; hud.draw(raw, me, game, arena, cam, me.alive ? on : null, warn, controls.hands === 'touch'); controls.state(me); }
+    else { aimCam(raw); const k = shake * shake * 0.05; if (me.alive) { cam.rotateX((Math.random() - 0.5) * k); cam.rotateY((Math.random() - 0.5) * k); cam.rotateZ((Math.random() - 0.5) * k); } const f = 68 + clamp(me.vel.length() - SPEED * 0.6, 0, 30) * 0.5; fov = damp(fov, f, 9, raw); cam.fov = fov; cam.updateProjectionMatrix(); sound.listen(me.pos, controls.yaw); eye.copy(cam.position); cam.updateMatrixWorld(); { const q = controls.hands === 'pad' ? firstPad() : null; hud.keys = q ? [nameOf(kindOf(q), 'x'), nameOf(kindOf(q), 'lt')] : ['Shift', 'E']; } hud.hint = device === 'computer' && controls.hands === 'mouse' && !controls.locked && state === 'play' ? 'Click to aim with the mouse' : ''; hud.draw(raw, me, game, arena, cam, me.alive ? on : null, warn, controls.hands === 'touch'); controls.state(me); }
     shake = Math.max(0, shake - raw * 2.6); sound.motor(me.vel.length(), me.alive && state !== 'menu'); fx.update(dt, eye); arena.update(now / 1000, me.pos); renderer.render(scene, cam); if (lite) renderer.shadowMap.autoUpdate = false;
   }
   /** A slow computer gets a softer picture instead of a stutter. */
@@ -135,7 +140,7 @@ export async function openGuns(B: Borrowed): Promise<Guns> {
   /* ---------- the end of it ---------- */
   /** Gives everything back: graphics memory, sound, buttons, and the picture as it was. */
   function close() {
-    if (closed) return; closed = true; controls.show(false); controls.drop(); net.close(); off.abort(); sound.close(); root.remove(); const done = new Set<object>(), rid = (x: { dispose(): void } | null | undefined) => { if (x && !done.has(x)) { done.add(x); x.dispose(); } };
+    if (closed) return; closed = true; pads.drop(); controls.show(false); controls.drop(); net.close(); off.abort(); sound.close(); root.remove(); const done = new Set<object>(), rid = (x: { dispose(): void } | null | undefined) => { if (x && !done.has(x)) { done.add(x); x.dispose(); } };
     scene.traverse(o => { const m = o as THREE.Mesh, l = o as THREE.DirectionalLight; if (m.geometry) rid(m.geometry); if (m.material) for (const x of Array.isArray(m.material) ? m.material : [m.material]) { for (const t of Object.values(x)) if ((t as THREE.Texture)?.isTexture) rid(t as THREE.Texture); for (const u of Object.values((x as THREE.ShaderMaterial).uniforms ?? {})) if ((u.value as THREE.Texture)?.isTexture) rid(u.value as THREE.Texture); rid(x); } if (l.isLight) l.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); });
     arena.drop(); renderer.toneMappingExposure = was.exposure; renderer.shadowMap.enabled = was.shadows; renderer.shadowMap.type = was.kind; renderer.shadowMap.autoUpdate = was.auto; if (phone && !was.sideways) { html.removeAttribute('data-sideways'); dispatchEvent(new Event('resize')); } delete (window as { __g?: unknown }).__g;
   }
