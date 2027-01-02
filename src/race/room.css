@@ -21,4 +21,3 @@
 #roomdlg .dgrid [aria-pressed=true] { border-color: var(--amber); background: rgba(255,176,32,.14); } #roomdlg .dgrid .taken { box-shadow: inset 0 0 0 1px var(--c); border-color: var(--c); } #roomdlg .dgrid .taken img { opacity: .4; }
 @media (max-width: 640px) { #roomdlg .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } #roomdlg .rb { padding: 16px; } #roomdlg .dh { padding: 8px 16px; } #roomdlg .two, #roomdlg .cols { grid-template-columns: minmax(0, 1fr); } #roomdlg .cols { gap: 24px; } #roomdlg .cols:not(.alone) section:last-child { order: -1; } #roomdlg .foot { flex-wrap: wrap; } }
 @media (max-height: 460px) { #roomdlg .dh { padding: 2px 20px; } }
-#roomdlg .beta-line { margin: 20px 0 0; }

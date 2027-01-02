@@ -11,6 +11,7 @@ export class Sound {
     const g = c.createGain(), f = c.createBiquadFilter(); g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 500; const o = [82, 123.5, 165.6].map((hz, i) => { const q = c.createOscillator(); q.type = i === 2 ? 'square' : 'sawtooth'; q.frequency.value = hz; q.connect(f); q.start(); return q; }); f.connect(g).connect(this.out); this.hum = { o, g, f };
   }
   set(v: number) { this.volume = v; if (this.c) this.out.gain.setTargetAtTime(v, this.c.currentTime, 0.03); }
+  close() { void this.c?.close().catch(() => null); this.c = null; this.hum = null; }
   hush(on: boolean) { if (this.c) void (on ? this.c.suspend() : this.c.resume()); }
   listen(p: THREE.Vector3, yaw: number) { this.ear = { x: p.x, y: p.y, z: p.z, rx: Math.cos(yaw), rz: -Math.sin(yaw) }; }
   private at(p?: THREE.Vector3): At { if (!p) return { gain: 1, pan: 0 }; const e = this.ear, x = p.x - e.x, y = p.y - e.y, z = p.z - e.z, d = Math.hypot(x, y, z); return { gain: 1 / (1 + (d / 13) ** 1.6), pan: d < 0.5 ? 0 : Math.max(-0.9, Math.min(0.9, (x * e.rx + z * e.rz) / d)) }; }

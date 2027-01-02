@@ -39,8 +39,9 @@
     (function () {
       var g = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, m = /[#&]city=([a-z]+)/.exec(location.hash), pick = {};
       try { pick = JSON.parse(g('skyline.pick') || '{}') || {}; } catch (e) { /* first visit */ }
+      var here = null; try { here = sessionStorage.getItem('skyline.visit'); } catch (e) { /* private window */ } here = here || g('skyline.capital');
       var set = function (c, src, spare) { var i = document.querySelector('#cover ' + c); i.onload = function () { i.classList.add('in'); }; i.onerror = function () { i.onerror = null; i.src = spare; }; i.src = src; };
-      set('.city', './covers/' + (m ? m[1] : /^[a-z]+$/.test(g('skyline.capital') || '') ? g('skyline.capital') : 'meridian') + '.webp', './covers/meridian.webp');
+      set('.city', './covers/' + (m ? m[1] : /^[a-z]+$/.test(here || '') ? here : 'paris') + '.webp', './covers/meridian.webp');
       set('.drone', './drones/' + (/^[a-z]+$/.test(pick.id || '') ? pick.id : 'drift') + '.webp', './drones/drift.webp');
     })();
   </script>

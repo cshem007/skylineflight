@@ -1,4 +1,4 @@
-import { ready, steady, step as tell } from '../safe';
+import { lighter, ready, steady, step as tell } from '../safe';
 import * as THREE from 'three';
 import './plane.css';
 import { Airplane, FT, KT, LIMITS } from './physics';
@@ -12,7 +12,7 @@ import { onBar, PilotArm, UPRIGHT, type Hold, type Side } from '../hands';
 import { mode, modeName, openModes, vrHere } from '../modes';
 import { icon, mark } from '../icons';
 import { onBack } from '../app';
-import { chosenCapital, setCapital } from '../capital';
+import { chosenCapital, fallBack, setCapital } from '../capital';
 import { CityPicker } from '../citypicker';
 import { CITY, FIELD, RWY, Scenery, SIZE, landAt, type Time } from './scenery';
 import { PlaneSound } from './sound';
@@ -31,7 +31,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pixelRatio)); renderer.toneM
 const cam = new THREE.PerspectiveCamera(68, 1, 0.06, 60000), rig = new THREE.Group(), S = new Scenery(renderer, lite), a: Airplane = JET ? new Jet() : new Airplane(), jet = JET ? a as Jet : null, snd = new PlaneSound(JET);
 rig.add(cam); let ship: Skylark; const jf = new JetFly(), ms = jet ? new Mission(jet, s => snd.say(s), () => snd.crash(0.35)) : null;
 
-const capital = chosenCapital(), CNAME = capital?.name ?? 'Meridian', picker = new CityPicker(capital?.id ?? '', id => { setCapital(id); location.reload(); });
+const capital = chosenCapital(lite && lighter > 0), CNAME = capital?.name ?? 'Meridian', picker = new CityPicker(capital?.id ?? '', id => { setCapital(id); location.reload(); });
 /* ---------- options and starts ---------- */
 type StartId = 'cold' | 'quit' | JetStart;
 const STARTS: { id: StartId; name: string; text: string; em?: boolean }[] = JET ? JET_STARTS : [
@@ -333,7 +333,7 @@ const size = () => { if (renderer.xr.isPresenting) return; renderer.setSize(inne
 
 async function boot() {
   const p = (k: number, s: string) => { $('bar').style.width = k * 100 + '%'; $('loadmsg').textContent = s; }; await Promise.race([document.fonts.load('600 20px "Space Grotesk"'), new Promise(r => setTimeout(r, 2500))]).catch(() => null);
-  await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); setCapital(''); alert(`${CNAME} could not be loaded. Back to Meridian.`); location.reload(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = JET ? buildJet(lite) : buildSkylark(); if (JET) S.big();  S.scene.add(ship.root); light(); vrOk = await vrHere();
+  await S.build(p, capital).catch(e => { if (!capital) throw e; console.error('city failed', e); alert(`${CNAME} could not be loaded. Back to Meridian.`); fallBack(); return new Promise<void>(() => {}); }); p(0.9, 'Assembling the aircraft'); await new Promise(r => setTimeout(r, 20)); ship = JET ? buildJet(lite) : buildSkylark(); if (JET) S.big();  S.scene.add(ship.root); light(); vrOk = await vrHere();
   title(opt.start); $('load').hidden = true; renderer.setAnimationLoop(steady(renderer, frame)); ready(); snd.volume = settings.v.volume;
   if (vrOk && (window as { __vrGranted?: boolean }).__vrGranted) void enterVR(true);      // from the drones, still wearing the headset
 }

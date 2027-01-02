@@ -18,13 +18,14 @@ export function aimAt(o: THREE.Vector3, dir: THREE.Vector3, skip: number, me: Fi
 
 export class Controls {
   yaw = 0; pitch = 0; hands: Hands = device === 'phone' ? 'touch' : 'mouse'; sens = 1; locked = false; onPause = () => { }; onLost = () => { }; private keys = new Set<string>(); private mouse = [false, false, false]; private tap = new Set<string>(); private pads: boolean[] = []; private stick = { id: -1, x0: 0, y0: 0, x: 0, y: 0 }; private look = { id: -1, x: 0, y: 0 }; private ui: HTMLElement | null = null; private knob!: HTMLElement; private base!: HTMLElement; private old = new V(); private held: Fighter | null = null; on = false;
-  constructor(private cv: HTMLElement) {
+  constructor(private cv: HTMLElement, private root: HTMLElement, signal: AbortSignal) {
+    const on = { signal };
     try { this.sens = clamp(+(localStorage.getItem('guns.sens') ?? 1) || 1, 0.3, 3); } catch { /* private window */ }
-    addEventListener('keydown', e => { if (!this.on) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.tap.add(e.code); } this.hands = 'mouse'; if (e.code === 'KeyP' || e.code === 'Escape') this.onPause(); });
-    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.mouse.fill(false); });
-    addEventListener('mousemove', e => { if (!this.on || this.hands === 'touch' || !(this.locked || e.buttons)) return; this.hands = 'mouse'; this.turn(e.movementX * 0.0021 * this.sens, e.movementY * 0.0021 * this.sens); });
-    cv.addEventListener('mousedown', e => { if (!this.on || this.hands === 'touch') return; e.preventDefault(); this.mouse[e.button] = true; if (e.button === 2) this.tap.add('Mouse2'); if (!this.locked) this.grab(); }); addEventListener('mouseup', e => { this.mouse[e.button] = false; }); cv.addEventListener('contextmenu', e => e.preventDefault());
-    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === cv; if (was && !this.locked && this.on) this.onLost(); });
+    addEventListener('keydown', e => { if (!this.on) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.tap.add(e.code); } this.hands = 'mouse'; if (e.code === 'KeyP' || e.code === 'Escape') this.onPause(); }, on);
+    addEventListener('keyup', e => this.keys.delete(e.code), on); addEventListener('blur', () => { this.keys.clear(); this.mouse.fill(false); }, on);
+    addEventListener('mousemove', e => { if (!this.on || this.hands === 'touch' || !(this.locked || e.buttons)) return; this.hands = 'mouse'; this.turn(e.movementX * 0.0021 * this.sens, e.movementY * 0.0021 * this.sens); }, on);
+    cv.addEventListener('mousedown', e => { if (!this.on || this.hands === 'touch') return; e.preventDefault(); this.mouse[e.button] = true; if (e.button === 2) this.tap.add('Mouse2'); if (!this.locked) this.grab(); }, on); addEventListener('mouseup', e => { this.mouse[e.button] = false; }, on); cv.addEventListener('contextmenu', e => e.preventDefault(), on);
+    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === cv; if (was && !this.locked && this.on) this.onLost(); }, on);
     if (device === 'phone') this.touch();
   }
   grab() { if (this.hands !== 'touch' && device === 'computer') try { const p = this.cv.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => { }); } catch { /* not allowed: dragging works too */ } }
@@ -34,7 +35,7 @@ export class Controls {
   private turn(x: number, y: number) { this.yaw -= x; this.pitch = clamp(this.pitch - y, -1.35, 1.35); }
   face(yaw: number) { this.yaw = yaw; this.pitch = 0; }
   private touch() {
-    const u = this.ui = document.createElement('div'); u.id = 'touch'; u.hidden = true; u.innerHTML = '<div class="zone l"><div class="base"><i></i></div></div><div class="zone r"></div><button type="button" class="t dash" aria-label="Dash"><span>Dash</span></button><button type="button" class="t rocket" aria-label="Rocket"><span>Rocket</span><b></b></button><button type="button" class="t pause" aria-label="Pause"><i></i><i></i></button>'; document.body.append(u);
+    const u = this.ui = document.createElement('div'); u.id = 'gtouch'; u.hidden = true; u.innerHTML = '<div class="zone l"><div class="base"><i></i></div></div><div class="zone r"></div><button type="button" class="t dash" aria-label="Dash"><span>Dash</span></button><button type="button" class="t rocket" aria-label="Rocket"><span>Rocket</span><b></b></button><button type="button" class="t pause" aria-label="Pause"><i></i><i></i></button>'; this.root.append(u);
     this.base = u.querySelector('.base')!; this.knob = this.base.querySelector('i')!; const L = u.querySelector<HTMLElement>('.l')!, R = u.querySelector<HTMLElement>('.r')!, S = this.stick, K = this.look, reach = 52;
     L.onpointerdown = e => { if (S.id >= 0) return; S.id = e.pointerId; S.x0 = e.clientX; S.y0 = e.clientY; L.setPointerCapture(e.pointerId); this.base.style.cssText = `left:${e.clientX}px;top:${e.clientY}px;opacity:1`; };
     L.onpointermove = e => { if (e.pointerId !== S.id) return; let x = (e.clientX - S.x0) / reach, y = (e.clientY - S.y0) / reach; const l = Math.hypot(x, y); if (l > 1) { S.x0 += (x - x / l) * reach * 0.6; S.y0 += (y - y / l) * reach * 0.6; x /= l; y /= l; } S.x = x; S.y = y; this.knob.style.transform = `translate(${x * reach}px,${y * reach}px)`; };

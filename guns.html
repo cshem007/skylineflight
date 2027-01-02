@@ -1,42 +1,10 @@
 <!doctype html>
-<html lang="en" data-sideways>
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="robots" content="noindex, nofollow">
-  <script>/* came here from inside the headset */ if (navigator.xr && navigator.xr.addEventListener) navigator.xr.addEventListener('sessiongranted', function () { window.__vrGranted = true; });</script>
-  <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <meta name="theme-color" content="#0a1016">
-  <title>Gunns and Roses · Upsyfly beta</title>
-  <link rel="stylesheet" href="./src/fonts.css">
+  <title>Gunns and Roses · Upsyfly</title>
+  <script>/* Gunns and Roses had a page of its own once. It is a game inside Upsyfly now; old links still find it. */ var r = /[#&]room=([A-Za-z0-9]+)/.exec(location.hash); location.replace('./' + (r ? '#room=' + r[1] : '#guns'));</script>
 </head>
-<body>
-  <canvas id="gl"></canvas>
-  <canvas id="hud"></canvas>
-  <main id="menu">
-    <div class="top">
-    <p class="tag"><a href="./">‹ Upsyfly</a><i>Beta</i></p>
-    <h1>Gunns and Roses</h1>
-    <p class="lead">Six drones, one container port. First to 12 wins.</p>
-    <div class="levels" role="group" aria-label="How good the others are"><button type="button" data-l="easy">Easy</button><button type="button" data-l="normal">Normal</button><button type="button" data-l="hard">Hard</button></div>
-    <div class="go"><button type="button" id="play" disabled>Loading</button><button type="button" id="vr" hidden>Play in the headset</button><button type="button" id="friends">Play with friends</button></div>
-    </div>
-    <dl id="keys"></dl>
-  </main>
-  <section id="pause" hidden>
-    <h2>Paused</h2>
-    <button type="button" class="main" data-a="resume">Keep playing</button>
-    <button type="button" data-a="again">Start over</button>
-    <button type="button" data-a="quit">Back to the menu</button>
-    <label>Aim speed <input id="sens" type="range" min="0.3" max="3" step="0.1"></label>
-    <label>Sound <input id="vol" type="range" min="0" max="1" step="0.05"></label>
-  </section>
-  <section id="end" hidden>
-    <h2></h2><p></p><p class="wait" aria-live="polite"></p>
-    <table><thead><tr><th>Pilot</th><th>Got</th><th>Lost</th></tr></thead><tbody></tbody></table>
-    <div class="next"><button type="button" class="main" data-a="again">Play again</button><button type="button" data-a="quit">Back to the menu</button></div>
-  </section>
-  <dialog id="room"></dialog>
-  <script type="module" src="./src/guns/main.ts"></script>
-</body>
+<body><p><a href="./#guns">Gunns and Roses is in Upsyfly now</a></p></body>
 </html>

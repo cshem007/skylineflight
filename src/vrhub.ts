@@ -4,7 +4,7 @@ import { DRONES } from './drones';
 import { OPTIONS, settings, type SettingsValues } from './settings';
 import { log, rank, MEDAL_COLOR } from './logbook';
 import { bestOf } from './missions';
-import { PHRASES, PICKS, type Game, type Party } from './race/party';
+import { GAMES, PHRASES, type Game, type Party } from './race/party';
 import { chooseMission, tripName, isNew, learned, nextDrone, flyLine, MISSIONS, MODE_HELP, setStartMode, startModeOf, startModes, type HubState } from './hub';
 import { icon, mark } from './icons';
 import { ACTIONS, ALT_MAX, type FlatPlanner } from './planner2d';
@@ -26,7 +26,7 @@ export interface Brief { mission: string; objectives: string[]; ready: boolean }
 type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief' | 'room';
 /** Where Back goes. */
 const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu', map: 'menu' };
-const GAME_ICON = { race: 'race', tag: 'tag', guns: 'missions', park: 'freestyle' } as const;
+const GAME_ICON = { race: 'race', tag: 'tag', guns: 'guns', park: 'freestyle' } as const;
 interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
 
 const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;
@@ -193,8 +193,8 @@ export class VrHub {
       this.card(m.id, m.name, m.text, x, y, w, h, () => this.play(k), k === this.cur); if (md) { g.fillStyle = MEDAL_COLOR[md]; g.beginPath(); g.arc(x + w - 44, y + 50, 14, 0, 7); g.fill(); }
       if (sw) this.T('Switches you to an FPV drone', x + 110, y + h - 40, 31, AMBER, 'left', 500, SANS, w - 130); else if (best) this.T(`Your best: ${best}`, x + 110, y + h - 40, 31, INK, 'left', 600, SANS, w - 130);
     });
-    const t = this.host.daily?.() ?? null; this.btn('Tag: chase the computer', t ? 48 : W / 2 - 400, 868, t ? 628 : 800, 110, () => this.host.tag(), { size: 36 });
-    if (t) { this.btn('', 710, 868, 1290, 110, () => t.fly()); this.pic(icon('day', 96), 736, 892, 62, AMBER); this.T(`Today's drill: ${t.skill}`, 822, 916, 38, INK, 'left', 700, SANS, 1150); this.T(t.text, 822, 958, 31, SOFT, 'left', 500, SANS, 1150); }
+    const t = this.host.daily?.() ?? null; this.btn('Tag', 48, 868, 628, 110, () => this.host.tag(), { size: 38 }); this.btn('Gunns and Roses', 710, 868, 628, 110, () => this.host.guns(), { size: 38 });
+    if (t) { this.btn('', 1372, 868, 628, 110, () => t.fly()); this.pic(icon('day', 96), 1396, 892, 62, AMBER); this.T(`Today's drill: ${t.skill}`, 1480, 916, 34, INK, 'left', 700, SANS, 500); this.T(t.text, 1480, 958, 31, SOFT, 'left', 500, SANS, 500); }
     this.T('Point and pull the trigger, or use the stick and press A.', W / 2, 1034, 32, SOFT, 'center', 500);
   }
   private options_() {
@@ -225,8 +225,9 @@ export class VrHub {
     }
     if (this.side === 'say') { const w = (RW - 24) / 2, h = 172; PHRASES.forEach((t, i) => this.btn(t, X + (i % 2) * (w + 24), 284 + Math.floor(i / 2) * (h + 20), w, h, () => { P.say(i); this.side = 'play'; this.draw(); }, { size: 42 })); return; }
     const w = (RW - 24) / 2, h = 250, off = !rc.play;
+    if (P.fight) { this.btn('Jump in: Gunns and Roses', X, 284, RW, 190, () => this.host.guns(), { go: true, size: 52 }); this.btn('Fly around', X, 510, RW, 130, () => this.play(0), { size: 40 }); if (P.isHost) this.btn('End the fight for everybody', X, 676, RW, 130, () => P.endFight(), { size: 40 }); return; }
     this.btn('Fly around', X, 284, RW, 150, () => this.play(0), { go: true, size: 52 });
-    PICKS.forEach((m, i) => { const last = i === PICKS.length - 1 && i % 2 === 0, x = X + (i % 2) * (w + 24), a = 470 + Math.floor(i / 2) * (h + 24); g.globalAlpha = off ? 0.4 : 1; this.card(GAME_ICON[m.id], m.name, m.text, x, a, last ? RW : w, h, off ? null : () => rc.play?.(m.id)); g.globalAlpha = 1; });
+    GAMES.forEach((m, i) => { const last = i === GAMES.length - 1 && i % 2 === 0, x = X + (i % 2) * (w + 24), a = 470 + Math.floor(i / 2) * (h + 24); g.globalAlpha = off ? 0.4 : 1; this.card(GAME_ICON[m.id], m.name, m.text, x, a, last ? RW : w, h, off ? null : () => rc.play?.(m.id)); g.globalAlpha = 1; });
     if (off) this.T(P.state.phase === 'race' ? 'They are playing. You can join the next one.' : P.isHost ? 'The games need at least two of you.' : 'The host starts the games.', X + RW / 2, 1054, 36, SOFT, 'center', 500);
   }
   private menu_() {
@@ -235,7 +236,6 @@ export class VrHub {
     at(0, 'plane', 'Fly a plane', 'A small airplane with a real cabin', () => this.host.plane());
     at(1, 'gear', 'Settings', 'Graphics, sound, sticks, screen size', () => this.go('settings')); at(2, 'route', 'Plan a route', 'Points on the map', () => this.map());
     at(3, 'log', 'Pilot logbook', `${r.name}, ${log.xp} XP`, () => this.go('log')); at(4, 'pin', 'Move this panel', 'Puts it in front of you again', () => { this.recenter(); this.go('home'); });
-    at(5, 'guns', 'Gunns and Roses', 'Beta. Six drones with guns', () => this.host.guns());
     this.T('Cities, controller and rooms with friends are on the page outside VR.', W / 2, 980, 32, SOFT, 'center', 500);
   }
   private settings_() {

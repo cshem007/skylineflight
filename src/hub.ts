@@ -16,7 +16,7 @@ export interface HubState { droneIdx: number; missionIdx: number }
 export interface HubHost {
   state: HubState;
   /** In a race room every drone flies only once: is this one free? */ free?(i: number): boolean;
-  /** Tag: against the computer, or with your room. */ tag?(): void;
+  /** Tag: against the computer, or with your room. */ tag?(): void; /** Gunns and Roses, the same way. */ guns?(): void;
   /** Fly to the places of this city. */ findPlaces?(): void;
   /** To the city with places to find: true = you are there, false = on the way (the page loads again). */ explore?(): boolean;
   onChange(): void;                 // drone or mission changed (swap the 3D model, save)
@@ -139,7 +139,7 @@ export class Hub {
     else if (a === 'launch') { if (this.fresh && this.host.learn) this.learn(); else this.play(0); }
     else if (a === 'learn') this.learn(); else if (a === 'easy') { settings.set('easy', true); learned(); this.play(0); }
     else if (a === 'learn-page') this.dialog('Learn', 'learn', b => this.learnPage(b));
-    else if (a === 'tag') { this.dlg.close(); this.host.tag?.(); } else if (a === 'guns') location.href = './guns.html'; else if (a === 'places') { this.dlg.close(); this.host.findPlaces?.(); }
+    else if (a === 'tag') { this.dlg.close(); this.host.tag?.(); } else if (a === 'guns') { this.dlg.close(); this.host.guns?.(); } else if (a === 'places') { this.dlg.close(); this.host.findPlaces?.(); }
     else if (a === 'explore') { if (this.host.explore?.()) this.explore(); }
     else if (a === 'app') { const t = getApp(); if (t) this.dialog('Get the app', 'app', b => { b.innerHTML = t; }); }
     else if (a === 'daily') { this.dlg.close(); this.host.daily?.open(); }
@@ -161,7 +161,7 @@ export class Hub {
   }
   private missions(b: HTMLElement) {
     const d = DRONES[this.host.state.droneIdx];
-    b.innerHTML = `<div class="mgrid">${this.host.tag ? `<button type="button" data-a="tag">${icon('tag', 30)}<b>Tag</b><span>One drone is it. Get close and pass it on. Alone or with friends.</span></button>` : ''}<button type="button" data-a="guns">${icon('guns', 30)}<b>Gunns and Roses <i class="beta">Beta</i></b><span>Six drones with guns in a container port. Alone or with friends.</span></button>${MISSIONS.map((m, i) => {
+    b.innerHTML = `<div class="mgrid">${this.host.tag ? `<button type="button" data-a="tag">${icon('tag', 30)}<b>Tag</b><span>One drone is it. Get close and pass it on. Alone or with friends.</span></button>` : ''}${this.host.guns ? `<button type="button" data-a="guns">${icon('guns', 30)}<b>Gunns and Roses</b><span>Drones with guns in a container port. Alone or with friends.</span></button>` : ''}${MISSIONS.map((m, i) => {
       if (!i) return ''; const md = log.medals[m.id], best = bestOf(m.id, d.id), sw = m.manual && !this.canManual();
       return `<button type="button" data-m="${i}">${icon(m.id, 30)}<b>${m.name}${md ? `<i class="dot" style="background:${MEDAL_COLOR[md]}" title="${md} medal"></i>` : ''}</b><span>${m.text}${sw ? ' <em>Switches you to an FPV drone.</em>' : ''}</span>${best ? `<small>Your best: ${best}</small>` : ''}</button>`;
     }).join('')}${this.host.explore ? `<button type="button" data-a="explore">${icon('pin', 30)}<b>Explore Paris</b><span>Ten real places, each with a story.</span><small>${progress(EXPLORE_CITY)}</small></button>` : ''}</div><button type="button" class="map" data-a="map"><canvas width="560" height="200"></canvas><span><b>Plan your route on the map</b><i class="route"></i></span></button>`;

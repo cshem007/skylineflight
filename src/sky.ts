@@ -54,6 +54,8 @@ export class Sky {
     this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ map: this.rt.texture, side: THREE.BackSide, toneMapped: false })));
     this.pmrem = new THREE.PMREMGenerator(renderer);
   }
+  /** Gives the graphics memory back. */
+  free() { this.rt.dispose(); this.env?.dispose(); this.pmrem.dispose(); this.quad.geometry.dispose(); this.quad.material.dispose(); }
   /** Re-bake for a new light state; returns the reflection texture. */
   bake(s: SkyState) {
     const u = this.quad.material.uniforms, r = this.renderer, prev = r.getRenderTarget(), xr = r.xr.enabled;

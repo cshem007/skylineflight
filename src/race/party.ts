@@ -12,18 +12,16 @@ import { keepRoom, recentOf } from './recent';
 
 export const MAX = 8;
 /** A round of tag, seconds. */ export const TAG_TIME = 180;
-/** The shooting game and the park, seconds. */ export const GUN_TIME = 180, PARK_TIME = 150;
+/** The park, seconds. */ export const PARK_TIME = 150;
 export type Game = 'race' | 'tag' | 'guns' | 'park';
-const LENGTH: Partial<Record<Game, number>> = { tag: TAG_TIME, guns: GUN_TIME, park: PARK_TIME };
+const LENGTH: Partial<Record<Game, number>> = { tag: TAG_TIME, guns: 0, park: PARK_TIME };
 /** What a room can play, in words. */
-export const GAMES: { id: Game; name: string; text: string; /** Not offered anywhere, but still works when a friend with an older page starts it. */ hidden?: true }[] = [
+export const GAMES: { id: Game; name: string; text: string }[] = [
   { id: 'race', name: 'Race', text: '12 rings. First one home wins.' },
   { id: 'tag', name: 'Tag', text: 'One is it. The circle closes.' },
-  { id: 'guns', name: 'Guns & Rotors', text: 'Five hits and they are out.', hidden: true },
+  { id: 'guns', name: 'Gunns and Roses', text: 'Drones with guns. First to 12 wins.' },
   { id: 'park', name: 'Skypark', text: 'Rings, dives and flips for points.' }
 ];
-/** What you can pick. */
-export const PICKS = GAMES.filter(g => !g.hidden);
 export const COLORS = ['#FFB020', '#3FD0FF', '#5BE38C', '#FF6B8B', '#B48CFF', '#FFE45C', '#FF8A4C', '#9FE6FF'];
 /** What a drone is doing: only `fly` can be bumped. `safe` = just back from a crash, or paused. */
 export const PH = { wait: 0, fly: 1, crash: 2, safe: 3, done: 4 } as const;
@@ -66,8 +64,9 @@ export class Party {
   private spots = new Set<string>();
   /** Tag: who is "it" since when (seconds of the round), how often it changed, and how long everybody had it before that. */
   tag = { it: '', since: 0, n: 0, had: new Map<string, number>() }; onTag = (_from: string, _to: string) => { };
-  /** Points in the shooting game and in the park. */ scores = new Map<string, number>(); private fell = new Map<string, number>(); private struck = new Map<string, number>();
-  onShot = (_from: Player, _p: number[], _d: number[], _to: string) => { }; onHit = (_by: Player) => { }; onDown = (_who: Player, _by: Player) => { };
+  /** Points in the park. */ scores = new Map<string, number>();
+  /** Gunns and Roses talks through this room, but what it says is its own business (guns/link.ts). */ private extra: MessageAction<JsonValue>[] = []; private ear: ((ch: number, d: JsonValue, from: string) => void) | null = null;
+  readonly wire = { me: () => this.me, has: (id: string) => this.players.has(id), name: (id: string) => this.players.get(id)?.name ?? '', listen: (f: ((ch: number, d: JsonValue, from: string) => void) | null) => { this.ear = f; }, send: (ch: number, d: JsonValue, to?: string | string[]) => { if (this.players.size > 1 && !(Array.isArray(to) && !to.length)) this.extra[ch]?.send(d, to ? { target: to } : undefined).catch(() => null); } };
   chat: Line[] = []; private spoke = new Map<string, number[]>(); private want = { d: -1, at: -1e9 };
   private room: Room | null = null; private msg: MessageAction<Msg> | null = null; private pose: MessageAction<number[]> | null = null;
   private rank = 1; private timer = 0; private here = false; private run = 0; private waitGo = 0; private met = false; private lonely = 0; private beat = 0; private tab = tabId();
@@ -103,7 +102,7 @@ export class Party {
     try {
       const { joinRoom } = await import('trystero'), turnConfig = turn(); if (run !== this.run) return;
       const relays = (read(localStorage, 'skyline.relays') ?? '').split(',').filter(Boolean);      // empty = the library's public list (used by the automated checks)
-      const room = joinRoom({ appId: 'skyline-fpv-race-5', password: code, maxUsers: MAX, ...(turnConfig.length ? { turnConfig } : {}), ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, code);
+      const room = joinRoom({ appId: 'skyline-fpv-race-6', password: code, maxUsers: MAX, ...(turnConfig.length ? { turnConfig } : {}), ...(relays.length ? { relayConfig: { urls: relays } } : {}) }, code);
       this.room = room;
       room.onError(e => {
         if (run !== this.run) return; console.warn('room:', e.code, e.message);
@@ -114,6 +113,7 @@ export class Party {
       this.msg = room.makeAction<Msg>('m'); this.pose = room.makeAction<number[]>('p');
       this.msg.onMessage((d, c) => { if (run === this.run) this.get(d, c.peerId); });
       this.pose.onMessage((d, c) => { if (run === this.run) this.getPose(d, c.peerId); });
+      this.extra = ['g0', 'g1', 'g2'].map((n, ch) => { const a = room.makeAction<JsonValue>(n); a.onMessage((d, c) => { if (run === this.run && this.players.has(c.peerId)) this.ear?.(ch, d, c.peerId); }); return a; });
       const self = await room.getSelf(); if (run !== this.run) return;
       this.me = self.peerId; this.players.clear();
       this.players.set(this.me, { ...this.blank(this.me), rank: this.rank, name: this.name, drone: this.drone(), here: this.here });
@@ -129,7 +129,7 @@ export class Party {
   private remember(host: boolean) { try { sessionStorage.setItem(KEY, JSON.stringify({ code: this.code, host })); } catch { /* private window: a reload leaves the room */ } }
   async leave() { this.run++; await this.close(); }
   private async close() {
-    this.quit(); clearInterval(this.timer); const r = this.room; this.room = null; this.msg = this.pose = null; this.players.clear(); this.me = ''; this.status = 'off'; this.note = ''; this.goAt = 0; this.results.clear(); this.progress.clear(); this.state.phase = 'lobby';
+    this.quit(); clearInterval(this.timer); const r = this.room; this.room = null; this.msg = this.pose = null; this.extra = []; this.players.clear(); this.me = ''; this.status = 'off'; this.note = ''; this.goAt = 0; this.results.clear(); this.progress.clear(); this.state.phase = 'lobby';
     try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
     this.onChange(); if (r) await Promise.race([r.leave().catch(() => null), new Promise(f => setTimeout(f, 1500))]);
   }
@@ -146,7 +146,7 @@ export class Party {
   knockedOut(by: string) { this.send({ k: 'ko' }, by); }
   finish(t: number) { this.results.set(this.me, t); this.send({ k: 'fin', r: this.state.round, t }); this.settle(); }
   /** Left the race (back to the hangar) but stays in the room. */
-  quit() { if (this.racing) { this.send({ k: 'out', r: this.state.round }); this.drop(this.me); } }
+  quit() { if (this.racing || this.fight) { this.send({ k: 'out', r: this.state.round }); this.drop(this.me); } }
 
   /* ---------- drones: one of each ---------- */
   /** Who else flies this drone? */
@@ -194,10 +194,16 @@ export class Party {
     this.state.phase = 'race'; this.state.round++; this.state.grid = this.list.filter(p => p.here).map(p => p.id); 
     this.share(); this.line(); return true;
   }
+  /** Gunns and Roses is on. It has no finish: people come and go until the last one leaves or the host picks something else. */
+  get fight() { return this.state.phase === 'race' && this.state.game === 'guns'; }
+  /** Into the fight that is on. */
+  join() { if (!this.fight) return false; if (!this.racing) { this.state.grid.push(this.me); this.send({ k: 'in', r: this.state.round }); this.share(); this.onChange(); } return true; }
+  /** Host: the fight is over for everybody. */
+  endFight() { if (!this.isHost || !this.fight) return; this.state.phase = 'lobby'; this.state.grid = []; this.share(); this.onChange(); this.onAbort(); }
   /** The course is built on this device: say so. The host's course is the one everybody flies. */
   gridReady(course: number[][]) { const m = this.players.get(this.me); if (m) m.ready = this.state.round; if (this.isHost) this.course = course; else this.courses.set(this.me, course); this.send({ k: 'rdy', r: this.state.round, c: course }); this.tryGo(); }
   private tryGo() {
-    if (!this.isHost || this.goAt || this.state.phase !== 'race') return; const late = now() > this.waitGo;
+    if (!this.isHost || this.goAt || this.state.phase !== 'race' || this.fight) return; const late = now() > this.waitGo;
     if (!this.course && (!this.racing || late || this.courses.has(this.me))) this.course = this.courses.get(this.me) ?? this.state.grid.map(id => this.courses.get(id)).find(Boolean) ?? null;      // a host who does not fly has no course: take a racer's
     if (!this.course) return;
     if (!this.course.length) { this.state.phase = 'lobby'; this.state.grid = []; this.note = 'No race course fits in this city. Pick another one.'; this.share(); this.onChange(); this.onAbort(); return; }
@@ -237,12 +243,10 @@ export class Party {
     }
     else if (d.k === 'fin' && d.r === this.state.round && num(d.t, 7200) && d.t > 0 && this.state.grid.includes(id)) { if (!this.results.has(id)) this.results.set(id, d.t); this.settle(); }
     else if (d.k === 'out' && d.r === this.state.round) this.drop(id);
+    else if (d.k === 'in') { if (this.fight && d.r === this.state.round) { if (!this.state.grid.includes(id)) this.state.grid.push(id); this.share(); this.onChange(); } else this.share(id); }
     else if (d.k === 'bump' && nums(d.v, 3, 40)) this.onBump(d.v, p);
     else if (d.k === 'spot' && typeof d.i === 'string' && /^[a-z0-9]{1,16}$/.test(d.i) && d.c === this.world() && !this.spots.has(d.i) && this.spots.size < 40) { this.spots.add(d.i); this.onSpot(d.i, p.name, d.o === true); }
     else if (d.k === 'tag' && d.r === this.state.round && this.goAt && num(d.n, 1e4) && d.n > this.tag.n && (id === this.tag.it || id === this.hostId) && typeof d.w === 'string' && this.players.has(d.w) && num(d.t, TAG_TIME + 5) && d.t >= this.tag.since - 1) this.tagged(d.w, d.t, d.n);
-    else if (d.k === 'shot' && this.playing('guns', id) && nums(d.p, 3, 5000) && nums(d.d, 3, 1.1) && typeof d.w === 'string') this.onShot(p, d.p, d.d, d.w);
-    else if (d.k === 'hit' && this.playing('guns', id) && this.racing) { const t = now(); if (t - (this.struck.get(id) ?? -1e9) < 120) return; this.struck.set(id, t); this.onHit(p); }      // nobody can shoot faster than the gun does
-    else if (d.k === 'down' && this.playing('guns', id) && typeof d.b === 'string') this.downed(id, d.b);
     else if (d.k === 'pts' && this.playing('park', id) && num(d.v, 1e6) && d.v > (this.scores.get(id) ?? 0)) this.scores.set(id, d.v);
     else if (d.k === 'ko') this.onKnockout(p);
     else if (d.k === 'say' && Number.isInteger(d.i)) { if (PHRASES[d.i as number]) this.line_(id, d.i as number, -1, -1); else if (d.i === -1 && DRONES[d.w as number] && DRONES[d.g as number]) this.line_(id, -1, d.w as number, d.g as number); }
@@ -270,7 +274,7 @@ export class Party {
 
   /* ---------- the race ---------- */
   private line() {
-    this.tag = { it: '', since: 0, n: 0, had: new Map() }; this.scores.clear(); this.fell.clear(); this.struck.clear(); this.goAt = 0; this.waitGo = now() + 20000; this.course = null; this.courses.clear(); this.away.clear(); this.results.clear(); this.progress.clear(); for (const p of this.players.values()) { p.pose = null; }
+    this.tag = { it: '', since: 0, n: 0, had: new Map() }; this.scores.clear(); this.goAt = 0; this.waitGo = now() + 20000; this.course = null; this.courses.clear(); this.away.clear(); this.results.clear(); this.progress.clear(); for (const p of this.players.values()) { p.pose = null; }
     this.onChange(); if (this.racing) this.onGrid(Math.max(0, this.state.grid.indexOf(this.me)));
   }
   /* ---------- tag ---------- */
@@ -279,16 +283,8 @@ export class Party {
   passTag(to: string, t: number) { const n = this.tag.n + 1; this.send({ k: 'tag', r: this.state.round, n, w: to, t: +t.toFixed(2) }); this.tagged(to, t, n); }
   /** Seconds this pilot has been "it". */
   tagTime(id: string, at: number) { const T = this.tag; return (T.had.get(id) ?? 0) + (T.it === id ? Math.max(0, at - T.since) : 0); }
-  /* ---------- shooting, and the park ---------- */
+  /* ---------- the park ---------- */
   private playing(g: Game, id: string) { return this.state.game === g && this.state.phase === 'race' && !!this.goAt && this.state.grid.includes(id); }
-  shot(p: number[], d: number[], to: string) { this.send({ k: 'shot', p: p.map(v => +v.toFixed(2)), d: d.map(v => +v.toFixed(3)), w: to }); }
-  /** Your bolt reached them. Their own device decides what it does to them. */ strike(to: string) { this.send({ k: 'hit' }, to); }
-  /** You are out, and who did it: only you say so, so the points are the same everywhere. */
-  down(by: string) { this.send({ k: 'down', b: by }); this.downed(this.me, by); }
-  private downed(who: string, by: string) {
-    const a = this.players.get(who), b = this.players.get(by), t = now(); if (!a || !b || who === by || !this.state.grid.includes(by) || t - (this.fell.get(who) ?? -1e9) < 900) return;
-    this.fell.set(who, t); this.scores.set(by, (this.scores.get(by) ?? 0) + 1); this.onDown(a, b);
-  }
   points(v: number) { if (v <= (this.scores.get(this.me) ?? 0)) return; this.scores.set(this.me, v); this.send({ k: 'pts', v }); }
   /** Best first. */
   ranking() { return [...this.players.values()].filter(p => this.results.has(p.id) || this.state.grid.includes(p.id)).map(p => ({ id: p.id, name: p.name, n: this.scores.get(p.id) ?? 0 })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1)); }
@@ -318,7 +314,7 @@ export class Party {
       if (this.rank >= BACK && this.players.size > 1 && now() - this.since > (this.owed ? 3000 : 7000)) { this.rank = this.players.get(this.me)!.rank = this.owed ? 0 : 1; this.hello(); }      // nobody hosts this room: you do
       if (this.rank < BACK) this.owed = false; if (++this.beat % 3 === 0) this.share();      // again now and then: somebody may have missed a change of host
       else if (this.rank >= NEW && this.players.size < 2 && !this.met && recentOf(this.code) && now() - this.since > 12000) { this.rank = this.players.get(this.me)!.rank = 10 + (Date.now() - Date.UTC(2026, 0, 1)) / 6e6; this.hello(); }      // first one back in an old room: the later ones come to your city. Earlier = lower, and the one who made it (0) stays first
-    } else if (this.state.phase === 'race' && !this.goAt) this.send({ k: 'when', r: this.state.round }, this.hostId);
+    } else if (this.state.phase === 'race' && !this.goAt && !this.fight) this.send({ k: 'when', r: this.state.round }, this.hostId);
     this.remember(this.owed || this.isHost && this.rank < BACK);
     if (this.isHost && this.state.game === 'tag' && this.state.phase === 'race' && (this.clock() ?? -1) > 0 && !(this.players.has(this.tag.it) && this.state.grid.includes(this.tag.it))) { const g = this.state.grid.filter(id => this.players.has(id)); if (g.length) this.passTag(g[Math.floor(Math.random() * g.length)], this.clock()!); }      // "it" has left
     this.tryGo(); this.settle(); if (!this.isHost) this.sync();

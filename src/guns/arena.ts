@@ -10,7 +10,7 @@ interface Solid { x: number; y: number; z: number; hx: number; hy: number; hz: n
 export interface Ray { t: number; n: THREE.Vector3 }
 const L = 12, H = 2.7, W = 2.6;
 const PAINT = [0x8e3b2c, 0x27405f, 0x2d6b6b, 0xb6812f, 0x8d9396, 0xcfc6b2, 0x49603f, 0xa8552f];
-const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const V = THREE.Vector3;
 
 function canvas(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, srgb = true) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
@@ -36,11 +36,12 @@ export class Arena {
   group = new THREE.Group(); sun = new THREE.DirectionalLight(0xffe2b8, 3.4); env: THREE.Texture; solids: Solid[] = [];
   spawns: THREE.Vector3[] = [];
   private boxes: { p: number[]; s: number[]; yaw: number }[] = []; private tint: THREE.Color[] = []; private steel: THREE.BufferGeometry[] = []; private sheet: THREE.BufferGeometry[] = []; private wall: THREE.ShaderMaterial;
+  private sky: Sky; /** Closing: what the scene itself does not hold. */ drop() { this.sky.free(); this.sun.shadow.map?.dispose(); }
   private nodes: THREE.Vector3[] = []; private links: number[][] = [];
 
   constructor(renderer: THREE.WebGLRenderer, lite: boolean) {
-    const G = this.group, sunDir = new V(-0.62, 0.5, 0.6).normalize();
-    const sky = new Sky(renderer, lite); this.env = sky.bake({ sun: sunDir, top: new THREE.Color(0.13, 0.3, 0.62), hor: new THREE.Color(0.9, 0.7, 0.52), day: 1, dusk: 0.45, cloud: 0.42, seed: 4.2 }); sky.mesh.scale.setScalar(0.25); G.add(sky.mesh);
+    seed = 7; const G = this.group, sunDir = new V(-0.62, 0.5, 0.6).normalize();
+    const sky = this.sky = new Sky(renderer, lite); this.env = sky.bake({ sun: sunDir, top: new THREE.Color(0.13, 0.3, 0.62), hor: new THREE.Color(0.9, 0.7, 0.52), day: 1, dusk: 0.45, cloud: 0.42, seed: 4.2 }); sky.mesh.scale.setScalar(0.25); G.add(sky.mesh);
     this.sun.position.copy(sunDir).multiplyScalar(120); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.setScalar(lite ? 2048 : 4096); Object.assign(s.camera, { left: -82, right: 82, top: 62, bottom: -62, near: 20, far: 240 }); s.bias = -0.0004; s.normalBias = 0.06; G.add(this.sun, this.sun.target, new THREE.HemisphereLight(0xa9c6ea, 0x4a3b2c, 0.75));
     this.build(); this.dress(lite);
     // the edge: you only see it when you are close

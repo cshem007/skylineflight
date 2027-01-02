@@ -28,7 +28,7 @@ const a = new V(), b = new V(), c = new V(), d = new V(), e = new V(), q = new T
 export class Fighter {
   pos = new V(); vel = new V(); yaw = 0; pitch = 0; hp = FULL; alive = false; /** Until you are back. */ out = 0; /** Nobody can hurt you yet. */ safe = 0; rockets = 1; /** Seconds of Overdrive left. */ over = 0; kills = 0; deaths = 0; streak = 0; best = 0; shots = 0; hits = 0; dashWait = 0; dashing = 0; bloom = 0;
   wish = wish(); /** In a headset the gun is in your hand. */ hand: THREE.Vector3 | null = null; body: Body; killer: Fighter | null = null; private cool = 0; private side = 0; private spin = 0; private dashDir = new V(); private tilt = new V(); private puff = 0; private rWait = 0; private kick = 0; private flash = 0;
-  /** Flown on another device. */ remote = false; /** Goes up with every new start, so that old news about the last life is ignored. */ life = 0; /** The latest news from that device. */ net = { p: new V(), v: new V(), at: new V(), age: 9, lat: 0, fire: false, dash: false }; /** How much damage the boss still believes: refills as fast as a gun can shoot. */ credit = 0;
+  /** An empty spare seat: not in the fight at all. */ off = false; /** Flown on another device. */ remote = false; /** Goes up with every new start, so that old news about the last life is ignored. */ life = 0; /** The latest news from that device. */ net = { p: new V(), v: new V(), at: new V(), age: 9, lat: 0, fire: false, dash: false }; /** How much damage the boss still believes: refills as fast as a gun can shoot. */ credit = 0;
   constructor(public id: number, public name: string, public color: string, look: number, public human: boolean, env: THREE.Texture) { this.body = buildBody(look, color, env); }
   /** Which way the drone points. */
   dir(out: THREE.Vector3) { return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
@@ -72,7 +72,7 @@ export class Game {
   }
   add(f: Fighter) { this.fighters.push(f); this.group.add(f.body.root); f.body.root.visible = false; }
   private clear() { this.time = TIME; this.wait = 3.2; this.done = false; this.winner = null; for (const r of this.rockets) { r.mesh.visible = false; this.pool.push(r.mesh); } this.rockets = []; for (const p of this.picks) p.wait = p.kind === 'over' ? 20 : 0; for (const f of this.fighters) { f.kills = f.deaths = f.best = f.shots = f.hits = 0; f.alive = false; f.body.root.visible = false; f.rockets = 1; } }
-  reset() { this.clear(); this.round++; for (const f of this.fighters) { f.life = this.round * 1000; f.spawn(this.place(f)); } this.tell?.([OP.match, this.round, ...this.fighters.flatMap(f => xyz(f.pos))]); }
+  reset() { this.clear(); this.round++; for (const f of this.fighters) { f.life = this.round * 1000; if (!f.off) f.spawn(this.place(f)); } this.tell?.([OP.match, this.round, ...this.fighters.flatMap(f => xyz(f.pos))]); }
   /** Which match this is, counted by the boss. */ round = 0;
   /** You come into a fight that is already on: empty, until the boss says what is where. */
   enter() { this.clear(); this.wait = 0; this.round = -1; }
@@ -83,7 +83,7 @@ export class Game {
   /** News from another device. link.ts has checked that the sender may say this, and that all of it is numbers. */
   hear(m: number[]) {
     const F = this.fighters, x = F[m[1]], y = F[m[2]];
-    if (m[0] === OP.match && m.length === 2 + F.length * 3) { this.clear(); this.round = m[1]; F.forEach((f, i) => { f.life = this.round * 1000; f.spawn(c.set(m[2 + i * 3], m[3 + i * 3], m[4 + i * 3])); }); this.ears.match(); }
+    if (m[0] === OP.match && m.length === 2 + F.length * 3) { this.clear(); this.round = m[1]; F.forEach((f, i) => { f.life = this.round * 1000; if (!f.off) f.spawn(c.set(m[2 + i * 3], m[3 + i * 3], m[4 + i * 3])); }); this.ears.match(); }
     else if (m[0] === OP.world && m.length === 5 + F.length * 5 + this.picks.length) {
       if (this.round !== m[1]) { this.round = m[1]; for (const f of F) f.alive = false; } if (Math.abs(this.time - m[2]) > 0.4) this.time = clamp(m[2], 0, TIME); if (Math.abs(this.wait - m[3]) > 0.4) this.wait = Math.min(4, m[3]);
       F.forEach((f, i) => { const [hp, alive, life, kills, deaths] = m.slice(5 + i * 5, 10 + i * 5); f.hp = clamp(hp, 0, FULL); f.kills = kills; f.deaths = deaths; if (alive && !f.alive && f.remote && f.net.age < 1) { f.life = life; f.spawn(c.copy(f.net.p)); } else if (!alive && f.alive) { f.alive = false; f.body.root.visible = false; } }); this.picks.forEach((p, i) => { p.wait = m[5 + F.length * 5 + i]; }); if (m[4] && !this.done) this.finish();
@@ -98,12 +98,12 @@ export class Game {
   }
   /** A free corner: far from everybody, best out of sight. */
   private place(me: Fighter) { let best = this.A.spawns[0], top = -1e9; for (const s of this.A.spawns) { let k = Math.random() * 9; for (const o of this.fighters) { if (o === me || !o.alive) continue; const l = o.pos.distanceTo(s); k += Math.min(0, l - 42) * 2 - (l < 60 && this.A.sees(o.pos, s) ? 14 : 0); } if (k > top) { top = k; best = s; } } return best; }
-  rank() { return [...this.fighters].sort((x, y) => y.kills - x.kills || x.deaths - y.deaths || x.id - y.id); }
+  rank() { return this.fighters.filter(f => !f.off).sort((x, y) => y.kills - x.kills || x.deaths - y.deaths || x.id - y.id); }
 
   update(dt: number) {
     if (this.wait > 0) { this.wait -= dt; for (const f of this.fighters) { f.wish.move.set(0, 0, 0); f.wish.fire = f.wish.rocket = f.wish.dash = false; f.safe = 1.6; } } else if (!this.done) { this.time -= dt; if (this.time <= 0) { this.time = 0; if (this.boss) this.finish(); } }
     for (const f of this.fighters) {
-      f.credit = Math.min(120, f.credit + 200 * dt); if (!f.alive) { f.net.age += dt; if ((f.out -= dt) <= 0 && !this.done && this.boss) { f.life++; f.spawn(this.place(f)); this.tell?.([OP.spawn, f.id, f.life, ...xyz(f.pos)]); this.ears.back(f); } continue; }
+      if (f.off) continue; f.credit = Math.min(120, f.credit + 200 * dt); if (!f.alive) { f.net.age += dt; if ((f.out -= dt) <= 0 && !this.done && this.boss) { f.life++; f.spawn(this.place(f)); this.tell?.([OP.spawn, f.id, f.life, ...xyz(f.pos)]); this.ears.back(f); } continue; }
       if (f.remote) f.follow(dt, this.A, this.fx, this.ears); else f.fly(dt, this.A, this.fx, this.ears, f.human ? 1 : this.slow); if (this.done) { f.wish.fire = false; continue; }
       if (f.wish.fire) { f.safe = Math.min(f.safe, 0); if (f.ready()) this.shoot(f); } if (!f.remote && f.wish.rocket && f.rocketReady()) this.launch(f);
     }

@@ -37,10 +37,20 @@ export const CAPITALS: CapitalInfo[] = [
   { id: 'buenosaires', name: 'Buenos Aires', country: 'Argentina', note: 'Obelisk, Avenida 9 de Julio, Plaza de Mayo', look: L('#e2d9c6 #d6cbb4 #ebe5d8 #cfc0a4 #c9c6bd #dccdb0', '#a9a59b #b8b0a0 #8f8d88 #a8674e #c4bcab', '#b1aa9c', '#6c8a48', '#505154', 0x6a6248, '#8a9462', 0.35, 0.08) }
 ];
 export const capitalInfo = (id: string | null | undefined) => CAPITALS.find(c => c.id === id) ?? null;
-const KEY = 'skyline.capital';
-/** The chosen city: #city=paris in the link wins, then the last choice. Empty = Meridian. */
-export function chosenCapital(): CapitalInfo | null { const m = /[#&]city=([a-z]+)/.exec(location.hash); if (m) setCapital(capitalInfo(m[1])?.id ?? ''); try { return capitalInfo(localStorage.getItem(KEY)); } catch { return m ? capitalInfo(m[1]) : null; } }
-export function setCapital(id: string) { if (location.hash.includes('city=')) history.replaceState(null, '', location.pathname + location.search); try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch { /* private window */ } }
+/** Where everybody starts who has not picked a city yet. */
+export const MAIN_CITY = 'paris';
+const KEY = 'skyline.capital', VISIT = 'skyline.visit', tidy = () => { if (location.hash.includes('city=')) history.replaceState(null, '', location.pathname + location.search); };
+/** null = Meridian. First #city=paris in the link, then the city you are visiting (a friend's room, today's drill), then the one you picked. small = this device ran out of memory lately: then the lightest city, unless you picked one. */
+export function chosenCapital(small = false): CapitalInfo | null {
+  const m = /[#&]city=([a-z]+)/.exec(location.hash)?.[1] ?? '', linked = m === 'meridian' || capitalInfo(m) ? m : '', spare = small ? 'meridian' : MAIN_CITY; if (linked) visitCapital(linked);
+  try { return capitalInfo(linked || (sessionStorage.getItem(VISIT) ?? localStorage.getItem(KEY) ?? spare)); } catch { return capitalInfo(linked || spare); }
+}
+/** Your own choice. '' or 'meridian' = Meridian. */
+export function setCapital(id: string) { tidy(); try { localStorage.setItem(KEY, id || 'meridian'); sessionStorage.removeItem(VISIT); } catch { /* private window */ } }
+/** Only for now, in this tab: next time you are back in your own city. */
+export function visitCapital(id: string) { tidy(); try { sessionStorage.setItem(VISIT, id || 'meridian'); } catch { /* private window */ } }
+/** The city did not load: the built-in one always does. Through the link, so that it also works without storage. */
+export function fallBack() { visitCapital(''); history.replaceState(null, '', `${location.pathname}${location.search}#city=meridian`); location.reload(); }
 
 interface Head { id: string; name: string; lat: number; lon: number; elev: number; tn: number; step: number; near: number; far: number; sections: Record<string, number>; counts: Record<string, number>; heights: Record<string, number> }
 export interface CityData { head: Head; info: CapitalInfo; s: Record<string, Int16Array> }
