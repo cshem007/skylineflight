@@ -6,6 +6,7 @@ import type { Flyby, MotorSound } from '../audio';
 import { GateRun, fmt, type MissionEnv, type Objective } from '../missions';
 import { buildDrone } from '../fleet';
 import { freeModel, setReflections, spinProps, type DroneModel } from '../models';
+import { nameTag } from './nametag';
 import { PH, type Party, type Player, type Pose } from './party';
 
 const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -67,12 +68,6 @@ export class RaceRun extends GateRun {
   }
 }
 
-/** A name that floats over a drone. */
-export function nameTag(name: string, color: string) {
-  const c = document.createElement('canvas'); c.width = 384; c.height = 96; const g = c.getContext('2d')!; g.font = '700 44px "Space Grotesk", system-ui, sans-serif'; g.textAlign = 'center'; const w = Math.min(372, g.measureText(name).width + 48);
-  g.fillStyle = 'rgba(4,10,16,.8)'; g.beginPath(); g.roundRect(192 - w / 2, 4, w, 62, 16); g.fill(); g.strokeStyle = g.fillStyle = color; g.lineWidth = 4; g.stroke(); g.beginPath(); g.moveTo(176, 70); g.lineTo(208, 70); g.lineTo(192, 92); g.fill(); g.fillStyle = '#fff'; g.fillText(name, 192, 51, 350);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, toneMapped: false })); tag.center.set(0.5, 0); tag.renderOrder = 11; tag.visible = false; return tag;
-}
 interface Rival { mesh: DroneModel; tag: THREE.Sprite; drone: number; name: string; color: string; pos: THREE.Vector3; err: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; last: Pose | null; cool: number; ph: number; hum: Flyby | null }
 export interface Hit { who: Player; dv: THREE.Vector3; hard: boolean }
 
@@ -89,7 +84,7 @@ export class Rivals {
   /** Move the others, send your own place. */
   update(dt: number, fm: FlightModel, next: number, paused: boolean, done: boolean, cam: THREE.Camera, ear: THREE.Vector3, /** flying around together, no race */ roam = false) {
     const now = performance.now(), P = this.party;
-    if (now - this.sent > 48) { this.sent = now; P.sendPose({ p: fm.pos.toArray(), q: fm.quat.toArray(), v: fm.phase === 'crashed' || paused ? [0, 0, 0] : fm.vel.toArray(), next, ph: this.myPhase(fm, paused, done), thr: fm.throttleOut }); const m = P.players.get(P.me); if (m) m.pose = { at: now, p: [], q: [], v: [], next, ph: 0, thr: 0 }; }
+    if (now - this.sent > 48) { this.sent = now; P.sendPose({ p: fm.pos.toArray(), q: fm.quat.toArray(), v: fm.phase === 'crashed' || paused ? [0, 0, 0] : fm.vel.toArray(), next, ph: this.myPhase(fm, paused, done), thr: fm.throttleOut }); const m = P.players.get(P.me); if (m) m.pose = { at: now, p: [], q: [], v: [], next, ph: 0, thr: 0, x: 0 }; }
     const here = (id: string) => roam ? !(P.state.phase === 'race' && P.state.grid.includes(id)) : P.state.grid.includes(id);
     for (const [id, r] of this.all) if (!P.players.has(id) || (roam ? !here(id) : !P.state.grid.includes(id) && !P.results.has(id))) { this.free(r); this.all.delete(id); }
     for (const pl of P.players.values()) {

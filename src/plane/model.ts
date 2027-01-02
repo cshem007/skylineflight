@@ -44,7 +44,7 @@ export function canvasTex(w: number, h: number, f: (g: CanvasRenderingContext2D)
 export const grain = (base: [number, number, number], amt: number) => (g: CanvasRenderingContext2D) => { const im = g.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const n = (Math.random() - 0.5) * amt; im.data.set([base[0] + n, base[1] + n, base[2] + n, 255], i * 4); } g.putImageData(im, 0, 0); };
 
 export interface Skylark {
-  /** What each hand holds (the yoke is anything you steer with). Left out: yoke left, power right. */ holds?: { left: ControlId; right: ControlId }; /** A stick that leans instead of a wheel that turns. */ stick?: boolean; /** The power lever goes up instead of forward. */ lift?: boolean; alerts?: string[]; /** Things that stay behind in the world, such as smoke. */ world?: THREE.Object3D[]; /** Somebody in the second seat. */ guest?: THREE.Object3D;
+  /** What each hand holds (the yoke is anything you steer with). Left out: yoke left, power right. */ holds?: { left: ControlId; right: ControlId }; /** A stick that leans instead of a wheel that turns. */ stick?: boolean; /** The power lever goes up instead of forward. */ lift?: boolean; alerts?: string[]; /** Things that stay behind in the world, such as smoke. */ world?: THREE.Object3D[]; /** Somebody in the second seat. */ guest?: THREE.Object3D; /** For the copy your friends see: what spins, and the flame. */ parts?: { spin?: THREE.Object3D; fire?: THREE.Object3D };
   /** Seen from outside: somebody sits in the left seat and the windows reflect. */
   outside(v: boolean): void;
   root: THREE.Group; day: { k: number }; panel: { light(k: number): void }; controls: Control[]; /** Where the pilot's eyes are, and the middle of the yoke. */ eye: THREE.Vector3; wheel: { x: number; y: number }; screen: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture }; coach: { cv: HTMLCanvasElement; tex: THREE.CanvasTexture; mesh: THREE.Mesh };
@@ -52,9 +52,9 @@ export interface Skylark {
   update(a: Airplane, dt: number, env: { qnh: number; bug: number }): void;
 }
 
-export function buildSkylark(): Skylark {
+export function buildSkylark(lite = false): Skylark {
   const root = new THREE.Group(), parts = new Map<THREE.Material, THREE.BufferGeometry[]>(), std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
-  const paint = std({ roughness: 0.32, metalness: 0.05, side: THREE.DoubleSide, map: canvasTex(2048, 1024, g => { g.scale(2, 2);      // livery: white over deep blue, orange line
+  const paint = std({ roughness: 0.32, metalness: 0.05, side: THREE.DoubleSide, map: canvasTex(lite ? 1024 : 2048, lite ? 512 : 1024, g => { if (!lite) g.scale(2, 2);      // livery: white over deep blue, orange line
     g.fillStyle = '#f3f4f2'; g.fillRect(0, 0, 1024, 512); g.fillStyle = '#17375f'; g.beginPath(); g.moveTo(0, 300); g.bezierCurveTo(260, 330, 520, 330, 1024, 150); g.lineTo(1024, 230); g.bezierCurveTo(620, 400, 400, 420, 330, 512); g.lineTo(0, 512); g.fill(); g.strokeStyle = '#f08a24'; g.lineWidth = 9; g.beginPath(); g.moveTo(0, 284); g.bezierCurveTo(260, 314, 520, 314, 1024, 134); g.stroke();
     // sheet metal: panel joints with rivets, door, cooling slots, oil door, soot behind the exhaust
     const X = (z: number) => (z + 2.3) / 8.6 * 1024, Y = (y: number) => (1 - (y + 0.7) / 1.7) * 512, dots = (x0: number, y0: number, x1: number, y1: number) => { const n = Math.floor(Math.hypot(x1 - x0, y1 - y0) / 5); g.fillStyle = 'rgba(20,28,40,.22)'; for (let i = 0; i <= n; i++) { g.beginPath(); g.arc(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 0.55, 0, 7); g.fill(); } }, joint = (z: number) => { g.strokeStyle = 'rgba(20,28,40,.3)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(X(z), 0); g.lineTo(X(z), 512); g.stroke(); dots(X(z) + 3, 0, X(z) + 3, 512); dots(X(z) - 3, 0, X(z) - 3, 512); };
@@ -122,7 +122,7 @@ export function buildSkylark(): Skylark {
   const PZ = -0.6, TOP = 0.335, cab = new THREE.Group(); root.add(cab);
   add(dark, box(1.0, 0.46, 0.05, 0, TOP - 0.23, PZ - 0.031), soft(0.2, 0.4, 0.4, 0.03, 0, -0.3, -0.42), box(1.0, 0.012, 0.42, 0, TOP - 0.03, PZ - 0.2, -0.13)); { const gs = soft(1.02, 0.03, 0.12, 0.014, 0, TOP + 0.006, PZ + 0.0); add(black, gs); }
   const ix = -0.27, iy = 0.185, inst = buildInstruments(); inst.group.position.set(ix, iy, PZ); cab.add(inst.group);
-  const pm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: canvasTex(3000, 1380, g => {                          // panel face: 3 px = 1 mm
+  const pm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: canvasTex(lite ? 2000 : 3000, lite ? 920 : 1380, g => { if (lite) g.scale(2 / 3, 2 / 3);                          // panel face: 3 px = 1 mm
     g.fillStyle = '#585e65'; g.fillRect(0, 0, 3000, 1380); for (let i = 0; i < 26000; i++) { g.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,.03)' : 'rgba(0,0,0,.06)'; g.fillRect(Math.random() * 3000, Math.random() * 1380, 3, 3); }
     const X = (x: number) => 1500 + x * 3000, Y = (y: number) => (TOP - y) * 3000, t = (s: string, x: number, y: number, z = 20, c = '#e4e8ea', al: CanvasTextAlign = 'center') => { g.fillStyle = c; g.font = `600 ${z}px ${FONT}`; g.textAlign = al; g.fillText(s, X(x), Y(y)); };
     g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3; for (const [a, b, w, h] of [[-0.495, 0.315, 0.525, 0.27], [0.035, 0.315, 0.2, 0.27], [0.24, 0.315, 0.25, 0.27], [-0.495, 0.035, 0.985, 0.13]]) g.strokeRect(X(a), Y(b), w * 3000, h * 3000);

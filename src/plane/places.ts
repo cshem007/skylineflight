@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { van } from '../cars';
 import { dressed, folkMaterial, person } from '../kit';
+import type { CraftId } from './craft';
 import { canvasTex } from './model';
 import { CITY, FIELD, landAt, type Scenery } from './scenery';
 
 // Places made for the lessons: helicopter pads, a deck on a city roof, a mountain ledge with somebody waiting, rings in the air.
 export interface Spot { x: number; z: number; /** Height of the surface. */ y: number; r: number; name: string }
+/** n rings at R metres from the middle of the city, in a zigzag, hs metres above what is below. */
+const CIRCUIT: Record<CraftId, { n: number; R: number; zig: number; r: number; hs: number[]; /** how much of the way around */ arc?: number }> = { viper: { n: 12, R: 3700, zig: 420, r: 62, hs: [150, 260, 130, 340, 200, 120] }, sky: { n: 10, R: 1950, zig: 90, r: 50, hs: [110, 150, 100, 170, 130] }, heli: { n: 8, R: 1500, zig: 80, arc: 0.74, r: 35, hs: [70, 110, 60, 120, 90] }, jet: { n: 6, R: 6500, zig: 40, r: 160, arc: 0.62, hs: [330, 420, 300, 450, 380] } };
 const FONT = '"Space Grotesk", system-ui, sans-serif';
 
 export class Places {
   base: Spot = { x: 52, z: 0, y: FIELD + 0.06, r: 10, name: 'the pad' }; second: Spot = { x: 52, z: -130, y: FIELD + 0.06, r: 10, name: 'the second pad' }; roof!: Spot; peak!: Spot; camp!: Spot;
-  rings: { p: THREE.Vector3; n: THREE.Vector3; r: number }[] = []; private ringM: THREE.Mesh[] = []; private beam: THREE.Mesh; private beamM: THREE.MeshBasicMaterial; who: THREE.InstancedMesh | null = null; private sm: THREE.Points | null = null; private smT = 0; private extra = new THREE.Group();
+  rings: { p: THREE.Vector3; n: THREE.Vector3; r: number }[] = []; private ringM: THREE.Mesh[] = []; private ringKey = ''; private beam: THREE.Mesh; private beamM: THREE.MeshBasicMaterial; who: THREE.InstancedMesh | null = null; private sm: THREE.Points | null = null; private smT = 0; private extra = new THREE.Group();
   constructor(private S: Scenery, private lite: boolean) {
     const t = canvasTex(64, 128, g => { const q = g.createLinearGradient(0, 128, 0, 0); q.addColorStop(0, 'rgba(255,255,255,.85)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 128); }); this.beamM = new THREE.MeshBasicMaterial({ map: t, color: 0xffb020, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }); this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0), this.beamM); this.beam.visible = false; this.beam.renderOrder = 6; S.scene.add(this.beam, this.extra);
   }
@@ -48,13 +51,20 @@ export class Places {
     return [{ x: px, z: pz, y: top(px, pz, 11) + 0.4, r: 11, name: 'the mountain' }, { x: cx, z: cz, y: top(cx, cz, 11) + 0.3, r: 11, name: 'the camp' }];
   }
 
-  /* ---------- for the fighter ---------- */
-  ringsOn(on: boolean) {
-    if (on && !this.rings.length) {
-      const n = 12, pts: THREE.Vector3[] = []; for (let i = 0; i < n; i++) { const a = Math.PI * 0.72 - i / n * 6.283 * 0.93, r = 3700 + (i % 2 ? 420 : -420), x = CITY.x + Math.cos(a) * r, z = CITY.z + Math.sin(a) * r; let h = 0; for (let k = 0; k < 9; k++) h = Math.max(h, this.S.solidAt(x + (k % 3 - 1) * 90, z + (Math.floor(k / 3) - 1) * 90)); pts.push(new THREE.Vector3(x, h + [150, 260, 130, 340, 200, 120][i % 6], z)); }
-      pts.forEach((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], q = b.clone().sub(a).normalize(); this.rings.push({ p, n: q, r: 62 }); const m = new THREE.Mesh(new THREE.TorusGeometry(62, 3.4, 10, 56), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.9, toneMapped: false, fog: false })); m.position.copy(p); m.lookAt(p.clone().add(q)); this.S.scene.add(m); this.ringM.push(m); });
-    }
-    for (const m of this.ringM) m.visible = on;
+  /* ---------- rings ---------- */
+  ringsOn(on: boolean) { this.setRings(on ? this.circuit('viper') : null); }
+  private plans = new Map<CraftId, number[][]>();
+  /** Rings around the city for this aircraft, as wide apart as it needs to turn. Rows of place, direction and radius: that is also how a friend's device gets them. */
+  circuit(c: CraftId): number[][] {
+    const had = this.plans.get(c); if (had) return had; const { n, R, zig, r, hs, arc = 0.93 } = CIRCUIT[c], pts: THREE.Vector3[] = [], S = this.S, flat = (i: number) => { const a = Math.PI * 0.72 - i / n * 6.283 * arc, d = R + (i % 2 ? zig : -zig); return [CITY.x + Math.cos(a) * d, CITY.z + Math.sin(a) * d]; };
+    for (let i = 0; i < n; i++) { const [x, z] = flat(i); let h = 0; for (let k = 0; k < 9; k++) h = Math.max(h, S.solidAt(x + (k % 3 - 1) * 90, z + (Math.floor(k / 3) - 1) * 90)); if (c !== 'viper') for (const s of [-1, 1]) { const [u, v] = flat(i + s); for (let k = 1; k < 24; k++) h = Math.max(h, S.solidAt(x + (u - x) * k / 46, z + (v - z) * k / 46)); } pts.push(new THREE.Vector3(x, h + hs[i % hs.length], z)); }
+    const rows = pts.map((p, i) => { const q = pts[Math.min(n - 1, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize(); return [p.x, p.y, p.z, q.x, q.y, q.z, r].map(v => +v.toFixed(3)); }); this.plans.set(c, rows); return rows;
+  }
+  setRings(rows: number[][] | null) {
+    const key = rows ? rows.join() : ''; if (key !== this.ringKey && rows) {
+      this.ringKey = key; for (const m of this.ringM) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); } this.ringM = []; this.rings = rows.map(g => ({ p: new THREE.Vector3(g[0], g[1], g[2]), n: new THREE.Vector3(g[3], g[4], g[5]).normalize(), r: g[6] }));
+      for (const { p, n, r } of this.rings) { const m = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.055, 10, 56), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.9, toneMapped: false, fog: false })); m.position.copy(p); m.lookAt(p.clone().add(n)); this.S.scene.add(m); this.ringM.push(m); }
+    } for (const m of this.ringM) m.visible = !!rows;
   }
   /** Colours: next one bright, the one after it white, done ones gone. */
   ringAt(i: number, t: number) { this.ringM.forEach((m, k) => { const q = m.material as THREE.MeshBasicMaterial; m.visible = k >= i; q.color.setHex(k === i ? 0xffb020 : 0xffffff); q.opacity = k === i ? 0.8 + Math.sin(t * 7) * 0.2 : k === i + 1 ? 0.5 : 0.16; }); }

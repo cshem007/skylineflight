@@ -64,6 +64,7 @@ export interface FighterInput { el: number; ai: number; ru: number; brake: numbe
 const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
 /** Stick to g and roll rate. Easy adds: wings level by themselves from a small bank, a turn that keeps its height, and help with the landing. Everything but "With pedals" has the automatic ground rescue that real ones have. */
 export class FighterFly {
+  /** A contest: you land it yourself. */ solo = false;
   save = false; /** Seconds the ground rescue has worked in this flight. */ saves = 0; level = false; land = false; ready = false; private path = 0; private hdg = 0; private air = false; private kt0 = 0; private acc = 0; private armed = false; private alt = NaN;
   reset(a: Fighter) { const v = a.vel.length(); this.path = v > 20 ? Math.asin(clamp(a.vel.y / v, -1, 1)) : 0; this.hdg = a.euler.hdg; this.air = v > 20; this.save = this.level = this.land = this.ready = false; this.saves = 0; this.armed = v > 20; this.kt0 = v / KT; this.acc = 0; this.alt = NaN; }
   /** Would a hard pull from here, started in half a second, still clear the ground? */
@@ -99,7 +100,7 @@ export class FighterFly {
     if (a.dead && calm && h > 25) { this.path = clamp(this.path + clamp((kt - FV.glide) * 0.0016 + this.acc * 0.02, -0.06, 0.05) * dt, -0.35, 0.02); }      /* no engine: trade height for 210 knots */
     // ---- landing ----
     const d = (a.pos.z - dir * (half - 300)) * dir, x = a.pos.x, trk = Math.atan2(a.vel.x * dir, -a.vel.z * dir), over = Math.abs(x) < 45 && Math.abs(a.pos.z) < half + 80; this.armed ||= d > 1200 || a.dead;
-    this.ready = easy && this.armed && d > -900 && d < 13000 && h < Math.max(20, d * (a.dead ? 0.24 : 0.0524) + (this.land ? 450 : 320)) && Math.abs(x) < 140 + Math.max(0, d) * 0.25 && Math.abs(trk) < 0.95; this.land = this.ready && a.gearDown && (a.dead || c.throttle < 0.85 || this.land && p.idle > 0.6);
+    this.ready = easy && !this.solo && this.armed && d > -900 && d < 13000 && h < Math.max(20, d * (a.dead ? 0.24 : 0.0524) + (this.land ? 450 : 320)) && Math.abs(x) < 140 + Math.max(0, d) * 0.25 && Math.abs(trk) < 0.95; this.land = this.ready && a.gearDown && (a.dead || c.throttle < 0.85 || this.land && p.idle > 0.6);
     if (this.land) {
       const vt = FV.app + (d > 6000 ? 30 : 0); if (!a.dead && p.idle > 1) { const want = h < 4 && over ? 0 : clamp(0.42 + (vt - kt) * 0.02 - this.acc * 0.11, 0.02, 0.9); c.throttle += clamp(want - c.throttle, -0.5 * dt, 0.5 * dt); if (kt > vt + 25) c.brake = Math.max(c.brake, 1); }
       if (calm) { if (h < Math.max(9, -a.vel.y * 2.6) && over) this.flare(a, V, h); else { const want = Math.max(0, d) * 0.0524 + 1, g = a.dead ? clamp(-(h - 12) / Math.max(250, d + 250), -0.28, kt < FV.glide - 25 ? -0.09 : -0.03) : -0.0524 + clamp((want - h) * 0.0012, -0.05, 0.05); if (a.dead && d > 2500 && h < d * 0.15) return; this.path += clamp(g - this.path, -dt * 0.05, dt * 0.05); } }

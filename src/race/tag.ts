@@ -9,7 +9,8 @@ import { buildDrone } from '../fleet';
 import { freeModel, setReflections, spinProps, type DroneModel } from '../models';
 import { Mission, type MissionEnv, type Objective } from '../missions';
 import { PH, TAG_TIME, type Party } from './party';
-import { RaceRun, gridSpot, nameTag, type Rivals } from './race';
+import { RaceRun, gridSpot, type Rivals } from './race';
+import { nameTag } from './nametag';
 
 // Tag. One drone is "it"; get close to somebody and they are. Three minutes, and whoever was "it" the shortest wins.
 // Everybody flies at the same speed and "it" is a little faster, inside a circle around the start that closes in three steps, so it works in any city and gets tighter towards the end.

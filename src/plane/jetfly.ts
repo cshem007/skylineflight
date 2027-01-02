@@ -8,6 +8,7 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), 
 export interface JetInput { el: number; ai: number; ru: number; brake: number; help: 'easy' | 'real' | 'pedals'; /** seconds since the power lever was touched */ idle: number; landed: boolean }
 
 export class JetFly {
+  /** A contest: you land it yourself. */ solo = false;
   path = 0; hdg = 0; land = false; /** The runway is within reach of the landing help: only the power lever is in the way. */ ready = false; private armed = false; private i = 0; private al = 0; private air = false; private kt0 = 0; private acc = 0; private base = NaN; private lat = 0;
   reset(a: Jet) { const v = a.vel.length(), fly = v > 20;      /* not a.ias: that one is only right after the first step */ this.path = !fly ? 0 : a.vel.y / Math.max(1, a.vel.length()); this.i = 0; this.al = 0.05; this.hdg = a.euler.hdg; this.air = fly; this.land = this.ready = false; this.armed = fly; this.base = NaN; this.lat = 0; this.kt0 = v / KT; this.acc = 0; }
   update(dt: number, a: Jet, p: JetInput, half: number, ground: number) {
@@ -30,7 +31,7 @@ export class JetFly {
       const top = -0.09 + 0.4 * clamp((kt - JV.slow[fi] - 6) / 34, 0, 1); if (kt > JV.vmo - 25) { c.throttle = Math.min(c.throttle, clamp((JV.vmo - kt) / 25, 0, 1)); if (kt > JV.vmo) this.path += dt * 0.03; }
       const dead = a.power === 0; if (dead && !p.el && h > 30) { this.path = clamp(this.path + clamp((kt - vg) * 0.002 + this.acc * 0.025, -0.03, 0.03) * dt, -0.24, 0.02); }
       this.armed ||= dead || d > 900; if (dead) { if (h < 45) c.brake = 0; else if (this.land && a.gearDown && h > (d + 100) / a.glideWith(0) + 12) c.brake = 1; }      /* after take-off the runway behind you is not a place to land; and no speed brakes in the flare */
-      this.ready = this.armed && d > -900 && d < 12500 && h < Math.max(20, d * (dead ? 0.16 : 0.0524) + (this.land ? 420 : 280)) && Math.abs(x) < 120 + Math.max(0, d) * 0.22 && Math.abs(trk) < 0.95;
+      this.ready = !this.solo && this.armed && d > -900 && d < 12500 && h < Math.max(20, d * (dead ? 0.16 : 0.0524) + (this.land ? 420 : 280)) && Math.abs(x) < 120 + Math.max(0, d) * 0.22 && Math.abs(trk) < 0.95;
       this.land = (dead || c.throttle < 0.8 || (this.land && p.idle > 0.6)) && this.ready;
       if (this.land) {
         this.lat = Math.abs(x) < 60 ? clamp(this.lat - x * dir * dt * 0.0002, -0.12, 0.12) : 0; help = clamp((clamp(-x * dir * 0.0016, -0.35, 0.35) - trk) * 1.9 + this.lat, -0.42, 0.42);      /* the slow part takes out the pull of a dead engine and the side wind */ if (h < 6) help *= 0.35;

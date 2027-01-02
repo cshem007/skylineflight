@@ -26,7 +26,7 @@ export interface Brief { mission: string; objectives: string[]; ready: boolean }
 type Page = 'home' | 'missions' | 'options' | 'menu' | 'map' | 'settings' | 'log' | 'brief' | 'room';
 /** Where Back goes. */
 const UP: Partial<Record<Page, Page>> = { settings: 'menu', log: 'menu', map: 'menu' };
-const GAME_ICON = { race: 'race', tag: 'tag', guns: 'guns', park: 'freestyle' } as const;
+const GAME_ICON: Record<string, string> = { race: 'race', tag: 'tag', guns: 'guns', park: 'freestyle' };
 interface Hit { x: number; y: number; w: number; h: number; on: () => void; kind?: 'spin' | 'map' }
 
 const W = 2048, H = 1120, R = 1.75, ARC = THREE.MathUtils.degToRad(66), PH = R * ARC * H / W;

@@ -168,8 +168,8 @@ export class Scenery {
     if (cx * cx + cz * cz < 3.3e6) for (const b of this.blocks) if (Math.abs(x - b[0]) < b[2] && Math.abs(z - b[1]) < b[3]) return b[4]; if (x > 219 && x < 245 && z > -128 && z < 124) return FIELD + (z < 4 ? 11 : z > 58 && z < 66 && x < 230 ? 20 : z > 92 ? 6 : 0); return this.thingAt(x, z) ? Math.max(h, this.thingTop) : h;
   }
   paved = (x: number, z: number) => this.pads.some(p => (x - p[0]) ** 2 + (z - p[1]) ** 2 < p[2] * p[2]) || (Math.abs(x) < 17 && Math.abs(z) < RWY.half + 60) || (x > 0 && x < 196 && Math.abs(z) < RWY.half + 8 && (x > 84 && x < 96 || x > 96 && Math.abs(z) < 130 || [RWY.half - 8, 200, -200, 8 - RWY.half].some(q => Math.abs(z - q) < 6)));
-  /** Shadows for a 26 m wide aircraft. */
-  big() { const c = this.sun.shadow.camera; c.left = c.bottom = -20; c.right = c.top = 20; c.far = 120; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.04; }
+  /** Shadows for a 26 m wide aircraft, or sharper ones for a small one. */
+  big(on: boolean) { const c = this.sun.shadow.camera, r = on ? 20 : 7; c.left = c.bottom = -r; c.right = c.top = r; c.far = on ? 120 : 80; c.updateProjectionMatrix(); this.sun.shadow.normalBias = on ? 0.04 : 0.012; }
   private crew: THREE.Group | null = null; private blue!: THREE.MeshBasicMaterial;
   /** Fire engines beside the runway, waiting for you. */
   rescue(on: boolean) {
