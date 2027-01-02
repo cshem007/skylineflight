@@ -31,6 +31,8 @@ export class Phone {
   /** A button of the flight: also when the finger was gone again before the next frame. */
   onButton: (id: string) => void = () => {};
   onMissions: () => PhoneCard[] = () => [];
+  /** The coach's job, on top of the list. */
+  onJob: () => { head: string; name: string; text: string; kind: Kind; room: string } | null = () => null;
   onPick: (kind: Kind, room: string) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
@@ -61,10 +63,10 @@ export class Phone {
   close() { this.list.hidden = true; }
   /** The missions of this version, with the ones it does not have under them. */
   open() {
-    const cards = this.onMissions(), el = this.list; this.touch.release();
-    const next = cards.find(c => !c.rooms.some(r => r.done))?.kind;
+    const cards = this.onMissions(), el = this.list, job = this.onJob(); this.touch.release();
+    const next = job ? undefined : cards.find(c => !c.rooms.some(r => r.done))?.kind;
     el.innerHTML = `<div class="page"><header><h2>Missions</h2><button type="button" data-x>Walk around</button></header>
-<p class="part"><b>${PART}</b> ${WHOLE}</p><div class="cards">${cards.map(c => {
+<p class="part"><b>${PART}</b> ${WHOLE}</p>${job ? `<div class="job"><img src="${img(job.kind, job.room)}" alt="" decoding="async"><div><em>${esc(job.head)}</em><b>${esc(job.name)}</b><i>${esc(job.text)}</i><p><button type="button" class="go" data-k="${job.kind}" data-r="${job.room}">Fly now</button><button type="button" data-walk>Walk to the coach</button></p></div></div>` : ''}<div class="cards">${cards.map(c => {
       const done = c.rooms.filter(r => r.done).length, many = c.rooms.length > 1, r = c.rooms.find(q => !q.done) ?? c.rooms[0];
       const state = many ? `${done} of ${c.rooms.length} rooms done` : r.best ? `Your best: ${esc(r.best)}` : done ? 'Done' : c.kind === next ? 'Start with this one' : 'Not flown yet';
       return `<div class="mc${c.kind === next ? ' next' : ''}"><button type="button" data-k="${c.kind}" data-r="${r.id}"><img src="${img(c.kind, r.id)}" alt="" decoding="async"><span><b>${esc(KINDS[c.kind].name)}</b><i>${esc(KINDS[c.kind].goal)}</i><em>${done && !many ? '✓ ' : ''}${state}</em></span></button>${many ? `<div class="rooms" role="group" aria-label="Rooms">${c.rooms.map(q => `<button type="button" data-k="${c.kind}" data-r="${q.id}">${q.done ? '✓ ' : ''}${esc(q.name)}</button>`).join('')}</div>` : ''}</div>`;
@@ -72,7 +74,7 @@ export class Phone {
 <section class="full"><h3>Only in the whole version</h3><ul>${FULL_ONLY.map(k => `<li><img src="${img(k)}" alt="" loading="lazy" decoding="async"><span><b>${esc(KINDS[k].name)}</b><i>${esc(KINDS[k].goal)}</i></span></li>`).join('')}</ul>
 <p>Open this page on a computer or in the browser of a Quest.</p><button type="button" data-send>Send the link</button></section></div>`;
     el.hidden = false; el.scrollTop = 0; this.openedAt = performance.now();
-    el.querySelector<HTMLElement>('[data-x]')!.onclick = () => { vibrate(8); this.close(); };
+    el.querySelectorAll<HTMLElement>('[data-x], [data-walk]').forEach(b => { b.onclick = () => { vibrate(8); this.close(); }; });
     el.querySelector<HTMLElement>('[data-send]')!.onclick = e => void this.send(e.currentTarget as HTMLElement);
     el.querySelectorAll<HTMLElement>('[data-k]').forEach(b => { b.onclick = () => { vibrate(8); goFullscreen(); this.close(); this.onPick(b.dataset.k as Kind, b.dataset.r!); }; });
   }

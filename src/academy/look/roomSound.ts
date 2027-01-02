@@ -30,6 +30,8 @@ export class RoomSound {
   door(open: boolean, far = 0) { if (!this.c) return; const v = 1 / (1 + far / 2.5); if (open) { this.hiss(0, 0.03, 2600, 1500, 0.35 * v, 2, this.dry); this.tone(0.015, 0.05, 420, 260, 0.12 * v, this.dry, 'triangle'); this.hiss(0.06, 0.6, 300, 520, 0.1 * v, 0.8, this.dry); } else { this.hiss(0.6, 0.14, 240, 70, 0.9 * v, 0.6, this.dry); this.hiss(0.62, 0.03, 2200, 1300, 0.25 * v, 2, this.dry); } }
   /** The elevator arrives. */
   bell() { if (!this.c) return; for (const [t, f] of [[0, 1047], [0.24, 784]]) { this.tone(t, 0.9, f, f, 0.12, this.dry); this.tone(t, 0.5, f * 2.01, f * 2, 0.03, this.dry); } }
+  /** The school bell: four notes, twice, through every hall. */
+  schoolBell() { if (!this.c) return; [659, 523, 587, 392, 392, 587, 659, 523].forEach((f, i) => { const t = i * 0.42 + (i > 3 ? 0.35 : 0), v = 0.075; this.tone(t, 1.1, f, f, v, this.out, 'triangle'); this.tone(t, 0.6, f * 2, f * 2, v * 0.3, this.out); this.tone(t, 0.8, f, f, v * 0.5, this.dry); }); }
   update(dt: number, s: { x: number; y: number; z: number; place: 'room' | 'hall' | 'out'; walking: boolean; flying: boolean }) {
     const c = this.c; if (!c) return; const t = c.currentTime, w = s.place + s.flying;
     if (w !== this.where) { this.where = w; this.bed.gain.setTargetAtTime((s.place === 'room' ? 0.5 : s.place === 'hall' ? 0.3 : 0.12) * (s.flying ? 0.35 : 1), t, 0.5); this.airTone.frequency.setTargetAtTime(s.place === 'room' ? 460 : 300, t, 0.5); this.room.gain.setTargetAtTime(s.place === 'room' ? 0.5 : 0, t, 0.15); this.hall.gain.setTargetAtTime(s.place === 'hall' ? 0.55 : 0, t, 0.15); }

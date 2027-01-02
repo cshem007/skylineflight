@@ -56,6 +56,9 @@ import { headset, lite, phone as onPhoneScreen, present, trace, warm } from './h
 import { Phone, type PhoneAct, type PhoneCard } from './phone/phone';
 import { onPhone, PHONE_KINDS } from './phone/missions';
 import { drawPhoneFly, drawPhoneSkip, drawPhoneWalk } from './phone/hud';
+import { Crowd } from './people/crowd';
+import { AGAIN, COACH_NAME, END, JOBS, NEAR_PEOPLE, SKIP, TOO_NEAR, rankOf, readTime, type Job } from './story/day';
+import { drawCaption, type Caption } from './ui/caption';
 import '../style.css';
 
 // Drone Academy: one state machine. Each state owns its camera and input.
@@ -147,6 +150,13 @@ async function fade(work: () => void | Promise<void>) {
 const landMat = padMarker(0, 0, 0); landMat.scale.setScalar(0.6); landMat.visible = false;
 let outdoor: OutdoorWorld | null = null;
 
+/* ---------- the school day: the coach gives the missions as jobs, the students fill the halls ---------- */
+let crowd: Crowd | null = null, line: { text: string; from: number; until: number } | null = null, briefed = -1, jobWon = false, called = -1, restarted = false, bellT = 0;
+/** ?day=off is the school without people and without the story, to compare. */
+const dayOn = new URLSearchParams(location.search).get('day') !== 'off', alive = () => dayOn && bld.mapped && man.home === 'room6' && !!man.doors;
+/** The job the coach has for you now. */
+const job = (): Job | null => alive() ? JOBS[profile.day] ?? null : null, jobAt = (s: Space | null) => { const j = job(); return j && s?.id === j.room ? j : null; };
+
 /* ---------- boot ---------- */
 const bar = (p: number, m: string) => { trace.step(`loading: ${m.replace(/ · .*/, '')}`); $<HTMLElement>('bar').style.width = `${Math.round(p * 100)}%`; $('loadmsg').textContent = m; };
 function tickClock() {
@@ -182,6 +192,7 @@ let vrSupported = false;
     if (outdoor) { for (const s of man.spaces) if (s.pad) scene.add(padMarker(s.pad.x, groundAt(s.pad.x, s.pad.z, floorY(man, s.floor)), s.pad.z)); }
     else { landMat.traverse(o => { const m = (o as THREE.Mesh).material; if (m) [m].flat().forEach(q => dark.patch(q)); }); scene.add(landMat); }
     if (bld.mapped && man.doors) { phys.world.step(); placeKiosks(); }
+    if (alive()) { bar(0.93, 'Calling the students'); crowd = new Crowd(man, phys, guide, doors); crowd.phase = job()?.bell ?? 'lesson'; crowd.settle(null); scene.add(crowd.group); }
     placeBoard();
     spawnHome();
     applyQuality();
@@ -243,7 +254,7 @@ function placeKiosks() {
 }
 /** Missions a room has, its main one first, and the one it offers now: the one you picked in the pause menu, or else the first you have not finished. */
 const kindsOf = (s: Space) => { const rank = (k: Kind) => k === s.mission ? 0 : k === 'rings' && s.mission === 'learn' ? 1 : 2; return OWN_FIRST.filter(k => s[k as 'rings']?.length && s.pad && (!phone || onPhone(k))).sort((a, b) => rank(a) - rank(b)); };      // after the lesson come the rings
-const kindOf = (s: Space): Kind | null => { const l = kindsOf(s); return l.find(k => k === profile.pick[s.id]) ?? l.find(k => !passed(s, k)) ?? l.find(k => k !== 'learn') ?? l[0] ?? null; };
+const kindOf = (s: Space): Kind | null => { const l = kindsOf(s); return l.find(k => k === profile.pick[s.id]) ?? l.find(k => k === jobAt(s)?.kind) ?? l.find(k => !passed(s, k)) ?? l.find(k => k !== 'learn') ?? l[0] ?? null; };
 /** The lesson is the same in every room, so it counts once. */
 const courseKey = (s: Space, k: Kind) => k === 'rings' ? s.id : k === 'learn' ? 'room1:learn' : `${s.id}:${k}`;
 /** Done, or not worth offering first: whoever finished any mission can fly, so home does not start with the lesson. */
@@ -279,6 +290,53 @@ function spawnHome() {
   walker.place(new THREE.Vector3(c.x, b.max.y + 0.5, c.z), 0);       // nothing found: stand on top
 }
 
+/* ---------- the school day, what it does ---------- */
+const tell = (text: string) => { const now = performance.now(); line = { text, from: now, until: now + readTime(text) * 1000 }; toast = null; if (crowd) crowd.talking = readTime(text) * 0.7; };
+const caption = (): Caption | null => { const now = performance.now(); if (line && now > line.until) line = null; return line && { name: COACH_NAME, text: line.text, age: (now - line.from) / 1000, left: (line.until - now) / 1000 }; };
+/** Where the pilot stands to fly from a pad: behind it; with a wall close behind, everything moves forward a little. */
+function stance(pad: { x: number; z: number }, y: number, yaw: number) {
+  const back = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), side = new THREE.Vector3(back.z, 0, -back.x); let free: number = BEHIND;
+  for (const h of [0.5, 0.85, 1.3]) for (const q of [-0.2, 0, 0.2]) free = Math.min(free, phys.ray(new THREE.Vector3(pad.x, y + h, pad.z).addScaledVector(side, q), back, BEHIND)); return new THREE.Vector3(pad.x, y, pad.z).addScaledVector(back, 0.68 - (BEHIND - Math.max(0.1, free)));
+}
+/** A place for the coach next to a pilot, out of the way of the drone. */
+function beside(feet: THREE.Vector3, yaw: number) {
+  const back = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), side = new THREE.Vector3(back.z, 0, -back.x), p = new THREE.Vector3();
+  for (const q of [0.95, 0.8, 1.2, 0.7]) for (const b of [0, 0.3, -0.25, 0.55]) for (const k of [1, -1]) { p.copy(feet).addScaledVector(side, q * k).addScaledVector(back, b); if (phys.standFree(p.x, feet.y, p.z, 0.22) && Math.abs(groundAt(p.x, p.z, feet.y) - feet.y) < 0.1 && phys.ray(feet.clone().setY(feet.y + 1.2), p.clone().sub(feet).normalize(), q) >= q) return { x: p.x, z: p.z, yaw: yaw + k * 0.5 }; }
+  return null;
+}
+/** In the morning the coach stands in front of you; later, next to the place you fly from. */
+function coachSpot(j: Job | null): { at: { x: number; z: number; yaw: number }; y: number } | null {
+  const s = spaceById(man, j?.room ?? man.home)!, y = floorY(man, s.floor); if (s.id === man.home) return { at: { x: -13.55, z: 0.4, yaw: 1.15 }, y };
+  const yaw = s.pad!.yaw ?? 0, at = beside(stance(s.pad!, y, yaw), yaw); return at && { at: { ...at, yaw: at.yaw + Math.PI * 0.75 }, y };
+}
+/** The bell, when the halls change. */
+function ring(p: 'lesson' | 'break') { if (!crowd || crowd.phase === p) return; crowd.setPhase(p); air.schoolBell(); bellT = 0; }
+/** A new job: the bell rings if it is time, the coach says where, and goes ahead. */
+function callJob(text?: string) {
+  const j = job(); if (!crowd || called === profile.day) return; called = profile.day; if (j) ring(j.bell); tell(text ?? j?.call ?? END); const c = coachSpot(j); if (c && j) crowd.coachTo(c.at, c.y); if (j) aimNext(); drawKiosks();
+}
+/** The day begins, or goes on where you left it. */
+function startDay() {
+  if (!crowd) return; const flown = Object.values(profile.courses).some(c => c.completed), c = coachSpot(null)!; crowd.coachAt(c.at, c.y);
+  if (innerWidth < innerHeight && !profile.day && !hasXR()) walker.yaw += 0.24;      // an upright phone sees little to the side: turn to the coach
+  if (!profile.day && flown && !restarted) { profile.day = 1; saveProfile(profile); drawKiosks(); called = 1; tell(SKIP); setTimeout(() => { const j = job(), to = j && coachSpot(j); if (profile.day !== 1 || state === 'fly' || state === 'takeoff' || !j || !to) return; ring(j.bell); crowd!.coachTo(to.at, to.y); }, readTime(SKIP) * 700); }
+  else if (!profile.day) { called = 0; if (!phone) { briefed = 0; tell(JOBS[0].brief); } } else callJob();
+}
+function restartDay() { profile.day = 0; restarted = true; briefed = called = -1; saveProfile(profile); callJob(); }
+/** Every frame, whatever you do: the people, and the coach's line when you come near. */
+function dayStep(dt: number) {
+  if (!crowd) return; const flying = state === 'fly', you = youPos(), eye = flying ? droneCam.position : hasXR() ? xrHead.getWorldPosition(new THREE.Vector3()) : state === 'takeoff' ? take!.camera.position : cam.position;
+  crowd.update(dt, { drone: flying && fm.phase !== 'crashed' ? fm : null, you, eye, yaw: flying ? fm.yaw : youYaw(), walking: state === 'walk' || state === 'ui', room: spaceAt(man, eye.x, eye.y - 1, eye.z)?.id ?? null });
+  for (const e of crowd.events.splice(0)) if (e === 'scared' && flying) { if (!mission?.done) tell(TOO_NEAR); sound.fail(); input.buzz(0.7, 160); }
+  if (state === 'walk' && !phone?.listOpen && briefed !== profile.day && job() && crowd.coachNear(you) < 2.7) { briefed = profile.day; tell(job()!.brief); }
+  if (!job() && (bellT += dt) > 180) ring(crowd.phase === 'break' ? 'lesson' : 'break');
+}
+/** What the coach can do for you when you stand in front of them. */
+function coachAct(p: THREE.Vector3): Act | null {
+  if (!crowd || crowd.coachNear(p) > 2.4) return null; const j = job(), at = crowd.coach.p.at.clone().setY(crowd.coach.p.at.y + 2.05);
+  return j ? { label: `Take the job: ${KINDS[j.kind].name.toLowerCase()}`, run: () => { const s = spaceById(man, j.room)!; void enterFly(s, j.kind); }, at } : { label: AGAIN, run: restartDay, at };
+}
+
 /* ---------- the start page: the pilot in room 6, with the drone over one hand ---------- */
 const TITLE = { at: new THREE.Vector3(-15.05, 3.57, 0.85), yaw: -1.95, from: new THREE.Vector3(-13.15, 5.02, 1.75), to: new THREE.Vector3(-15.6, 4.72, 0.95) };
 let titleDrone: DroneModel | null = null;
@@ -299,7 +357,7 @@ function endTitle() { if (!titleDrone) return; titleDrone.removeFromParent(); ti
 $('enter').onclick = e => { (e.currentTarget as HTMLElement).blur(); start(); lockMouse(); phone?.begin(); };
 $('vr').onclick = e => { (e.currentTarget as HTMLElement).blur(); void enterVR(); };
 const homeLine = () => { if (phone) return 'Left thumb: walk. Right thumb: look around.'; const h = spaceById(man, man.home), k = h && kindOf(h); return k === 'learn' ? 'You are in your home room. New to flying? Press F to learn it here. Q: another mission.' : 'You are in your home room. F: fly here. Q: another mission. Or follow the arrows to the next room.'; };
-function start() { if (state !== 'boot') return; endTitle(); gear.start(); air.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); say(boardWall ? (man.doors ? homeLine() : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
+function start() { if (state !== 'boot') return; endTitle(); gear.start(); air.start(); $('menu').hidden = true; sound.start(); state = 'walk'; aimNext(); startDay(); if (!crowd) say(boardWall ? (man.doors ? homeLine() : 'You are in your home room. The whiteboard has the map. M opens the tablet.') : `You are in: ${spaceById(man, man.home)?.name ?? 'the building'}. M opens the tablet (map and controllers).`, 6); }
 async function enterVR() {
   try {
     trace.step('entering VR'); const session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
@@ -440,7 +498,7 @@ function lobbyModel(): LobbyModel {
   const note: LobbyModel['drone']['note'] = pad && !profileFor(pad) ? { text: `${padName(pad)} is not set up yet`, kind: 'todo', id: 'page:controllers' } : profile.lastCrash ? { text: `Last crash: ${new Date(profile.lastCrash).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}`, kind: 'info' } : { text: 'Ready to fly', kind: 'ok' };
   return {
     m: man, mapped: bld.mapped ? null : { name: bld.name, w: size.x, d: size.z }, floor: floorTab, you: { x: you.x, z: you.z, yaw: youYaw(), floor: f },
-    pilot: { name: 'Pilot', place: sp ? `${short(sp.name)}${/floor/i.test(sp.name) || man.floors.length < 2 ? '' : `, floor ${f}`}` : bld.name, picture: face, flights: profile.flights, minutes: Math.round(profile.secondsFlown / 60), crashes: profile.crashes },
+    pilot: { name: crowd ? rankOf(profile.day) : 'Pilot', place: sp ? `${short(sp.name)}${/floor/i.test(sp.name) || man.floors.length < 2 ? '' : `, floor ${f}`}` : bld.name, picture: face, flights: profile.flights, minutes: Math.round(profile.secondsFlown / 60), crashes: profile.crashes },
     drone: { name: d.name, cls: d.cls, picture: bagPicture(), mode: `${mode.name}${mode.id !== settings.v.startMode ? ` (no ${settings.v.startMode} here)` : ''}`, note },
     missions: MISSIONS.map(c => ({ ...c, rooms: roomsOf(c.n).map(s => { const q = profile.courses[courseKey(s, CARD[c.n])]; return { id: s.id, name: short(s.name), floor: s.floor, best: q && q.best !== null ? q.text ?? `${q.best.toFixed(1)} s` : null, done: !!q?.completed, here: sp?.id === s.id }; }) })),
     sel: cardSel, room: cardRoom, way: !!man.doors, pages: true, vr: hasXR()
@@ -521,7 +579,12 @@ interface Act { label: string; run: () => void; at: THREE.Vector3; }
 const above = (p: THREE.Vector3, h = 1.4) => p.clone().add(new THREE.Vector3(0, h, 0));
 /** Something to use here: a door, the elevator, the whiteboard. */
 function nearby(): Act | null {
-  const p = youPos(); if (!bld.mapped) return null;
+  if (!bld.mapped) return null; const p = youPos(), coach = coachAct(p), other = thingNear(p); if (!coach || !other) return coach ?? other;
+  // the coach stands next to something you can use: what is near, and in front of you
+  const far = (q: THREE.Vector3) => { const x = q.x - p.x, z = q.z - p.z, l = Math.hypot(x, z), a = Math.atan2(-x, -z) - youYaw(); return l + (l > 0.2 ? Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) : 0); };
+  return far(other.at) < far(coach.at) ? other : coach;
+}
+function thingNear(p: THREE.Vector3): Act | null {
   const c = doors.shutNear(p, 1.3), d = doors.nearest(p, 1.7, youYaw()); if (d?.shut && !(c && Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(d.center.x - p.x, d.center.z - p.z))) return { label: `Open the door: ${d.name}`, run: () => { d.want = 1; }, at: above(d.center) };
   const l = man.lifts?.find(l => l.floor === floorAt(man, p.y).id && Math.hypot(p.x - l.x, p.z - l.z) < 0.9), to = l && man.lifts!.find(o => o.floor !== l.floor);
   if (l && to) return { label: `Elevator to floor ${to.floor}`, run: () => void ride(l.floor, to), at: above(p) };
@@ -552,7 +615,7 @@ async function ride(from: number, to: { floor: number; x: number; z: number; yaw
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** Arrows to a room. Next = the first room whose course you have not finished. */
 const goals = () => man.spaces.filter(s => s.kind === 'room' && (s.mission || s.freeFly));
-function aimNext() { if (!bld.mapped || !man.doors) return; const here = currentSpace(), now = here && kindOf(here) === 'learn' && !passed(here, 'learn'), l = goals().filter(s => s.id !== here?.id); guide.aim(l.find(s => !passed(s, kindOf(s) ?? 'rings') && !(now && kindOf(s) === 'learn')) ?? l[0] ?? null); }
+function aimNext() { if (!bld.mapped || !man.doors) return; const here = currentSpace(), j = job(); if (j) { guide.aim(j.room === here?.id ? null : spaceById(man, j.room)!); return; } const now = here && kindOf(here) === 'learn' && !passed(here, 'learn'), l = goals().filter(s => s.id !== here?.id); guide.aim(l.find(s => !passed(s, kindOf(s) ?? 'rings') && !(now && kindOf(s) === 'learn')) ?? l[0] ?? null); }
 function aimCycle() { if (!bld.mapped || !man.doors) return; const l = goals().filter(s => s.id !== currentSpace()?.id), i = l.findIndex(s => s.id === guide.target?.id); guide.aim(l[i + 1] ?? (i < 0 ? l[0] : null)); say(guide.target ? `Arrows to ${guide.target.name}, floor ${guide.target.floor}` : 'Arrows off'); }
 
 /* ---------- keyboard and mouse (PC walking) ---------- */
@@ -715,8 +778,7 @@ async function enterFly(sp: Space | null, kind: Kind | null = sp && kindOf(sp)) 
   const feet = walker.feet.clone(); let yaw = walker.yaw; const xr = hasXR(), cp = kind === 'code' ? sp!.code![0] : null, from = (program?.from ?? 0) / 100, seat = { feet: walker.feet.clone(), yaw: walker.yaw };
   const pad = cp ? { x: cp.x - Math.sin(cp.yaw!) * from, z: cp.z - Math.cos(cp.yaw!) * from, yaw: cp.yaw } : sp?.pad;       // a program always starts from its own place
   if (sp && pad) {     // stand behind the start; with a wall close behind, everything moves forward a little
-    yaw = pad.yaw ?? sp.spawn.yaw ?? 0; const y = bld.source === 'placeholder' ? floorY(man, sp.floor) : groundAt(pad.x, pad.z, floorY(man, sp.floor)), back = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), side = new THREE.Vector3(back.z, 0, -back.x); let free: number = BEHIND;
-    for (const h of [0.5, 0.85, 1.3]) for (const q of [-0.2, 0, 0.2]) free = Math.min(free, phys.ray(new THREE.Vector3(pad.x, y + h, pad.z).addScaledVector(side, q), back, BEHIND)); feet.set(pad.x, y, pad.z).addScaledVector(back, 0.68 - (BEHIND - Math.max(0.1, free)));
+    yaw = pad.yaw ?? sp.spawn.yaw ?? 0; const y = bld.source === 'placeholder' ? floorY(man, sp.floor) : groundAt(pad.x, pad.z, floorY(man, sp.floor)); feet.copy(stance(pad, y, yaw));
   } else {             // where you stand: turn to the first side that has floor for the drone
     const ok = (a: number) => { const f = new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a)); for (const h of [0.12, 0.4]) if (phys.ray(feet.clone().setY(feet.y + h), f, 1) < 0.95) return false; return Math.abs(phys.groundBelow(feet.clone().addScaledVector(f, 0.68).setY(feet.y + 0.5)) - feet.y) < 0.15; }, turns = [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.9, -1.9, 2.5, -2.5, Math.PI]; yaw += turns.find(t => ok(yaw + t)) ?? 0;
   }
@@ -729,10 +791,11 @@ async function enterFly(sp: Space | null, kind: Kind | null = sp && kindOf(sp)) 
     droneCam.fov = Math.min(d.vfov, 100); droneCam.updateProjectionMatrix();
     if (droneMesh) scene.remove(droneMesh); droneMesh = buildDrone(d.id === 'whoop' ? 'pip' : d.id);
     if (!xr) feed ??= new THREE.WebGLRenderTarget(phone ? 640 : 960, phone ? 360 : 540, { samples: 2 });
-    if (state === 'ui') { uiOn = null; tablet.visible = false; uiCam = null; } promptSprite.visible = arc.visible = arcTarget.visible = wristMesh.visible = false;
+    if (state === 'ui') { uiOn = null; tablet.visible = false; uiCam = null; } if (speech) speech.m.visible = false; promptSprite.visible = arc.visible = arcTarget.visible = wristMesh.visible = false;
     if (document.pointerLockElement) document.exitPointerLock();
     const floor = feet.y; const again = !!cp && seenTake; take = new Takeoff(scene, avatar, { feet: feet.clone(), yaw, drone: droneMesh, eyes: xr ? xrCam : cam, quick: seenTake, vr: xr, feed: feed?.texture ?? null, cue: c => gear.play(c), clear: (a, v, m) => phys.ray(a, v, m), floorAt: (x, z) => { const y = phys.groundBelow(new THREE.Vector3(x, floor + 0.5, z)); return Math.abs(y - floor) < 0.4 ? y : floor; } });
     flyPad.copy(take.spot).setY(take.spot.y + 0.01); if (cp) flyPad.set(pad!.x, flyPad.y, pad!.z); startMission(); setDark(false); landMat.visible = false; if (mission?.dark) mission.group.visible = false;      // the lights go out, and the people appear, when the goggles are on
+    if (crowd) { const j = jobAt(sp), c = crowd.coach; if (j?.kind === kind) { ring(j.bell); called = profile.day; line = null; } if (j?.kind === kind || c.out && c.p.at.distanceTo(feet) < 9) { const q = beside(feet, yaw); if (q) crowd.coachAt(q, feet.y); else crowd.coachHide(); } }
     state = 'takeoff'; takeAge = 0; menuOpen = false; seenTake = true; profile.flights++; saveProfile(profile); hud.clearRect(0, 0, hudEl.width, hudEl.height);
     if (again) take.skip();      // trying a program again and again: straight to the flight
   };
@@ -740,6 +803,7 @@ async function enterFly(sp: Space | null, kind: Kind | null = sp && kindOf(sp)) 
 }
 /** The goggles are on: from here you see what the drone sees. */
 function linkUp() {
+  crowd?.settle(flySpace?.kind === 'room' ? flySpace.id : null); { const j = jobAt(flySpace); if (j && j.kind === flyKind && briefed !== profile.day) { briefed = profile.day; tell(j.brief); } }
   state = 'fly'; link = 0; if (mission) mission.group.visible = true; setDark(flyKind === 'rescue'); if (droneMesh) droneMesh.visible = false;
   landMat.visible = !outdoor && (flyKind === 'learn' || flyKind === 'rescue'); landMat.position.copy(flyPad).setY(flyPad.y + 0.002);
   if (hasXR()) { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true); center = 2; }
@@ -761,7 +825,7 @@ function sideRoom(start: THREE.Vector3, yaw: number): [number, number] {
   return [free(-1), free(1)];
 }
 function startMission() {
-  dropPhoto(); coach.begin();
+  dropPhoto(); coach.begin(); jobWon = false; if (crowd) crowd.scared = 0;
   if (mission) { mission.dispose(); mission = null; }
   resetOnPad();
   const sp = flySpace, kind = flyKind; got = null; setDark(kind === 'rescue'); if (!sp || !kind) return;
@@ -788,12 +852,12 @@ function rate(sp: Space, kind: Kind, score: number) {
 }
 /** What to fly after this: something new in the same room, or else in another one. */
 function upNext(): { s: Space; k: Kind } | null {
-  if (!flySpace || !bld.mapped || flyKind === 'code') return null; const s = flySpace, k = kindsOf(s).find(k => k !== flyKind && !passed(s, k)); if (k) return { s, k };
+  if (!flySpace || !bld.mapped || flyKind === 'code') return null; { const j = job(); if (jobWon && j) return { s: spaceById(man, j.room)!, k: j.kind }; } const s = flySpace, k = kindsOf(s).find(k => k !== flyKind && !passed(s, k)); if (k) return { s, k };
   const o = goals().find(q => q.id !== s.id && !!kindOf(q) && !passed(q, kindOf(q)!)); return o ? { s: o, k: kindOf(o)! } : null;
 }
 function goNext() {
   const n = upNext(); if (!n) return; if (n.s === flySpace) { switchTo(n.k); return; }
-  guide.aim(n.s); if (phone) { void exitFly(() => void enterFly(n.s, n.k)); return; } void exitFly().then(() => say(`Next: ${KINDS[n.k].name}, ${n.s.name}, floor ${n.s.floor}. Follow the arrows.`, 8));
+  guide.aim(n.s); if (phone) { void exitFly(() => void enterFly(n.s, n.k)); return; } void exitFly().then(() => job() || say(`Next: ${KINDS[n.k].name}, ${n.s.name}, floor ${n.s.floor}. Follow the arrows.`, 8));
 }
 /** Another mission of the room you fly in. */
 function switchTo(to: Kind) {
@@ -802,6 +866,8 @@ function switchTo(to: Kind) {
 }
 /** Keep the result of a run. */
 function record(sp: Space, kind: Kind, ok: boolean, score: number, text: string, lower: boolean) {
+  const rows = mission?.result?.rows, j = job(), n = crowd?.scared ?? 0, halls = !!crowd && (sp.kind === 'hall' || kind === 'delivery'); if (rows && halls && (ok || n)) rows.push(['People scared', n ? String(n) : 'nobody']);
+  if (ok && j && kind === j.kind && (sp.id === j.room || kind === 'learn')) { profile.day++; jobWon = true; const d = rows?.findIndex(r => r[0] === 'Drone') ?? -1; if (d >= 0) rows!.splice(d, 1); rows?.push(['You are now', j.rank], [COACH_NAME, halls && n ? NEAR_PEOPLE : j.did]); line = null; }
   const c = profile.courses[courseKey(sp, kind)] ??= { runs: 0, completed: 0, best: null }; c.runs++;
   if (ok) { delete profile.pick[sp.id]; c.completed++; if (c.best === null || (lower ? score < c.best : score > c.best)) { c.best = score; c.text = text; } }
   if (kind === 'rings') { const r = profile.rings; r.runs++; if (ok) { r.completed++; r.last = score; if (r.best === null || score < r.best) r.best = score; } }
@@ -862,7 +928,7 @@ async function exitFly(then?: () => void) {
     phys.placeDrone(new THREE.Vector3(0, -50, 0));
     state = 'walk'; hud.clearRect(0, 0, hudEl.width, hudEl.height);
     if (returnTo) placeYou(returnTo.feet, returnTo.yaw);
-    drawKiosks(); if (!guide.target) aimNext();
+    drawKiosks(); if (jobWon) { jobWon = false; callJob(); } else if (!guide.target) aimNext();
     if (then) then(); else { program = null; if (!hasXR()) { offT = 0; lockMouse(); } }
   };
   if (hasXR()) await fade(done); else done();      // PC: you lift the goggles, and there is the room again
@@ -1067,7 +1133,7 @@ function drawFrame() {
   if (state === 'boot' && titleDrone) { titleStep(now, dt); return; }
   if (state === 'boot') { cam.position.set(walker.feet.x, walker.feet.y + 1.62, walker.feet.z); cam.rotation.set(0, walker.yaw + Math.sin(now / 4000) * 0.4, 0, 'YXZ'); renderer.render(scene, cam); return; }
 
-  soundStep(dt);
+  soundStep(dt); dayStep(dt);
   if (phone && state === 'takeoff') phone.step({ state });
   if (state === 'takeoff') { guide.group.visible = false; doors.update(dt, [youPos()], null); takeoffStep(dt, xr); return; }
   if (state === 'fly') {
@@ -1077,12 +1143,12 @@ function drawFrame() {
     if (xr) {
       if (droneCam.aspect !== 16 / 9) { droneCam.aspect = 16 / 9; droneCam.updateProjectionMatrix(); }
       const prev = renderer.getRenderTarget(); renderer.xr.enabled = false; renderer.setRenderTarget(goggles.rt); renderer.render(scene, droneCam); if (mission?.down && !mission.done) bellyView(goggles.rt.width, goggles.rt.height, goggles.rt); renderer.setRenderTarget(prev); renderer.xr.enabled = true;
-      if (++hudTick % (headset ? 3 : 2) === 0) { const h = hudState(); drawFlyHud(gogglesCtx, hudW, hudH, h, flyExtras(h)); goggles.hudTex.needsUpdate = true; }
+      if (++hudTick % (headset ? 3 : 2) === 0) { const h = hudState(); drawFlyHud(gogglesCtx, hudW, hudH, h, flyExtras(h)); { const c = caption(); if (c && !h.extras?.result && !h.menu) drawCaption(gogglesCtx, c, hudW / 2, hudH - hudW * 0.12, hudW * 0.5, hudW / 1920); } goggles.hudTex.needsUpdate = true; }
       // the headset's place is one frame old: put the screen in front of you only after your body has moved, or it hangs in the old room
       fadeSphere.material.opacity = center ? 1 : fadeT; renderer.render(goggles.scene, xrCam); if (center && !--center) goggles.recenter(xrHead);
     } else {
       if (droneCam.aspect !== innerWidth / innerHeight) { droneCam.aspect = innerWidth / innerHeight; droneCam.updateProjectionMatrix(); }
-      renderer.render(scene, droneCam); photoStep(); if (mission?.down && !mission.done) bellyView(innerWidth, innerHeight); { const h = hudState(); if (phone) { drawPhoneFly(hud, hudEl.width, hudEl.height, hudEl.width / innerWidth, h, flyExtras(h), mission instanceof TriviaMission ? mission.inView(fm.pos, fm.yaw) : null); phoneFly(h.extras?.result ?? null); } else drawFlyHud(hud, hudEl.width, hudEl.height, h, flyExtras(h)); }
+      renderer.render(scene, droneCam); photoStep(); if (mission?.down && !mission.done) bellyView(innerWidth, innerHeight); { const h = hudState(); if (phone) { drawPhoneFly(hud, hudEl.width, hudEl.height, hudEl.width / innerWidth, h, flyExtras(h), mission instanceof TriviaMission ? mission.inView(fm.pos, fm.yaw) : null); phoneFly(h.extras?.result ?? null); } else drawFlyHud(hud, hudEl.width, hudEl.height, h, flyExtras(h)); const c = caption(), W = hudEl.width, H = hudEl.height, d = W / innerWidth; if (c && !h.extras?.result && !h.menu) { if (phone) drawCaption(hud, c, W / 2, Math.min(H * 0.36, 128 * d), Math.min(W * 0.92, 470 * d), d * 0.56, true); else { const u = Math.min(W / 1920, H / 1080); drawCaption(hud, c, W / 2, H - 230 * u, 860 * u, u); } } }
     }
     return;
   }
@@ -1101,12 +1167,14 @@ function drawFrame() {
   // redraw the board: every frame while you use it, once a second otherwise (the clock)
   if (boardDue(xr, now)) drawBoard(board, boardModel());
 
-  const use = state === 'walk' ? nearby() : null, fly = state === 'walk' ? flyHere() : null, act = use ?? fly, padHeld = xr || input.source === 'gamepad';
+  let use = state === 'walk' ? nearby() : null, fly = state === 'walk' ? flyHere() : null; const j = job(), twice = !!j && !!use && /^Take the job/.test(use.label) && fly?.label === `Start: ${KINDS[j.kind].name}`;
+  if (twice) { if (phone) { fly = use; use = null; } else fly = null; }      // two buttons that do the same: one is enough
+  const act = use ?? fly, padHeld = xr || input.source === 'gamepad';
   const more = state === 'walk' ? choice() : null, sp = currentSpace(), you = youPos(), f = bld.mapped ? floorAt(man, you.y) : null;
   if (toast && performance.now() > toast.until) toast = null;
   const info: WalkInfo = {
     place: sp?.name ?? (bld.mapped ? '' : bld.name), floor: f ? `FLOOR ${f.id}` : '', drone: (BAG.find(d => d.id === profile.drone) ?? WHOOP).name,
-    prompt: [use && `${padHeld ? 'A' : 'E'} · ${use.label}`, fly && `${padHeld ? 'X' : 'F'} · ${fly.label}`, more && fly && `${padHeld ? 'B' : 'Q'} · Other mission (${more.i + 1} of ${more.l.length})`].filter(Boolean).join('      ') || null,
+    prompt: [use && `${padHeld ? 'A' : 'E'} · ${use.label}`, fly && `${padHeld ? 'X' : 'F'} · ${fly.label}`, more && (fly || twice) && `${padHeld ? 'B' : 'Q'} · Other mission (${more.i + 1} of ${more.l.length})`].filter(Boolean).join('      ') || null,
     hints: state === 'ui' ? (uiOn === 'code' ? '' : uiOn === 'bench' ? 'Click a part, then its place · R turn · Enter test flight · Esc back to walking' : uiOn === 'wall' ? 'Click the whiteboard · or arrow keys and Enter · Esc back to walking' : 'Click the tablet · or arrow keys and Enter · M or Esc close') : input.source === 'gamepad' ? 'Left stick walk · right stick look · A use · X fly · B mission · Y arrows · Start tablet' : 'WASD walk · mouse or arrows look · Shift run · E use · F fly · Q mission · G arrows · M tablet',
     crosshair: state === 'walk', toast: toast?.text ?? null, minimal: state === 'ui', picture: bagPicture(), goal: goalInfo(you),
     map: f ? { m: man, floor: f.id, x: you.x, z: you.z, yaw: youYaw(), path: guide.target && guide.path.length > 1 ? guide.path.filter(q => Math.abs(q.y - floorY(man, f.id)) < 0.3).map(q => [q.x, q.z] as [number, number]) : undefined } : null
@@ -1114,7 +1182,7 @@ function drawFrame() {
   if (xr) {
     wristMesh.visible = true; if (frames % 15 === 0) { drawWrist(wrist.g, info); wrist.tex.needsUpdate = true; }
     promptSprite.visible = !!act; if (act) { const pp = promptSprite.userData.p as Panel; if (promptSprite.userData.label !== act.label) { promptSprite.userData.label = act.label; pp.begin(); pp.g.fillStyle = 'rgba(6,14,20,.9)'; pp.g.beginPath(); pp.g.roundRect(0, 0, 1024, 160, 40); pp.g.fill(); pp.text(`A · ${act.label}`, 512, 102, 64, '#ffb020', 'center', 700); pp.end(); } promptSprite.position.copy(act.at); }
-    fadeSphere.material.opacity = fadeT;
+    vrCaption(dt, state === 'walk' ? caption() : null); fadeSphere.material.opacity = fadeT;
     renderer.render(scene, xrCam);
   } else {
     if (state === 'walk' || !uiCam) walker.applyTo(cam);
@@ -1122,8 +1190,16 @@ function drawFrame() {
     const c = state === 'ui' && uiCam ? uiCam : cam;
     if (c.aspect !== innerWidth / innerHeight) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
     renderer.render(scene, c);
-    if (phone) phoneWalk(use, fly, info); else drawWalkHud(hud, hudEl.width, hudEl.height, info); if (offT < 1) { offT += dt / 0.75; drawGoggles(hud, hudEl.width, hudEl.height, 1 - smooth(offT)); }
+    if (phone) phoneWalk(use, fly, info); else drawWalkHud(hud, hudEl.width, hudEl.height, info); { const c = state === 'walk' && !phone?.listOpen ? caption() : null, W = hudEl.width, H = hudEl.height, d = W / innerWidth; if (c && phone) drawCaption(hud, c, W / 2, 74 * d, Math.min(W * 0.92, 470 * d), d * 0.56, true); else if (c) { const u = Math.min(W / 1920, H / 1080) * (W < 1500 ? 1.12 : 1); drawCaption(hud, c, W / 2, H - 250 * u, 860 * u, u); } } if (offT < 1) { offT += dt / 0.75; drawGoggles(hud, hudEl.width, hudEl.height, 1 - smooth(offT)); }
   }
+}
+/** In the headset the coach's line hangs in front of you, a little low, and comes along slowly when you turn. */
+let speech: { p: Panel; m: THREE.Sprite; text: string } | null = null;
+function vrCaption(dt: number, c: Caption | null) {
+  if (!c) { if (speech) speech.m.visible = false; return; }
+  if (!speech) { const p = new Panel(1100, 300); speech = { p, m: new THREE.Sprite(new THREE.SpriteMaterial({ map: p.tex, toneMapped: false, depthTest: false, transparent: true })), text: '' }; speech.m.scale.set(1.15, 1.15 * 300 / 1100, 1); speech.m.renderOrder = 21; scene.add(speech.m); }
+  if (speech.text !== c.text) { speech.text = c.text; speech.p.begin(); drawCaption(speech.p.g, { ...c, age: 9, left: 9 }, 550, 20, 1060, 1.5, true); speech.p.end(); }
+  const h = xrHead.getWorldPosition(new THREE.Vector3()), y = youYaw(), to = h.clone().add(new THREE.Vector3(-Math.sin(y) * 1.5, -0.42, -Math.cos(y) * 1.5)); if (!speech.m.visible || speech.m.position.distanceTo(to) > 4) speech.m.position.copy(to); else speech.m.position.lerp(to, 1 - Math.exp(-dt * 3)); speech.m.visible = true;
 }
 /** The pilot's picture for the lobby, made at the start. */
 let face: HTMLCanvasElement | null = null;
@@ -1138,7 +1214,7 @@ function bagPicture() {
 function goalInfo(you: THREE.Vector3): WalkInfo['goal'] {
   const t = guide.target, p = guide.path; if (!t || p.length < 2) return null; let k = 0, d = Infinity; p.forEach((q, i) => { const e = q.distanceTo(you); if (e < d) { d = e; k = i; } });
   let left = 0; for (let i = k + 1; i < p.length; i++) left += p[i].distanceTo(p[i - 1]); let n = k; while (n < p.length - 1 && p[n].distanceTo(you) < 1.3) n++;
-  const kind = kindOf(t); return { text: `${t.name.replace(/ \(home\)/, '')}${kind ? `: ${KINDS[kind].name.toLowerCase()}` : ''}`, dist: left, turn: youYaw() - Math.atan2(you.x - p[n].x, you.z - p[n].z) };
+  const kind = kindOf(t), j = jobAt(t); return { text: j ? `Job ${profile.day + 1} of ${JOBS.length}: ${j.title}` : `${t.name.replace(/ \(home\)/, '')}${kind ? `: ${KINDS[kind].name.toLowerCase()}` : ''}`, dist: left, turn: youYaw() - Math.atan2(you.x - p[n].x, you.z - p[n].z) };
 }
 /** PC: glide the view to stand in front of the whiteboard so it fills the screen. */
 function glideToBoard(dt: number) {
@@ -1160,6 +1236,7 @@ function glideToBench(dt: number) {
 if (phone) {
   phone.onButton = id => input.tap(id); phone.onLook = (dx, dy) => { lookX += dx * 2; lookY += dy * 2; };
   phone.onMissions = () => PHONE_KINDS.map((kind): PhoneCard => ({ kind, rooms: man.spaces.filter(s => kindsOf(s).includes(kind)).sort((a, b) => +(b.mission === kind) - +(a.mission === kind)).slice(0, kind === 'rings' ? 99 : 1).map(s => ({ id: s.id, name: s.name.replace(/,.*| \(home\)/g, ''), best: bestOf(s, kind), done: !!profile.courses[courseKey(s, kind)]?.completed })) })).filter(c => c.rooms.length);
+  phone.onJob = () => { const j = job(); return j && crowd ? { head: `School day · job ${profile.day + 1} of ${JOBS.length}`, name: KINDS[j.kind].name, text: j.brief, kind: j.kind, room: j.room } : null; };
   phone.onPick = (kind, room) => { const s = spaceById(man, room); if (!s || state !== 'walk') return; profile.pick[s.id] = kind; saveProfile(profile); void enterFly(s, kind); };
   // a call, another app or a dark screen: the flight waits
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'fly' && !mission?.done && fm.phase !== 'crashed') { menuOpen = true; menuSel = 0; } });
@@ -1190,6 +1267,6 @@ settings.onChange(applyQuality);
 (window as unknown as { __academy: unknown }).__academy = {
   rig, scene, renderer, droneCam, get drone() { return droneMesh; }, get you() { return youPos(); }, THREE, walker, fm, phys, input, board, settings, profile: () => profile,
   get state() { return state; }, get mission() { return mission; }, get menu() { return { open: menuOpen, sel: menuSel }; }, get building() { return bld; }, get outdoor() { return outdoor; }, get manifest() { return man; }, get frames() { return frames; },
-  start, act, enterFly: async (id: string | null, watch = false) => { await enterFly(id ? spaceById(man, id) ?? null : null); if (watch) return; take?.skip(); while (state === 'takeoff') await wait(5); link = 9; }, get take() { return take; }, get avatar() { return avatar; }, exitFly, openUi, closeUi, nearby: () => nearby()?.label ?? null, flyHere: () => flyHere()?.label ?? null, get doors() { return doors; }, get guide() { return guide; }, get kiosks() { return kiosks.length; }, code, codeMesh, get cam() { return uiCam ?? cam; }, get bench() { return bench; }, sit: (id: string, k: Kind) => sit(spaceById(man, id)!, k), record, placeYou, dark,
+  start, act, enterFly: async (id: string | null, watch = false) => { await enterFly(id ? spaceById(man, id) ?? null : null); if (watch) return; take?.skip(); while (state === 'takeoff') await wait(5); link = 9; }, get take() { return take; }, get avatar() { return avatar; }, exitFly, openUi, closeUi, nearby: () => nearby()?.label ?? null, flyHere: () => flyHere()?.label ?? null, get doors() { return doors; }, get guide() { return guide; }, get crowd() { return crowd; }, get line() { return caption()?.text ?? null; }, get job() { return job(); }, get kiosks() { return kiosks.length; }, code, codeMesh, get cam() { return uiCam ?? cam; }, get bench() { return bench; }, sit: (id: string, k: Kind) => sit(spaceById(man, id)!, k), record, placeYou, dark,
   space: () => currentSpace()?.id ?? null, teleport: (id: string) => teleportTo(spaceById(man, id)!), controls: ctlStore, standardProfile
 };

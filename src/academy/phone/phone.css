@@ -32,6 +32,9 @@
 #missions button { font: 600 15px Rubik, system-ui, sans-serif; color: #14161b; border: 0; border-radius: 12px; background: #eceff3; min-height: 46px; padding: 0 16px; }
 #missions button:active { background: #cfd5dd; } #missions button:focus-visible { outline: 3px solid #1746c4; outline-offset: 2px; }
 #missions .part { margin: 0 0 16px; color: #3f4753; } #missions .part b { color: #14161b; }
+#missions .job { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); border-radius: 16px; background: #1746c4; color: #fff; overflow: hidden; margin: 0 0 18px; } #missions .job img { width: 100%; height: 100%; min-height: 150px; object-fit: cover; display: block; }
+#missions .job div { display: flex; flex-direction: column; gap: 5px; padding: 14px 16px 16px; } #missions .job b { font-size: 21px; font-weight: 700; line-height: 1.15; } #missions .job i { font-size: 15px; } #missions .job p { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; } #missions .job button { background: #fff; } #missions .job .go { background: #ff4a1c; }
+@media (max-width: 560px) { #missions .job { grid-template-columns: 1fr; } #missions .job img { height: 130px; min-height: 0; } }
 #missions .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; }
 #missions .mc { border-radius: 16px; background: #eceff3; overflow: hidden; } #missions .mc.next { background: #ff4a1c; }
 #missions .mc > button { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 0; width: 100%; min-height: 104px; padding: 0; border-radius: 0; text-align: left; background: none; } #missions .mc > button:active { background: rgba(20, 22, 27, .1); }

@@ -7,10 +7,11 @@ export interface Profile {
   pick: Record<string, string>;  // the mission you last chose in a room
   knows: string[];               // controllers you have used every stick (or key) of
   ringSize: number;              // free opening of the rings, cm
+  day: number;                   // jobs of the school day you have done
   lastCrash: string | null;      // ISO time of the last crash ("drone needs a check")
 }
 const KEY = 'academy.profile';
-const DEFAULT: Profile = { drone: 'whoop', flights: 0, crashes: 0, secondsFlown: 0, rings: { runs: 0, completed: 0, best: null, last: null }, courses: {}, pick: {}, knows: [], ringSize: 50, lastCrash: null };
+const DEFAULT: Profile = { drone: 'whoop', flights: 0, crashes: 0, secondsFlown: 0, rings: { runs: 0, completed: 0, best: null, last: null }, courses: {}, pick: {}, knows: [], ringSize: 50, day: 0, lastCrash: null };
 /** Openings of rings you can buy for small indoor drones: 60 and 75 cm are common, 40 and 50 are for practice. */
 export const RING_SIZES = [40, 50, 60, 75];
 
